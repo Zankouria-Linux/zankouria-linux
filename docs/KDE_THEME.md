@@ -74,10 +74,13 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 
 | Prueba | Estado |
 |---|---|
-| Instalación de paquetes | Pendiente de ISO |
-| Renderizado en Plasma 6 | Pendiente de captura |
-| Esquema oscuro/claro | Pendiente |
-| SDDM | Pendiente |
-| HiDPI y multimonitor | No probado |
+| Instalación de paquetes | Passed |
+| Renderizado en Plasma 6 | Passed |
+| Esquema oscuro en apps Qt | Passed |
+| Wallpaper | Passed |
+| SDDM | Not Tested |
+| HiDPI y multimonitor | Not Tested |
+
+Capturas en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.
 
 No se declara el tema verificado hasta ejecutar la ISO y capturar la sesión.

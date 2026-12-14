@@ -13,7 +13,7 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 | Estructura del proyecto | Completada |
 | `zankouria-base` | Implementado |
 | `zankouria-cli` | Implementado; 27 pruebas |
-| Branding y tema KDE | Paquetes implementados; render pendiente |
+| Branding y tema KDE | Paquetes implementados; render verificado |
 | Repositorio local y firmas dev | Implementado |
 | Perfil mkarchiso | Implementado |
 | ISO y pruebas QEMU | BIOS 7/7 Passed; UEFI Blocked |
@@ -60,7 +60,7 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | Artefacto | Valor |
 |---|---|
 | ISO | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB) |
-| SHA-256 | `c665176574a813fb61c148fdc8bb99b25e14648224678d83f35fc3b8f48fb3d2` |
+| SHA-256 | `8e3f80f6df6e8a5483ff8e64377aabe9d3de79f3a5138e78556ecde75f11085a` |
 | Paquetes | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
 | Repositorio | `out/repo/x86_64/zankouria.db.tar.zst` firmado |
 

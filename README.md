@@ -62,7 +62,7 @@ Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `zankouria-base` (identidad, branding) | Paquete construido |
 | `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado |
 | Repositorio local firmado (clave dev) | Implementado |
-| Branding, wallpapers y tema KDE | Paquetes construidos; renderizado pendiente |
+| Branding, wallpapers y tema KDE | Paquetes construidos; render verificado |
 | Perfil mkarchiso + KDE + archinstall | En construcción |
 | Calamares | Configuración lista, paquete bloqueado |
 | ISO y pruebas QEMU | Pendiente |

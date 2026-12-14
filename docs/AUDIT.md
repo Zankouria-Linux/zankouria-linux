@@ -46,9 +46,9 @@ verificación de contraste WCAG.
 
 | Elemento | Estado |
 |---|---|
-| Renderizado del tema en Plasma 6 | Autostart implementado; captura pendiente |
-| Wallpaper en 16:9, 16:10 y 21:9 | Exportado; render en escritorio pendiente |
-| Tema SDDM | Configurado; pendiente de captura |
+| Renderizado del tema en Plasma 6 | Passed; capturas en `docs/screenshots/` |
+| Wallpaper en 16:9, 16:10 y 21:9 | Exportado; 16:9 verificado en escritorio |
+| Tema SDDM | Configurado; sin captura |
 | Tema claro | Disponible; no es el valor por defecto |
 | Cobertura porcentual | No medida localmente; CI ejecuta `make test-coverage` |
 | HiDPI y multimonitor | No probado |
