@@ -52,7 +52,7 @@ Pendiente: revisión con usuarios y simuladores de daltonismo en la fase de prue
 | Escritorio | Tema global `org.zankouria.desktop`, esquema `ZankouriaDark` |
 | Instalador | `iso/calamares/branding/zankouria/` |
 | Login | Tema SDDM `zankouria` sobre componentes Breeze |
-| Arranque | Etiquetas AION sustituidas por Zankouria en syslinux/systemd-boot |
+| Arranque | Etiquetas de arranque de Zankouria en syslinux y systemd-boot |
 | Documentación | Este repositorio, SVG y PNG en `branding/` |
 
 ## Validación pendiente
