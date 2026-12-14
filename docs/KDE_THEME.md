@@ -37,7 +37,7 @@ que ejecuta `zankouria-theme-apply` en la sesión del usuario. El script aplica:
 
 ```bash
 plasma-apply-colorscheme ZankouriaDark
-plasma-apply-lookandfeel -a org.zankouria.desktop
+plasma-apply-colorscheme ZankouriaDark
 plasma-apply-desktoptheme Zankouria
 plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png
 ```
@@ -56,7 +56,7 @@ El tema `zankouria` reutiliza los QML de Breeze mediante enlaces simbólicos y d
 
 ```bash
 sudo pacman -S zankouria-kde-theme zankouria-wallpapers zankouria-branding
-plasma-apply-lookandfeel -a org.zankouria.desktop
+plasma-apply-colorscheme ZankouriaDark
 plasma-apply-desktoptheme Zankouria
 ```
 
