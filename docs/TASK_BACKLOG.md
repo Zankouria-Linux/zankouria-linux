@@ -3,7 +3,7 @@
 Referencia principal para la ejecución. Cada tarea tiene ID estable, prioridad, dependencias y
 criterio de aceptación. El estado refleja la auditoría del 2026-12-14.
 
-Estados: `NOT STARTED`, `PARTIAL`, `BLOCKED`, `NEEDS VALIDATION`.
+Estados: `NOT STARTED`, `PARTIAL`, `BLOCKED`, `NEEDS VALIDATION`, `COMPLETED`.
 Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` futura.
 
 
@@ -420,17 +420,19 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 ## E. ISO e instalador
 ### ZK-040: Arreglar el arranque UEFI
 
-**Estado:** BLOCKED | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-32 h
+**Estado:** COMPLETED (QEMU y T480s físico) | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-32 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Corregir la ESP híbrida de `mkarchiso` 92 para que OVMF la cargue, o migrar a `uefi.grub`/El Torito.
-**Justificación:** La ISO solo arranca en BIOS; una distribución pública necesita UEFI.
+**Descripción:** Generar la entrada El Torito UEFI desde la ESP adjunta; en `mkarchiso` 92-1 el orden de `bootmodes` debe ser `bios.syslinux` antes de `uefi.systemd-boot`.
+**Justificación:** La ISO debe arrancar en BIOS y UEFI; una distribución pública necesita ambos.
 **Dependencias:** ZK-021.
-**Archivos afectados:** `iso/profile/profiledef.sh`, `scripts/iso-build-inner.sh`, tests boot.
-**Implementación esperada:** ISO arranca en OVMF con `-cdrom` y USB.
-**Testing:** QEMU OVMF y hardware real.
+**Archivos afectados:** `iso/profile/profiledef.sh`, `scripts/iso-build-inner.sh`, `tests/static/test_iso_boot_entries.py`, tests boot.
+**Implementación esperada:** ISO arranca en OVMF con `-cdrom` y USB emulado.
+**Testing:** QEMU OVMF/SeaBIOS y hardware real.
 **Acceptance criteria:** Prompt de Zankouria en UEFI y captura de evidencia.
-**Riesgos:** Cambios de archiso; hardware UEFI variado.
+**Evidencia QEMU (2026-12-14):** ISO corregida `/home/carlos/.cache/zk040-iso-build.4O8tgV/out/iso/zankouria-linux-0.1.0-x86_64.iso`, SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, `SOURCE_DATE_EPOCH=1797279028`, UUID `2026-12-14-20-10-28-00`, archiso `92-1`, commit `e3d06472601ccbe6f137d732809233c63dd74667`. BIOS normal, BIOS serial-debug (`ttyS0 tty0`), UEFI CD-ROM y UEFI USB emulado alcanzaron el entorno live con SDDM/KWin activos; captura del escritorio KDE en `docs/assets/screenshots/zk040-qemu-kde-desktop.png`. Logs y comandos en `/home/carlos/.cache/zk040-iso-tests/`; captura en `/home/carlos/.cache/zk040-desktop-capture/`.
+**Evidencia física (2026-12-14):** ThinkPad T480s HW-001, ISO corregida SHA-256 `0c1f2724...`: USB grabada directamente PASS y Ventoy PASS; initramfs cargado, KDE Plasma con tema Zankouria y escritorio principal alcanzado; idioma predeterminado observado inglés (se mantiene). No documentados: versión exacta de Ventoy, modo de firmware y estado de Secure Boot. La validación física aplica exclusivamente al T480s probado; no implica compatibilidad universal.
+**Riesgos:** Cambios de archiso; hardware UEFI variado distinto del T480s validado.
 
 ### ZK-041: Reproducibilidad de la ISO
 

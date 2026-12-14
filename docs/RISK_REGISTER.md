@@ -7,7 +7,7 @@ Cada riesgo enlaza tareas del [TASK_BACKLOG.md](TASK_BACKLOG.md).
 
 | ID | Riesgo | Prob. | Impacto | Severidad | Mitigación | Tareas |
 |---|---|---|---|---|---|---|
-| R-01 | UEFI no arranca por la ESP híbrida de mkarchiso 92 | Alta | Alto | Crítica | Probar `uefi.grub`, El Torito alternativo o hardware real; no publicar ISO sin UEFI | ZK-040, ZK-049 |
+| R-01 | UEFI falla en hardware distinto del ThinkPad T480s validado (QEMU CD-ROM/USB y T480s físico PASS) | Media | Medio | Media | Mantener matriz ZK-049 y pruebas por familia de firmware; no generalizar compatibilidad desde un solo equipo | ZK-049 |
 | R-02 | Calamares no empaqueta por dependencias KF6/Qt6 | Media | Alto | Alta | Empezar desde PKGBUILD upstream, build en chroot y prueba de arranque | ZK-043, ZK-044 |
 | R-03 | Instalación a disco deja sistema no arrancable | Alta | Alto | Crítica | Test automatizado, unpackfs y primer arranque en QEMU | ZK-045, ZK-047, ZK-048 |
 | R-04 | Actualización de kernel/driver rompe la GPU | Alta | Alto | Crítica | Doble kernel, snapshot previo y CI de matriz | ZK-015, ZK-035, ZK-116 |

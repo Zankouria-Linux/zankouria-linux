@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Última auditoría: 2026-12-14. Rama observada: `main`, HEAD `26f2057`. La separación externa añadió commits; no se reconcilia con Git.
+Última auditoría: 2026-12-14. Rama de trabajo: `zk-020/devtools-chroot`, HEAD `e3d06472601ccbe6f137d732809233c63dd74667`; `main` no se modificó. Cambios locales sin commit; este documento no reconcilia Git.
 Fuentes: workspace, Git, pruebas ejecutadas, ISO construida, capturas y grafo de código.
 
 ## Resumen ejecutivo
@@ -8,7 +8,7 @@ Fuentes: workspace, Git, pruebas ejecutadas, ISO construida, capturas y grafo de
 Zankouria Linux existe como alfa interno arrancable en BIOS, con identidad propia,
 seis paquetes firmados con clave de desarrollo, repositorio local, CLI funcional, KDE Plasma
 con tema oscuro verificado y documentación fundacional. No es una distribución instalable
-validada: UEFI está bloqueado, el instalador Calamares no está empaquetado, la instalación a
+validada: UEFI está validado en QEMU (CD-ROM y USB) y en el ThinkPad T480s (USB directa y Ventoy); hardware físico distinto no probado. El instalador Calamares no está empaquetado, la instalación a
 disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 
 | Indicador | Valor |
@@ -20,10 +20,12 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 | Referencias al identificador anterior | 0 en contenido y nombres tracked |
 | Pruebas unitarias | 27, pasan |
 | Prueba de integración | Instalar, ejecutar, eliminar, reinstalar: pasa |
-| ISO | `zankouria-linux-0.1.0-x86_64.iso` |
-| SHA-256 | `8e3f80f6df6e8a5483ff8e64377aabe9d3de79f3a5138e78556ecde75f11085a` |
-| BIOS QEMU | 7/7 Passed |
-| UEFI QEMU | Blocked |
+| ISO de referencia ZK-040 | `zankouria-linux-0.1.0-x86_64.iso` (corregida; no publicada) |
+| SHA-256 | `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122` |
+| UUID Archiso | `2026-12-14-20-10-28-00` |
+| BIOS QEMU | 7/7 Passed; BIOS normal y serial-debug revalidados en ISO ZK-040 |
+| UEFI QEMU | Passed (CD-ROM y USB emulado; live con SDDM/KWin) |
+| Hardware físico T480s HW-001 | Passed (USB directa y Ventoy; initramfs y KDE Plasma con tema Zankouria; idioma inglés) |
 | Instalación a disco | Not Tested |
 | CI remota | Workflow configurado, nunca ejecutado |
 | Separación de repositorios | Parcial; Gates 0-3 pendientes |
@@ -34,6 +36,8 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 - `tests/integration/run.sh`: instalación, ejecución, eliminación y reinstalación, exit 0.
 - `scripts/test-iso.sh`: 7/7 Passed en QEMU BIOS con KVM.
 - Capturas reales en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.
+- Captura QEMU/OVMF del escritorio principal KDE de la ISO corregida: `docs/assets/screenshots/zk040-qemu-kde-desktop.png` (2026-12-14, 1280x800, SHA-256 `5784ea14437692f0d92ef4cd600ded14eb10aa386ce762c61ab83ea21e1870f7`).
+- Validación física del propietario en ThinkPad T480s (2026-12-14): USB directa y Ventoy PASS, initramfs y KDE Plasma con tema Zankouria, idioma inglés; ISO `0c1f2724...`. No documentados versión exacta de Ventoy, modo de firmware ni Secure Boot; aplica solo al T480s probado.
 - Búsqueda del identificador provisional en archivos versionados: 0 resultados.
 - `out/repo/x86_64/zankouria.db.tar.zst` con firmas de paquetes y base de datos.
 - La ISO final no tiene firma criptográfica propia; solo checksum.
@@ -125,33 +129,30 @@ Tener el YAML no es CI validada. Tampoco lo es ejecutar pruebas locales.
 
 ## Identidad del workspace canónico
 
-Verificación de solo lectura ejecutada el 2026-12-14:
+### Repositorio principal y rama canónica
 
-| Comprobación | Resultado |
-|---|---|
-| `pwd -P` | `/mnt/PERSONAL/DOCUMENTOS/Linux/Zankouria Linux` |
-| `git rev-parse --show-toplevel` | mismo path; un solo árbol Git |
-| HEAD completo | `26f2057228d20a133c823343523d0789abebd7ee` |
-| Rama actual | `main`, upstream `origin/main`, ahead/behind `0/0` |
-| Ramas locales | `main`; dos ramas heredadas: `02dd461` (nombre con identificador anterior, no publicar) y `feature/zankouria-rebrand` (`601d2a3`) |
-| Ramas remotas | solo `origin/main` en `26f2057` |
-| Tags | ninguno |
-| Worktrees | uno: el path canónico |
-| Commits alcanzables | 49 |
-| Working tree | ocho documentos modificados, sin staged ni untracked |
-| Remoto | `https://github.com/Zankouria-Linux/zankouria-linux.git` |
+- Repositorio principal: `zankouria-linux`.
+- Rama canónica `main`: `e3d06472601ccbe6f137d732809233c63dd74667`.
+- Ese commit corresponde al merge del PR #1 (`Merge pull request #1 from Zankouria-Linux/gate3/publish-zankouria-linux-d8820af`).
 
-Los ocho documentos pendientes están exactamente en este árbol. Esto confirma que el workspace
-inspeccionado es el canónico. Los clones `deps/zankouria-packages` (`de681ebb`, detached, 8
-commits) y `deps/zankouria-branding` (`c91df2d7`, detached, 9 commits) son dependencias
-publicadas, no el workspace del agente principal.
+### Workspace de desarrollo
 
-### Congelación del tip
+- Ruta: `/mnt/PERSONAL/DOCUMENTOS/Linux/Zankouria Linux`; `git rev-parse --show-toplevel` coincide con ese path.
+- Rama activa: `zk-020/devtools-chroot`.
+- HEAD: `e3d06472601ccbe6f137d732809233c63dd74667`.
+- Existen modificaciones locales aún no confirmadas, sin staging.
+- Los clones `deps/zankouria-packages` (`de681ebb`, detached, 8 commits) y
+  `deps/zankouria-branding` (`c91df2d7`, detached, 9 commits) son dependencias publicadas, no el
+  workspace del agente principal.
 
-El SHA `26f2057228d20a133c823343523d0789abebd7ee` no contiene los ocho documentos modificados.
-Gate 1 no congela el tip definitivo hasta que Garnica1999 revise y apruebe los cambios y se cree
-el commit. Después se repite el inventario completo; no se asume que el SHA actual sea el
-definitivo. El working tree permanece sin commit.
+### Fotografía del estado al 14 de diciembre de 2026
+
+Los siguientes datos son una fotografía temporal de la auditoría y no metadatos permanentes del
+proyecto: el working tree contiene cambios locales sin confirmar (archivos tracked modificados y
+archivos untracked de tareas previas y de ZK-040); no se realizaron commits, merges ni pushes
+durante la actualización. El tip de trabajo local es `e3d06472601ccbe6f137d732809233c63dd74667`;
+los cambios locales aún deben revisarse y organizarse en commits antes de considerarlos parte de
+un tip publicado.
 
 ## Comparación de `keyring` y `tools`
 
@@ -253,8 +254,8 @@ confirmó permiso en los tres remotos y no creó ramas ni tags.
 | `zankouria-kde-theme` | PARTIAL | Tema oscuro verificado; Global Theme no se aplica |
 | `zankouria-keyring` | PARTIAL | Solo clave de desarrollo |
 | Repositorio local | PARTIAL | Firma dev; sin hosting ni mirrors |
-| ISO BIOS | COMPLETED | 7/7 Passed |
-| ISO UEFI | BLOCKED | OVMF no carga la ESP híbrida; validación VM no certifica hardware |
+| ISO BIOS | COMPLETED | 7/7 Passed; BIOS normal/debug en QEMU |
+| ISO UEFI | COMPLETED (validación acotada) | QEMU CD-ROM/USB y ThinkPad T480s físico (USB directa/Ventoy) validados; otros equipos no probados |
 | Instalador | PARTIAL | `archinstall` incluido; sin prueba de instalación |
 | Calamares | NOT STARTED | Configuración existe; fuera de 0.1, experimental |
 | Primer arranque instalado | NOT STARTED | Sin prueba |
@@ -317,7 +318,7 @@ El porcentaje es una estimación de alcance implementado y probado, no una media
 | Base | 50% | Live funcional; sistema instalado sin validar |
 | Empaquetado | 45% | 6 paquetes; sin chroot limpio, SBOM ni reproducibilidad |
 | Repositorios | 30% | Repo local firmado; sin hosting, mirrors ni snapshots |
-| ISO e instalador | 45% | BIOS 7/7; UEFI bloqueado; sin instalación probada |
+| ISO e instalador | 45% | BIOS 7/7; UEFI validado en QEMU y T480s físico; hardware distinto no probado; sin instalación probada |
 | KDE y branding | 70% | Tema oscuro verificado; SDDM, iconos y Global Theme pendientes |
 | CLI | 55% | 5 comandos y tests; falta `env`, `gpu detect` y repo real |
 | Desarrollo | 0% | Sin perfil ni toolchain |
@@ -334,8 +335,9 @@ El porcentaje es una estimación de alcance implementado y probado, no una media
 
 0.1 incluye M0-M4 y excluye AI/ML, GPU y gaming. Los criterios verificables están en
 [MILESTONES.md](MILESTONES.md): BIOS/UEFI, instalación automatizada, primer arranque, keyring y
-repo firmados, reproducibilidad, pruebas, CI y recuperación documentada. Mientras UEFI o la
-instalación no estén verdes, 0.1 no se publica como soportada.
+repo firmados, reproducibilidad, pruebas, CI y recuperación documentada. Mientras la
+instalación, el repo firmado de producción o la compatibilidad en hardware distinto del T480s
+no estén verdes, 0.1 no se publica como soportada.
 
 
 ## Estimaciones
@@ -356,7 +358,7 @@ instalación no estén verdes, 0.1 no se publica como soportada.
 | Bloqueo | 0.1 | Futuro |
 |---|---|---|
 | Gates 0-3 y separación de repositorios | Sí | No |
-| UEFI ZK-040 | Sí | No |
+| Compatibilidad hardware fuera del T480s validado (ZK-049) | Sí | No |
 | Instalación ZK-048/ZK-010 | Sí | No |
 | Claves y repo ZK-030/ZK-031 | Sí | No |
 | Snapshot ZK-032 | Sí | No |
@@ -391,7 +393,7 @@ primer arranque y validación del sistema. Calamares queda experimental y no blo
 | Inventarios | 42/43/49 siguen pendientes hasta relacionar SHA completos, ramas y ancestros; no se cierran por tener workspace canónico |
 | Autoría | Distinguir autor, committer y pusher; `19987006` = Garnica1999; no exigir `.author.login` igual a la cuenta SSH `Zankouria-Linux` |
 | Transferencia completa | `keyring`, `tools`, `core` y `tests/unit` verificados; conservar `de681eb` sin sobrescribir PKGBUILDs |
-| Hardware | QEMU/OVMF y SeaBIOS validan arranque; si no hay pruebas físicas, 0.1 se etiqueta experimental en VM |
+| Hardware | QEMU/OVMF y SeaBIOS validan arranque; ThinkPad T480s HW-001 validado físicamente (USB directa y Ventoy); otros equipos no probados y no se generaliza compatibilidad |
 | Gates | Gate 0 auth/permisos; Gate 1 inventario y congelación; Gate 2 packages/branding; Gate 3 linux y CI remota |
 | CI remota | No se exige antes de publicar linux; evidencia en Gate 3 desde clon limpio |
 | Firmas | `release-branding` y `release-packages` conviven en la misma DB; keyring confía en ambas por la raíz; sin `TrustAll` |
@@ -402,5 +404,6 @@ primer arranque y validación del sistema. Calamares queda experimental y no blo
 
 El proyecto tiene una base técnica real y una identidad coherente. El siguiente cuello de
 botella no es el branding: es convertir el live en un sistema instalable y verificable.
-Las tareas P0 son UEFI, instalación automatizada y primer arranque. El resto del backlog
-está en [TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en [MILESTONES.md](MILESTONES.md).
+UEFI/ZK-040 está validado en QEMU y en el ThinkPad T480s (USB directa y Ventoy); las tareas P0
+pendientes son instalación automatizada y primer arranque. El resto del backlog está en
+[TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en [MILESTONES.md](MILESTONES.md).
