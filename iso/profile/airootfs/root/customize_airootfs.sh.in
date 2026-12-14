@@ -11,6 +11,8 @@ if [ -f "$KEY" ]; then
     pacman-key --lsign-key "@AION_DEV_FPR@" >/dev/null 2>&1 || true
 fi
 
+usermod -s /usr/bin/bash root
+
 if ! id aion >/dev/null 2>&1; then
     useradd -m -G wheel,video,render,audio,storage -s /bin/bash aion
 fi

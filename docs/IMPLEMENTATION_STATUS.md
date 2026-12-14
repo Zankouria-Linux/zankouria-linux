@@ -53,6 +53,8 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 
 | Initramfs sin hook `archiso` (shell de emergencia) | Faltaba `mkinitcpio-archiso` en la lista de paquetes | Se añade el paquete y `mkinitcpio -P` en customize |
 
+| Login de root fallaba con `no shell` | Releng usa `/usr/bin/zsh`, no instalado en el perfil | `usermod -s /usr/bin/bash root` en customize |
+
 ## Bloqueos conocidos
 
 1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se
