@@ -22,4 +22,6 @@ systemctl enable serial-getty@ttyS0.service
 systemctl enable aion-dev-key.service
 systemctl set-default graphical.target
 
+mkinitcpio -P
+
 rm -rf /opt/aion/buildrepo
