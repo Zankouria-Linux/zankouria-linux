@@ -14,7 +14,7 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 | Indicador | Valor |
 |---|---|
 | Commits | 40 |
-| Archivos versionados | 143 |
+| Archivos versionados | 149 |
 | Paquetes propios | 6 |
 | ADRs | 15: 10 Approved, 5 Pending |
 | Referencias al identificador anterior | 0 |
@@ -66,7 +66,7 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 | Gobernanza | NOT STARTED | Sin CONTRIBUTING, GOVERNANCE ni CoC |
 | CI/CD | NEEDS VALIDATION | Workflow existe; no se ejecutó |
 | Reproducibilidad | NOT STARTED | Sin `makerepropkg` ni artefacto reproducible |
-| Documentación fundacional | COMPLETED | 20 documentos en `docs/` |
+| Documentación fundacional | COMPLETED | 26 documentos en `docs/` |
 
 ## ADRs
 
