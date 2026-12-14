@@ -6,6 +6,7 @@ No certifica GPU física. Registra evidencia y estados Passed/Failed/Blocked.
 
 from __future__ import annotations
 
+import argparse
 import os
 import select
 import subprocess
@@ -59,6 +60,9 @@ class Serial:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--uefi", action="store_true", help="arrancar con OVMF")
+    args = parser.parse_args()
     iso = find_iso()
     accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
     disk = ROOT / "out" / "iso-test-disk.qcow2"
@@ -84,6 +88,9 @@ def main() -> int:
         "-nic", "user,model=virtio-net-pci",
         "-no-reboot",
     ]
+    if args.uefi:
+        cmd[1:1] = ["-bios", "/usr/share/edk2/x64/OVMF.4m.fd"]
+    firmware = "UEFI (OVMF)" if args.uefi else "BIOS (SeaBIOS)"
     stderr_log = open(LOG / "qemu-stderr.log", "wb")
     proc = subprocess.Popen(
         cmd,
@@ -134,7 +141,7 @@ def main() -> int:
             proc.kill()
         stderr_log.close()
 
-    report = ["# Resultado de prueba de arranque", "", f"ISO: {iso.name}", f"Aceleración: {accel}", ""]
+    report = ["# Resultado de prueba de arranque", "", f"ISO: {iso.name}", f"Aceleración: {accel}", f"Firmware: {firmware}", ""]
     report.append("| Prueba | Estado |")
     report.append("|---|---|")
     for name, status in results:
