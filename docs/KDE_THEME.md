@@ -20,6 +20,10 @@ aporta esquema de color, tema global, wallpaper y branding de login.
 
 ## Tema global
 
+El paquete incluye `org.zankouria.desktop`, pero el arranque por defecto no lo aplica:
+`plasma-apply-lookandfeel` revierte a Breeze en esta versión. El tema global queda
+disponible para selección manual. El arranque aplica esquema, Plasma Style y wallpaper.
+
 `contents/defaults` define:
 
 - `ColorScheme=ZankouriaDark`.
