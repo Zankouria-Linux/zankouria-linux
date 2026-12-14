@@ -1,4 +1,4 @@
-# AION Linux
+# Zankouria Linux
 
 Distribución Linux en desarrollo, basada en Arch Linux, especializada en desarrollo de
 Inteligencia Artificial y Machine Learning, con entorno profesional de ingeniería de
@@ -7,9 +7,9 @@ software, productividad y gaming.
 **Estado: fase de documentación fundacional. No existe todavía ISO, repositorio público ni
 versión instalable. No hay hardware certificado.**
 
-## Qué es AION
+## Qué es Zankouria
 
-AION Linux es un proyecto independiente que utiliza Arch Linux como upstream. No está
+Zankouria Linux es un proyecto independiente que utiliza Arch Linux como upstream. No está
 afiliado, patrocinado ni aprobado por el proyecto Arch Linux. Se identifica siempre como
 "basada en Arch Linux" y no utiliza sus marcas ni logotipos.
 
@@ -29,7 +29,7 @@ significa "soportado": ver [PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md).
 
 ## Política FOSS
 
-El núcleo de AION es software libre. La integración oficial de NVIDIA incluye componentes
+El núcleo de Zankouria es software libre. La integración oficial de NVIDIA incluye componentes
 propietarios y se declara como tal, con inventario y consentimiento explícito. Existen dos
 perfiles de instalación:
 
@@ -43,11 +43,11 @@ Ver [FOSS_POLICY.md](docs/FOSS_POLICY.md) y [LICENSE_POLICY.md](docs/LICENSE_POL
 
 ```mermaid
 flowchart TB
-    A["Arch Linux upstream"] --> B["Snapshots AION"]
-    B --> C["Repositorios AION"]
+    A["Arch Linux upstream"] --> B["Snapshots Zankouria"]
+    B --> C["Repositorios Zankouria"]
     C --> D["Metapaquetes y perfiles"]
     D --> E["ISO e instalador"]
-    C --> F["CLI aion"]
+    C --> F["CLI zankouria"]
     E --> G["Sistema instalado"]
     G --> F
 ```
@@ -59,8 +59,8 @@ Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Componente | Estado |
 |---|---|
 | Estructura, Makefile y validación | Implementado |
-| `aion-base` (identidad, branding) | Paquete construido |
-| `aion-cli` (doctor, gpu, repo) | Paquete construido y probado |
+| `zankouria-base` (identidad, branding) | Paquete construido |
+| `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado |
 | Repositorio local firmado (clave dev) | Implementado |
 | Perfil mkarchiso + KDE + archinstall | En construcción |
 | Calamares | Configuración lista, paquete bloqueado |
@@ -127,13 +127,13 @@ documentación, pruebas de hardware y propuestas de política. Antes de abrir ca
 
 1. Lee [DECISIONS.md](docs/DECISIONS.md) y respeta las ADRs aprobadas.
 2. Toda afirmación técnica debe indicar su nivel de evidencia.
-3. No se aceptan binarios propietarios en repositorios de AION.
+3. No se aceptan binarios propietarios en repositorios de Zankouria.
 
 La guía de contribución y el código de conducta se publicarán antes de la primera beta.
 
 ## Licencias del proyecto
 
-- Código de AION: GPL-3.0-or-later (propuesto).
+- Código de Zankouria: GPL-3.0-or-later (propuesto).
 - Documentación: CC BY-SA 4.0 (propuesto).
 - Recursos gráficos: licencia propia por recurso, documentada en el repositorio.
 

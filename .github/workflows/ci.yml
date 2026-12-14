@@ -22,5 +22,5 @@ jobs:
       - name: Subir artefactos
         uses: actions/upload-artifact@v4
         with:
-          name: aion-packages
+          name: zankouria-packages
           path: out/packages/*.pkg.tar.zst

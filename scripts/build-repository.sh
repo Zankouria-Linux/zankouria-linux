@@ -12,7 +12,7 @@ if [ ! -f "$ROOT/out/dev-key.env" ]; then
 fi
 # shellcheck disable=SC1091
 source "$ROOT/out/dev-key.env"
-export GNUPGHOME="$AION_KEYRING_DIR"
+export GNUPGHOME="$Zankouria_KEYRING_DIR"
 
 mkdir -p "$REPO"
 cp -f "$PKGS"/*.pkg.tar.zst "$REPO"/
@@ -20,12 +20,12 @@ if compgen -G "$PKGS/*.sig" >/dev/null; then
     cp -f "$PKGS"/*.sig "$REPO"/
 fi
 
-if [ ! -f "$REPO"/aion.db.tar.zst ]; then
-    repo-add "$REPO/aion.db.tar.zst" >/dev/null
+if [ ! -f "$REPO"/zankouria.db.tar.zst ]; then
+    repo-add "$REPO/zankouria.db.tar.zst" >/dev/null
 fi
 
 mapfile -t packages < <(find "$REPO" -maxdepth 1 -name '*.pkg.tar.zst' | sort)
-repo-add --sign --key "$AION_DEV_KEY" "$REPO/aion.db.tar.zst" "${packages[@]}"
+repo-add --sign --key "$Zankouria_DEV_KEY" "$REPO/zankouria.db.tar.zst" "${packages[@]}"
 
 rm -f "$REPO"/*.old "$REPO"/*.old.sig
 echo "Repositorio generado en $REPO"

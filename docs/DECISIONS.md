@@ -10,12 +10,12 @@ Resumen: **9 Approved** (0001-0007, 0011, 0012), **5 Pending** (0008, 0009, 0010
 ## ADR-0001 — Arch Linux como upstream
 
 **Contexto.** El proyecto necesita base, gestor de paquetes y herramientas de build maduras.
-**Decisión.** Arch Linux como upstream; AION mantiene identidad, repos y procesos propios.
+**Decisión.** Arch Linux como upstream; Zankouria mantiene identidad, repos y procesos propios.
 **Alternativas.** Debian/Ubuntu (más estable, menos DIY), Fedora (mejor ROCm, menos control del
 paquete), LFS (control total, mantenimiento inviable).
 **Consecuencias.** Rolling release, AUR disponible como referencia, obligación de gestionar
 snapshots y estabilidad propia.
-**Licencias.** Los paquetes Arch conservan sus licencias; AION audita el cierre que consume.
+**Licencias.** Los paquetes Arch conservan sus licencias; Zankouria audita el cierre que consume.
 **Riesgos.** Cambios upstream rompen el conjunto; ciclo rápido de Python.
 **Referencias.** https://wiki.archlinux.org/title/Arch_Build_System
 **Aceptación.** Base reproducible en chroot; repos propios firmados; documentación de derivación.
@@ -48,7 +48,7 @@ bloquea Mixed y Unknown.
 **Licencias.** Ver [FOSS_POLICY.md](FOSS_POLICY.md) y [LICENSE_POLICY.md](LICENSE_POLICY.md).
 **Riesgos.** Grafo de dependencias cambiante; falsos negativos si falta metadata.
 **Referencias.** SPDX, OSI, REUSE.
-**Aceptación.** `aion-inventory` calcula el cierre en CI y publica el SBOM.
+**Aceptación.** `zankouria-inventory` calcula el cierre en CI y publica el SBOM.
 **Estado.** Approved.
 
 ---
@@ -56,7 +56,7 @@ bloquea Mixed y Unknown.
 ## ADR-0004 — Integración NVIDIA sobre paquetes de Arch
 
 **Contexto.** Reempaquetar el driver añade carga legal y de mantenimiento.
-**Decisión.** Metapaquetes que dependen de paquetes oficiales de Arch; AION aporta detección,
+**Decisión.** Metapaquetes que dependen de paquetes oficiales de Arch; Zankouria aporta detección,
 configuración, hooks y recuperación. No se redistribuyen binarios sin permiso verificado.
 **Alternativas.** Repositorio NVIDIA propio; instalar desde `.run`; solo Nouveau.
 **Consecuencias.** Menos mantenimiento; dependencia de la cadencia de Arch; versión de userspace
@@ -90,10 +90,10 @@ Blackwell + pre-Turing no tiene stack.
 **Contexto.** El driver no habilita frameworks; los wheels traen bibliotecas NVIDIA.
 **Decisión.** Driver, CUDA y frameworks son capas separadas. `cuda`/`cudnn` por pacman; frameworks
 en venv con `uv` y plantillas por arquitectura. CUDA 13 no compila Maxwell/Pascal/Volta; usar 12.9.
-**Alternativas.** PyTorch del sistema; conda como base; wheels empaquetados por AION.
-**Consecuencias.** Dos toolkits pueden coexistir; el usuario elige backend; `aion env doctor`
+**Alternativas.** PyTorch del sistema; conda como base; wheels empaquetados por Zankouria.
+**Consecuencias.** Dos toolkits pueden coexistir; el usuario elige backend; `zankouria env doctor`
 reporta build tag y clasifica el entorno como `mixed-vendor`.
-**Licencias.** Wheels redistribuidos por terceros, no por AION; se declaran en el inventario.
+**Licencias.** Wheels redistribuidos por terceros, no por Zankouria; se declaran en el inventario.
 **Riesgos.** MVC/backward compatibility se confunde con soporte completo.
 **Referencias.** CUDA release notes y compatibility matrix; [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
 **Aceptación.** Plantilla por arco con entrenamiento, inferencia y extensión propia verificados.
@@ -154,7 +154,7 @@ cambia; revisión humana.
 
 **Contexto.** El driver NVIDIA completo no es FOSS; la instalación debe ser informada.
 **Decisión.** Dos perfiles (`foss-only`, `nvidia-official`), inventario previo, aviso de licencias y
-registro en `/var/lib/aion/consent/`; el perfil NVIDIA muestra el cierre Mixed.
+registro en `/var/lib/zankouria/consent/`; el perfil NVIDIA muestra el cierre Mixed.
 **Alternativas.** Aceptación implícita al instalar; instalar sin aviso.
 **Consecuencias.** Un paso extra en el instalador; trazabilidad.
 **Licencias.** Textos de NVIDIA se incluyen sin modificar; no se inventan EULAs.
@@ -183,7 +183,7 @@ aceptación solo tras entrenamiento, inferencia y extensión propia.
 ## ADR-0012 — Certificación comunitaria de hardware
 
 **Contexto.** Sin laboratorio propio, el soporte físico solo puede validarse con la comunidad.
-**Decisión.** Informes con `aion report --hardware`, JSON con datos personales eliminados, dos
+**Decisión.** Informes con `zankouria report --hardware`, JSON con datos personales eliminados, dos
 informes independientes y revisión de mantenedor para `Community Tested`.
 **Alternativas.** Certificar por disponibilidad de paquete; no publicar niveles.
 **Consecuencias.** Trazabilidad y confianza; carga de revisión.
@@ -198,7 +198,7 @@ informes independientes y revisión de mantenedor para `Community Tested`.
 ## ADR-0013 — Recuperación de driver y arranque
 
 **Contexto.** Una actualización puede dejar sin GUI o sin arranque.
-**Decisión.** `aion-nvidia-repair` con diagnóstico, dry-run y `--apply`; funciona desde TTY, chroot
+**Decisión.** `zankouria-nvidia-repair` con diagnóstico, dry-run y `--apply`; funciona desde TTY, chroot
 e ISO, sin red; acciones: reinstalar stack, regenerar initramfs, cambiar a LTS, volver a Nouveau,
 restaurar snapshot.
 **Alternativas.** Depender de reinstalación manual; solo documentación.

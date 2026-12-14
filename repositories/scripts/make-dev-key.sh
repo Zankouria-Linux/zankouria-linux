@@ -4,9 +4,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-KEYDIR="${AION_KEYRING_DIR:-$HOME/.aion-dev-keys}"
-NAME="AION Development Signing"
-EMAIL="dev@aion.invalid"
+KEYDIR="${Zankouria_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
+NAME="Zankouria Development Signing"
+EMAIL="dev@zankouria.invalid"
 
 mkdir -p "$KEYDIR"
 chmod 700 "$KEYDIR"
@@ -24,7 +24,7 @@ FPR="$(gpg --batch --list-secret-keys --with-colons "$EMAIL" \
 mkdir -p "$ROOT/out"
 gpg --batch --armor --export "$FPR" > "$ROOT/out/dev-key.asc"
 gpg --batch --export "$FPR" > "$ROOT/out/dev-key.gpg"
-printf 'AION_DEV_KEY=%s\nAION_KEYRING_DIR=%s\n' "$FPR" "$KEYDIR" > "$ROOT/out/dev-key.env"
+printf 'Zankouria_DEV_KEY=%s\nZankouria_KEYRING_DIR=%s\n' "$FPR" "$KEYDIR" > "$ROOT/out/dev-key.env"
 
 echo "Clave de desarrollo: $FPR"
 echo "Directorio privado: $KEYDIR (fuera del repositorio)"

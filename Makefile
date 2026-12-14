@@ -4,9 +4,9 @@ SHELL := /bin/bash
 .PHONY: help validate build-packages build-repository build-iso test test-unit test-integration clean status
 
 help:
-	@echo "AION Linux 0.1 — objetivos disponibles:"
+	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
 	@echo "  make validate          Valida PKGBUILDs, scripts y pruebas unitarias"
-	@echo "  make build-packages    Construye los paquetes AION (sin firmar)"
+	@echo "  make build-packages    Construye los paquetes Zankouria (sin firmar)"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
 	@echo "  make test              Pruebas unitarias"

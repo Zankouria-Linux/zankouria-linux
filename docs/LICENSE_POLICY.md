@@ -38,7 +38,7 @@ flowchart LR
 
 1. Metadatos: `license`, `source`, `maintainer`, dependencias y flags.
 2. Extracción de `/usr/share/licenses/*`, `LICENSE`, `COPYING`, `NOTICE` del artefacto.
-3. `scancode-toolkit` sobre fuentes cuando AION construye el paquete.
+3. `scancode-toolkit` sobre fuentes cuando Zankouria construye el paquete.
 4. Cumplimiento `REUSE` en repositorios propios.
 5. SBOM CycloneDX y manifiesto SPDX como **evidencia**, no como certificación automática.
 6. Cola de revisión humana para `Mixed`, `Unknown` y cambios de licencia.
@@ -73,13 +73,13 @@ Cada paquete publicado conserva:
 
 ## Herramientas propias
 
-`aion-inventory` (propuesto) genera el manifiesto del sistema instalado: licencia por paquete,
-clasificación del cierre, componentes no libres y excepciones de firmware. `aion doctor` lo
+`zankouria-inventory` (propuesto) genera el manifiesto del sistema instalado: licencia por paquete,
+clasificación del cierre, componentes no libres y excepciones de firmware. `zankouria doctor` lo
 muestra de forma legible. Ninguna de las dos certifica licencias; solo reportan evidencia.
 
 ## Licencias del proyecto
 
-- Código AION: GPL-3.0-or-later (propuesto, pendiente de aprobación).
+- Código Zankouria: GPL-3.0-or-later (propuesto, pendiente de aprobación).
 - Documentación: CC BY-SA 4.0 (propuesto).
 - Recursos gráficos: licencia por recurso, registrada.
 - Contribuciones: DCO, sin cesión de copyright.

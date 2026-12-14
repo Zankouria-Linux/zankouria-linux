@@ -10,8 +10,8 @@ Comprobaciones previstas y estado:
 | Arranque BIOS | SeaBIOS + ISO | Not Tested |
 | Live environment | systemd graphical.target en serial | Not Tested |
 | KDE | `systemctl is-active sddm` vía serial | Not Tested |
-| `aion doctor` | ejecución en live | Not Tested |
-| pacman y repo AION | `pacman -Si aion-base` | Not Tested |
+| `zankouria doctor` | ejecución en live | Not Tested |
+| pacman y repo Zankouria | `pacman -Si zankouria-base` | Not Tested |
 | Instalación | archinstall en disco virtual | Not Tested |
 | Primer arranque instalado | QEMU | Not Tested |
 

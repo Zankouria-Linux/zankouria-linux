@@ -13,15 +13,15 @@
 | 0.6 | Aceleración AI/ML y serving | 0.4 | Matriz de frameworks |
 | 1.0 | Estable y gobernanza | 0.6 | Sostenibilidad y soporte |
 
-## AION 0.1 — Base
+## Zankouria 0.1 — Base
 
 Entregables:
 
-1. `aion-base`: `os-release`, `/etc/aion/`, defaults.
+1. `zankouria-base`: `os-release`, `/etc/zankouria/`, defaults.
 2. Branding: logo, tema, wallpapers con licencia.
-3. `aion-keyring`: clave pública y rotación documentada.
+3. `zankouria-keyring`: clave pública y rotación documentada.
 4. Repositorio binario firmado `core` + `system`.
-5. CLI `aion`: `doctor`, `gpu info`, `repo status`.
+5. CLI `zankouria`: `doctor`, `gpu info`, `repo status`.
 6. Perfil `mkarchiso` con Calamares propio.
 7. ISO UEFI/BIOS reproducible.
 8. Pruebas en QEMU: arranque, instalación offline, primer boot.
@@ -30,39 +30,39 @@ Criterios de aceptación:
 
 - ISO arranca en OVMF y SeaBIOS.
 - Instalación completa sin red.
-- `pacman -S aion-base` desde el repo AION en chroot limpio.
+- `pacman -S zankouria-base` desde el repo Zankouria en chroot limpio.
 - Firma verificada; SBOM de los paquetes propios.
-- `aion doctor` sin errores en el sistema instalado.
+- `zankouria doctor` sin errores en el sistema instalado.
 
 No incluye: NVIDIA, ROCm, snapshots propios, gaming, kernel propio.
 
-## AION 0.2 — Developer workstation
+## Zankouria 0.2 — Developer workstation
 
 Python, C/C++, Rust, Go, Java, Git, contenedores, depuración, bases de datos.
 Aceptación: perfil `dev` instalable y toolchain verificada.
 
-## AION 0.3 — AI/ML CPU
+## Zankouria 0.3 — AI/ML CPU
 
 PyTorch, JAX, TensorFlow, scikit-learn, JupyterLab, Hugging Face, llama.cpp.
 Aceptación: plantillas `uv` reproducibles y pruebas de entrenamiento e inferencia en CPU.
 
-## AION 0.4 — GPU
+## Zankouria 0.4 — GPU
 
 AMD (ROCm), Intel (oneAPI/Level Zero), NVIDIA (open y legacy 580 si la licencia lo permite).
 Aceptación: detección por PCI ID, instalación sin conflictos, niveles de evidencia actualizados.
 Requiere ADR-0005, 0009, 0010, 0014.
 
-## AION 0.5 — Gaming
+## Zankouria 0.5 — Gaming
 
 Mesa, Vulkan, Wine, DXVK, VKD3D-Proton, Gamescope, MangoHud, GameMode, Lutris, Heroic.
 Aceptación: juego FOSS de referencia a 60 fps en hardware probado; límites documentados.
 
-## AION 0.6 — Aceleración
+## Zankouria 0.6 — Aceleración
 
 CUDA/ROCm, multi-GPU, serving, cuantización, vLLM. Aceptación: matriz de frameworks verificada
 por combinación.
 
-## AION 1.0 — Estable
+## Zankouria 1.0 — Estable
 
 Snapshots medidos, repositorios completos, gobernanza, soporte, certificación comunitaria.
 Requiere ADR-0008, 0013 y 0014 cerradas.
@@ -97,7 +97,7 @@ Referencia: 40 h/semana = 1 FTE. Estimación sin datos operativos propios.
 
 ## Próximo milestone inmediato
 
-Documentación (este repositorio) → `aion-base` y perfil ISO mínimo → ISO en QEMU → Calamares.
+Documentación (este repositorio) → `zankouria-base` y perfil ISO mínimo → ISO en QEMU → Calamares.
 Sin paquetes NVIDIA, sin snapshots propios, sin ISO pública hasta completar las pruebas.
 
 ## Referencias

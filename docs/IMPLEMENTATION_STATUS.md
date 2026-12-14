@@ -1,18 +1,18 @@
 # Estado de implementación
 
-Actualizado: 2026-12-14. Rama: `feature/aion-0.1-alpha`.
+Actualizado: 2026-12-14. Rama: `feature/zankouria-0.1-alpha`.
 
 ## Estado general
 
-Fase de implementación de AION 0.1 (alfa interno). La documentación fundacional está cerrada;
+Fase de implementación de Zankouria 0.1 (alfa interno). La documentación fundacional está cerrada;
 este documento registra qué se construyó, qué se probó y qué está bloqueado.
 
 | Área | Estado |
 |---|---|
 | Documentación fundacional | Completada |
 | Estructura del proyecto | Completada |
-| `aion-base` | En construcción |
-| `aion-cli` | En construcción |
+| `zankouria-base` | En construcción |
+| `zankouria-cli` | En construcción |
 | Branding | En construcción |
 | Repositorio local y firmas dev | En construcción |
 | Perfil mkarchiso | En construcción |
@@ -26,7 +26,7 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 - Construcción de paquetes: `makepkg` como usuario, sin instalar dependencias en el host.
 - Construcción de ISO: contenedor Docker `archlinux:latest` con `--network host` y
   `--privileged` (necesario para loop devices y mounts de `mkarchiso`).
-- Claves de desarrollo: fuera del repositorio, en `~/.aion-dev-keys`.
+- Claves de desarrollo: fuera del repositorio, en `~/.zankouria-dev-keys`.
 
 ## Política de firmas
 
@@ -43,10 +43,10 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 
 | Incidencia | Causa | Solución |
 |---|---|---|
-| `aion-base` no instalaba | `/etc/os-release` existía sin dueño y pacman aborta por conflicto | Se escribe desde `post_install`; el paquete provee `/usr/share/aion/os-release` |
+| `zankouria-base` no instalaba | `/etc/os-release` existía sin dueño y pacman aborta por conflicto | Se escribe desde `post_install`; el paquete provee `/usr/share/zankouria/os-release` |
 | `mkarchiso` rechazaba bootmodes | `uefi.grub` y `uefi.systemd-boot` son incompatibles; `bios.syslinux.mbr` obsoleto | `uefi.systemd-boot` + `bios.syslinux`, con `syslinux` en la lista |
-| `pacman` no sincronizaba `[aion]` | DB firmada con clave dev ausente en el chroot de build | Repo de build sin firmas; la ISO embebe el repo firmado y verifica en live |
-| `makepkg` fallaba en `aion-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
+| `pacman` no sincronizaba `[zankouria]` | DB firmada con clave dev ausente en el chroot de build | Repo de build sin firmas; la ISO embebe el repo firmado y verifica en live |
+| `makepkg` fallaba en `zankouria-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
 | `mkarchiso` usaba un `pacman.conf` anterior | Cachea `work/iso.pacman.conf` entre ejecuciones | Se limpia `work/` al inicio de cada build |
 
 | Chroot de `pacstrap` fallaba con `Invalid argument` | Workspace en NTFS: pacman crea rutas con `:` (epoch) | Build en `/tmp` del contenedor; solo la ISO se copia al workspace |
@@ -65,7 +65,7 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
 | Arranque BIOS en QEMU | Passed | `out/logs/boot-test-bios.md` |
 | Live + CLI + doctor + sddm + KWin | Passed | `out/logs/boot-test-bios.md` |
-| pacman + repo AION en live | Passed | `out/logs/boot-test-bios.md` |
+| pacman + repo Zankouria en live | Passed | `out/logs/boot-test-bios.md` |
 | Arranque UEFI en QEMU | Blocked | OVMF no carga la ESP híbrida de mkarchiso 92 (CD ni USB) |
 | Instalación con archinstall | Not Tested | Requiere flujo interactivo en disco virtual |
 | Calamares | Blocked | No existe paquete en los repos de Arch |
@@ -89,9 +89,9 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 ## Estructura implementada
 
 ```text
-packages/core/aion-base/       identidad y branding
-packages/tools/aion-cli/       CLI en Python (stdlib)
-packages/keyring/aion-keyring/ keyring de desarrollo (no producción)
+packages/core/zankouria-base/       identidad y branding
+packages/tools/zankouria-cli/       CLI en Python (stdlib)
+packages/keyring/zankouria-keyring/ keyring de desarrollo (no producción)
 repositories/scripts/          generación de clave dev
 scripts/                       build, validación, ISO, QEMU
 iso/profile/                   perfil mkarchiso

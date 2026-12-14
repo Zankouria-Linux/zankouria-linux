@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construye los paquetes AION con makepkg. No instala nada en el host.
+# Construye los paquetes Zankouria con makepkg. No instala nada en el host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,27 +15,27 @@ fi
 
 for dir in "${dirs[@]}"; do
     name="$(basename "$dir")"
-    if [ "$name" = "aion-keyring" ]; then
+    if [ "$name" = "zankouria-keyring" ]; then
         if [ ! -f "$ROOT/out/dev-key.gpg" ]; then
             echo "== $name: omitido (sin clave dev; ejecuta make-dev-key.sh)"
             continue
         fi
-        cp "$ROOT/out/dev-key.gpg" "$dir/aion-dev.gpg"
+        cp "$ROOT/out/dev-key.gpg" "$dir/zankouria-dev.gpg"
     fi
 
     echo "== Construyendo $name"
     ( cd "$dir" && makepkg --noconfirm --cleanbuild --force )
     find "$dir" -maxdepth 1 -name '*.pkg.tar.zst' -exec mv -f {} "$OUT/" \;
-    rm -rf "$dir/src" "$dir/pkg" "$dir/aion-dev.gpg"
+    rm -rf "$dir/src" "$dir/pkg" "$dir/zankouria-dev.gpg"
 done
 
-if [ -n "${AION_SIGN_KEY:-}" ]; then
-    export GNUPGHOME="${AION_KEYRING_DIR:-$HOME/.aion-dev-keys}"
+if [ -n "${Zankouria_SIGN_KEY:-}" ]; then
+    export GNUPGHOME="${Zankouria_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
     for pkg in "$OUT"/*.pkg.tar.zst; do
         [ -e "$pkg.sig" ] && continue
-        gpg --batch --yes --detach-sign --local-user "$AION_SIGN_KEY" "$pkg"
+        gpg --batch --yes --detach-sign --local-user "$Zankouria_SIGN_KEY" "$pkg"
     done
-    echo "Paquetes firmados con $AION_SIGN_KEY"
+    echo "Paquetes firmados con $Zankouria_SIGN_KEY"
 fi
 
 echo "Paquetes en $OUT"

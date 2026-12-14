@@ -10,11 +10,11 @@ solo cuando la evidencia existe.
   ocho campos y estado correcto.
 - Estado: cumplido; validación de enlaces, ADRs y formato ejecutada el 2026-12-13.
 
-## G2 — Base AION 0.1
+## G2 — Base Zankouria 0.1
 
-- Entregable: `aion-base` (os-release, branding, `/etc/aion/`), keyring, repositorios
-  `core` y `system` firmados, CLI `aion` inicial.
-- Aceptación: `pacman -S aion-base` desde el repo AION en un chroot limpio; paquetes firmados
+- Entregable: `zankouria-base` (os-release, branding, `/etc/zankouria/`), keyring, repositorios
+  `core` y `system` firmados, CLI `zankouria` inicial.
+- Aceptación: `pacman -S zankouria-base` desde el repo Zankouria en un chroot limpio; paquetes firmados
   y verificados.
 - Estado: no iniciado.
 
@@ -22,7 +22,7 @@ solo cuando la evidencia existe.
 
 - Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalador Calamares propio.
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
-  primer arranque con KDE en Wayland; `aion doctor` ejecuta sin errores.
+  primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
 - Estado: no iniciado.
 
 ## G4 — Estabilidad de actualizaciones
@@ -37,7 +37,7 @@ solo cuando la evidencia existe.
 
 - Entregable: metapaquetes y plantillas `uv` para PyTorch, JAX, scikit-learn, JupyterLab,
   Hugging Face y llama.cpp.
-- Aceptación: `aion env create --profile pytorch-cpu` produce un entorno reproducible y una
+- Aceptación: `zankouria env create --profile pytorch-cpu` produce un entorno reproducible y una
   prueba de entrenamiento e inferencia pasa en CI.
 - Estado: planificado.
 
@@ -60,7 +60,7 @@ solo cuando la evidencia existe.
 ## G8 — Seguridad de la cadena de suministro
 
 - Entregable: firma de paquetes y repositorios, SBOM por paquete, auditoría de licencias en
-  CI, builds reproducibles para paquetes AION.
+  CI, builds reproducibles para paquetes Zankouria.
 - Aceptación: un paquete sin SBOM o con licencia `Unknown` no se publica.
 - Estado: parcialmente especificado.
 

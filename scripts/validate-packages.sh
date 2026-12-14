@@ -18,7 +18,7 @@ while IFS= read -r script; do
 done < <(find scripts repositories/scripts iso -name '*.sh' -type f | sort)
 
 echo "== Python =="
-python3 -m compileall -q packages/tools/aion-cli/aionlib tests/unit scripts/test-iso.py
+python3 -m compileall -q packages/tools/zankouria-cli/zankourialib tests/unit scripts/test-iso.py
 python3 -m unittest discover -s tests/unit -q
 
 echo "== PKGBUILDs =="

@@ -4,7 +4,7 @@
 
 NVIDIA es proveedor de primera clase. Se usan los componentes oficiales del fabricante:
 módulos de kernel (abiertos o propietarios según la GPU), userspace de NVIDIA y firmware GSP.
-AION no reimplementa el driver ni lo patchea.
+Zankouria no reimplementa el driver ni lo patchea.
 
 El soporte se declara por niveles de evidencia, nunca por disponibilidad de paquete. La matriz
 completa vive en [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md).
@@ -44,11 +44,11 @@ Documentadas por NVIDIA, no inferidas:
 - Consumo marginalmente mayor en algunos escenarios.
 - RTD3 solo en Ampere y posteriores.
 
-Se publican en la documentación de instalación y en `aion doctor`.
+Se publican en la documentación de instalación y en `zankouria doctor`.
 
 ## Selección de flavor y rama
 
-Reglas de [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), aplicadas por `aion-nvidia-detect`:
+Reglas de [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), aplicadas por `zankouria-nvidia-detect`:
 
 1. Una GPU Blackwell o posterior fuerza módulo abierto.
 2. Un sistema con pre-Turing y sin Blackwell puede usar la rama propietaria 580 como stack
@@ -99,7 +99,7 @@ El driver completo no es software libre. La instalación con NVIDIA se declara c
 - La rama 580 es la última que soporta Maxwell, Pascal y Volta. Su fecha de fin de soporte
   por categoría de producto está **pendiente de verificar** (ADR-0014).
 - Kepler (470 y anteriores) no se soporta.
-- Cuando una rama deje de recibir actualizaciones de seguridad, AION la marca `Deprecated`
+- Cuando una rama deje de recibir actualizaciones de seguridad, Zankouria la marca `Deprecated`
   durante un periodo de aviso de seis meses y después la retira de `stable`.
 
 ## Referencias

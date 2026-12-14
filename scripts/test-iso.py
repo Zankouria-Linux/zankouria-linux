@@ -75,7 +75,7 @@ def main() -> int:
 
     cmd = [
         "qemu-system-x86_64",
-        "-name", "aion-live-test",
+        "-name", "zankouria-live-test",
         "-m", "4096",
         "-smp", "2",
         "-machine", f"q35,accel={accel}",
@@ -106,32 +106,32 @@ def main() -> int:
     results: list[tuple[str, str]] = []
 
     try:
-        booted = serial.wait_for("root@aion", 240) or serial.wait_for("login:", 10)
+        booted = serial.wait_for("root@zankouria", 240) or serial.wait_for("login:", 10)
         results.append(("Arranque live y consola serie", "Passed" if booted else "Failed"))
         if not booted:
             serial.send("")
         else:
-            serial.send("echo AION_TEST_START")
-            serial.wait_for("AION_TEST_START", 15)
+            serial.send("echo Zankouria_TEST_START")
+            serial.wait_for("Zankouria_TEST_START", 15)
 
             def run(command: str, seconds: float = 8.0) -> str:
                 serial.send(command)
                 return serial.read_for(seconds)
 
-            version_out = run("aion --version")
-            doctor_out = run("aion doctor", 12)
+            version_out = run("zankouria --version")
+            doctor_out = run("zankouria doctor", 12)
             sddm_out = run("systemctl is-active sddm")
             kwin_out = run("for i in $(seq 1 30); do pgrep -x kwin_wayland >/dev/null && break; sleep 2; done; pgrep -a kwin_wayland || echo NO_KWIN", 70)
-            base_out = run("pacman -Qi aion-base | head -3")
-            repo_out = run("timeout 30 pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Si aion-base | head -4", 35)
+            base_out = run("pacman -Qi zankouria-base | head -3")
+            repo_out = run("timeout 30 pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Si zankouria-base | head -4", 35)
 
             checks = [
-                ("CLI aion ejecuta", "aion 0.1.0" in version_out),
-                ("aion doctor reporta", "Estado:" in doctor_out),
+                ("CLI zankouria ejecuta", "zankouria 0.1.0" in version_out),
+                ("zankouria doctor reporta", "Estado:" in doctor_out),
                 ("sddm activo", "active" in sddm_out),
                 ("kwin_wayland presente", "kwin_wayland --wayland-fd" in kwin_out),
-                ("aion-base instalado por pacman", "Name" in base_out or "Nombre" in base_out),
-                ("repositorio AION resuelve", "Repository" in repo_out or "Repositorio" in repo_out),
+                ("zankouria-base instalado por pacman", "Name" in base_out or "Nombre" in base_out),
+                ("repositorio Zankouria resuelve", "Repository" in repo_out or "Repositorio" in repo_out),
             ]
             results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
 

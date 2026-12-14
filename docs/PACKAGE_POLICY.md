@@ -4,7 +4,7 @@
 
 | Origen | Admisión | Mantenimiento |
 |---|---|---|
-| AION propio | Auditoría completa y build en chroot | AION |
+| Zankouria propio | Auditoría completa y build en chroot | Zankouria |
 | Arch upstream | Gates automáticos + revisión si es sensible | Arch |
 | AUR / terceros | No es fuente de producción | Usuario |
 
@@ -33,10 +33,10 @@ por defecto y paquetes que descargan componentes propietarios en post-install.
 
 ## Versionado y dependencias
 
-- Los metapaquetes AION fijan versiones exactas (`=X`) de sus dependencias críticas.
+- Los metapaquetes Zankouria fijan versiones exactas (`=X`) de sus dependencias críticas.
 - CI consulta la API de Arch y regenera los `depends=` en cada release; no hay pines escritos
   a mano en la documentación.
-- Los `provides` y `conflicts` propios se limitan a los necesarios (`aion-nvidia-driver`).
+- Los `provides` y `conflicts` propios se limitan a los necesarios (`zankouria-nvidia-driver`).
 - Los virtuales de upstream no se replican ni se modifican.
 
 ## Paquetes marcados out-of-date
@@ -52,11 +52,11 @@ Una marca es señal de revisión, no prueba de inseguridad.
 | Flag sin impacto | Se documenta y se promueve | — |
 
 El umbral de 90 días mide salud de mantenimiento, no seguridad. Cada release publica el estado
-de flags de su cierre (`aion repo status`).
+de flags de su cierre (`zankouria repo status`).
 
 ## Nombres y estructura
 
-- Paquetes AION: prefijo `aion-`.
+- Paquetes Zankouria: prefijo `zankouria-`.
 - Metapaquetes sin contenido propio; solo dependencias y configuración.
 - Un paquete declara una responsabilidad; no se mezclan driver, compute y frameworks.
 - Los paquetes de terceros conservan su nombre upstream.
@@ -67,7 +67,7 @@ de flags de su cierre (`aion repo status`).
 |---|---|
 | Nuevo kernel | Rebuild DKMS y validación de initramfs |
 | Nueva versión NVIDIA | Rebuild de metas, pin de userspace, gate de CI |
-| Cambio de Python | Rebuild de paquetes AION que lo usen |
+| Cambio de Python | Rebuild de paquetes Zankouria que lo usen |
 | Cambio de licencia | Re-auditoría y posible bloqueo |
 | Retirada upstream | Sustitución documentada o deprecación |
 

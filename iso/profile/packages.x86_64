@@ -45,5 +45,5 @@ btrfs-progs
 gptfdisk
 parted
 archinstall
-aion-base
-aion-cli
+zankouria-base
+zankouria-cli

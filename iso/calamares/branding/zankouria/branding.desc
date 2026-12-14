@@ -1,0 +1,14 @@
+---
+componentName: zankouria
+strings:
+  productName: Zankouria Linux
+  shortProductName: Zankouria
+  version: 0.1.0
+  shortVersion: "0.1"
+  versionedName: Zankouria Linux 0.1
+  shortVersionedName: Zankouria 0.1
+  bootloaderEntryName: Zankouria
+style:
+  sidebarBackground: "#0b1020"
+  sidebarText: "#e5e7eb"
+  sidebarTextSelect: "#22d3ee"

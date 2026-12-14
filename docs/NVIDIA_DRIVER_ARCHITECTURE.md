@@ -2,7 +2,7 @@
 
 ## Principio
 
-AION no reempaqueta el driver: compone metapaquetes sobre los paquetes oficiales de Arch y
+Zankouria no reempaqueta el driver: compone metapaquetes sobre los paquetes oficiales de Arch y
 añade detección, configuración, verificación y recuperación. La redistribución de binarios
 NVIDIA no está autorizada hasta verificar la licencia aplicable; ver
 [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md).
@@ -11,15 +11,15 @@ NVIDIA no está autorizada hasta verificar la licencia aplicable; ver
 
 | Paquete | Tipo | Depende | Optdepends | Conflictos |
 |---|---|---|---|---|
-| `aion-nvidia-detect` | código MIT | `pciutils` | — | — |
-| `aion-nvidia-driver-open` | meta | `nvidia-open-dkms`, `nvidia-utils`, `dkms` | `nvidia-settings`, `opencl-nvidia`, `lib32-nvidia-utils`, `xorg-server` | `aion-nvidia-driver-580` |
-| `aion-nvidia-driver-580` | meta | `nvidia-580xx-dkms`, `nvidia-580xx-utils`, `dkms` | ídem | `aion-nvidia-driver-open`, `nvidia-utils` |
-| `aion-nvidia-cuda` | meta | `cuda`, `cudnn`, `nccl` | `nvidia-container-toolkit`, `tensorrt` | — |
-| `aion-nvidia-container` | meta | `nvidia-container-toolkit` | — | — |
+| `zankouria-nvidia-detect` | código MIT | `pciutils` | — | — |
+| `zankouria-nvidia-driver-open` | meta | `nvidia-open-dkms`, `nvidia-utils`, `dkms` | `nvidia-settings`, `opencl-nvidia`, `lib32-nvidia-utils`, `xorg-server` | `zankouria-nvidia-driver-580` |
+| `zankouria-nvidia-driver-580` | meta | `nvidia-580xx-dkms`, `nvidia-580xx-utils`, `dkms` | ídem | `zankouria-nvidia-driver-open`, `nvidia-utils` |
+| `zankouria-nvidia-cuda` | meta | `cuda`, `cudnn`, `nccl` | `nvidia-container-toolkit`, `tensorrt` | — |
+| `zankouria-nvidia-container` | meta | `nvidia-container-toolkit` | — | — |
 
 Reglas:
 
-- Solo `provides=aion-nvidia-driver` y `conflicts=aion-nvidia-driver` se declaran en los metas.
+- Solo `provides=zankouria-nvidia-driver` y `conflicts=zankouria-nvidia-driver` se declaran en los metas.
   Los virtuales de Arch (`NVIDIA-MODULE`, `nvidia-dkms`, `nvidia-open`) no se tocan.
 - Instalar el driver no instala CUDA. Instalar CUDA no instala frameworks.
 - `lib32-nvidia-utils`, `nvidia-settings` y `opencl-nvidia` son opcionales.
@@ -43,8 +43,8 @@ Consecuencias:
 
 | Elemento | Función |
 |---|---|
-| `/etc/modprobe.d/aion-nvidia.conf` | `blacklist nouveau`, parámetros de modo |
-| `/etc/modules-load.d/aion-nvidia.conf` | carga de `nvidia`, `nvidia_modeset`, `nvidia_uvm`, `nvidia_drm` |
+| `/etc/modprobe.d/zankouria-nvidia.conf` | `blacklist nouveau`, parámetros de modo |
+| `/etc/modules-load.d/zankouria-nvidia.conf` | carga de `nvidia`, `nvidia_modeset`, `nvidia_uvm`, `nvidia_drm` |
 | `nvidia-drm.modeset=1` y `fbdev=1` | KMS para Wayland |
 | Hook de initramfs | incluye el módulo en la imagen |
 | Hook de verificación | compara versión de userspace y módulo; aborta transacción inconsistente |
@@ -54,7 +54,7 @@ La detección del flavor instalado se hace con `modinfo nvidia | grep license`:
 
 ## Transiciones
 
-`aion-nvidia-switch <open|580>`:
+`zankouria-nvidia-switch <open|580>`:
 
 1. Verifica que todas las GPU presentes admitan el stack destino.
 2. Muestra el inventario de licencias que se instalará.
@@ -67,16 +67,16 @@ Nunca se ejecuta una transición destructiva sin confirmación explícita.
 
 ## Instalador
 
-1. `aion-nvidia-detect` identifica PCI IDs, familia, rama y flavor.
+1. `zankouria-nvidia-detect` identifica PCI IDs, familia, rama y flavor.
 2. Calamares muestra recomendación, limitaciones y licencias.
 3. El usuario elige `foss-only` o `nvidia-official`; la elección se registra en
-   `/var/lib/aion/consent/`.
+   `/var/lib/zankouria/consent/`.
 4. Post-install aplica el meta, blacklist, KMS e initramfs.
-5. `aion doctor` valida al primer arranque.
+5. `zankouria doctor` valida al primer arranque.
 
 ## Recuperación
 
-`aion-nvidia-repair` se ejecuta desde TTY, chroot o ISO live. Diagnostica:
+`zankouria-nvidia-repair` se ejecuta desde TTY, chroot o ISO live. Diagnostica:
 
 | Síntoma | Comprobación | Acción |
 |---|---|---|

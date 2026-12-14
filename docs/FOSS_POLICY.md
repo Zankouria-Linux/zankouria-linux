@@ -2,7 +2,7 @@
 
 ## Alcance
 
-Aplica a todo componente distribuido por AION: paquetes, metapaquetes, scripts, imágenes ISO,
+Aplica a todo componente distribuido por Zankouria: paquetes, metapaquetes, scripts, imágenes ISO,
 herramientas, documentación, recursos gráficos, modelos y datasets.
 
 ## Clases de licencia
@@ -72,7 +72,7 @@ No existe instalación que instale componentes propietarios en silencio.
 ## Excepción de firmware
 
 `linux-firmware` y los firmware de GPU son binarios redistribuibles sin código fuente
-modificable. AION los consume del upstream de Arch y los declara como **excepción de firmware**
+modificable. Zankouria los consume del upstream de Arch y los declara como **excepción de firmware**
 en el inventario: no son FOSS, no se presentan como tales y su ausencia se documenta como
 causa de hardware no funcional. El perfil `foss-only` los incluye solo si el usuario acepta la
 excepción explícitamente; el perfil por defecto los requiere para que WiFi, Bluetooth y GPU

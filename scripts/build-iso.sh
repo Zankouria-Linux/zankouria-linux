@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-if [ ! -f out/repo/x86_64/aion.db.tar.zst ]; then
+if [ ! -f out/repo/x86_64/zankouria.db.tar.zst ]; then
     echo "Falta el repositorio. Ejecuta make build-packages && make build-repository" >&2
     exit 1
 fi
@@ -24,7 +24,7 @@ docker run --rm \
     --network host \
     --privileged \
     -v "$ROOT":/work \
-    -v aion-pacman-cache:/var/cache/pacman/pkg \
+    -v zankouria-pacman-cache:/var/cache/pacman/pkg \
     -e HOST_UID="$(id -u)" \
     -e HOST_GID="$(id -g)" \
     -w /work \

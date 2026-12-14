@@ -2,7 +2,7 @@
 
 ## Propósito
 
-AION Linux existe para ofrecer una estación de trabajo de AI/ML que no obligue al usuario a
+Zankouria Linux existe para ofrecer una estación de trabajo de AI/ML que no obligue al usuario a
 improvisar la integración entre sistema operativo, drivers, runtimes de cómputo y entornos
 de Python. La especialización es el desarrollo de AI/ML; el desarrollo de software general,
 la productividad y el gaming son capacidades secundarias que deben funcionar sin degradar

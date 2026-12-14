@@ -7,11 +7,11 @@ flowchart TB
     subgraph Upstream
         A1["Arch Linux core/extra/multilib"]
     end
-    subgraph AION
+    subgraph Zankouria
         B1["Snapshots fechados"]
-        B2["Repositorios AION"]
+        B2["Repositorios Zankouria"]
         B3["Metapaquetes y perfiles"]
-        B4["CLI aion"]
+        B4["CLI zankouria"]
         B5["ISO + Calamares"]
     end
     subgraph Sistema
@@ -39,7 +39,7 @@ flowchart TB
 | AI/ML | Frameworks, entornos, matrices | [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md) |
 | Desktop | KDE, Wayland, audio, red | [ROADMAP.md](ROADMAP.md) |
 | Instalador | Calamares, perfiles, recuperación | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
-| Herramientas | `aion`, diagnóstico, repair | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
+| Herramientas | `zankouria`, diagnóstico, repair | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 
 ## Repositorios funcionales
 
@@ -87,9 +87,9 @@ El canal `stable` no es Arch al día: es un snapshot fechado y probado. Ver
 sequenceDiagram
     participant U as Usuario
     participant C as Calamares
-    participant D as aion-nvidia-detect
+    participant D as zankouria-nvidia-detect
     participant P as pacman
-    participant R as aion-nvidia-repair
+    participant R as zankouria-nvidia-repair
     U->>C: Inicia instalación
     C->>D: Detecta GPU (PCI ID)
     D-->>C: Rama y flavor recomendados
@@ -105,12 +105,12 @@ sequenceDiagram
 
 | Componente | Función | Estado |
 |---|---|---|
-| `aion-base` | Identidad, `/etc/aion/`, defaults | Planificado |
-| `aion` CLI | doctor, gpu, env, repo | Planificado |
-| `aion-nvidia-detect` | Detección por PCI ID y DB versionada | Planificado |
-| `aion-inventory` | Manifiesto de licencias | Planificado |
-| `aion-nvidia-repair` | Recuperación de driver y arranque | Planificado |
-| `aion-calamares` | Instalador con branding propio | Planificado |
+| `zankouria-base` | Identidad, `/etc/zankouria/`, defaults | Planificado |
+| `zankouria` CLI | doctor, gpu, env, repo | Planificado |
+| `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Planificado |
+| `zankouria-inventory` | Manifiesto de licencias | Planificado |
+| `zankouria-nvidia-repair` | Recuperación de driver y arranque | Planificado |
+| `zankouria-calamares` | Instalador con branding propio | Planificado |
 
 ## Decisiones
 

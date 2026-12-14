@@ -1,4 +1,4 @@
-# Paleta de AION Linux
+# Paleta de Zankouria Linux
 
 | Rol | Hex | Uso |
 |---|---|---|

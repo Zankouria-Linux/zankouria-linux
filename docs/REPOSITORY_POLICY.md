@@ -4,7 +4,7 @@
 
 | Repo | Contenido | Licencia esperada |
 |---|---|---|
-| `core` | Base AION, keyring, CLI, branding | FOSS |
+| `core` | Base Zankouria, keyring, CLI, branding | FOSS |
 | `system` | Integración de sistema, hooks, configuración | FOSS |
 | `ai` | Metapaquetes y plantillas AI/ML | FOSS (cierre puede ser Mixed) |
 | `gpu` | Integración de cómputo y detección | Mixta |
@@ -25,7 +25,7 @@ metapaquete de `ai` puede tener cierre `Mixed`. La clasificación está en
 | B | Resto de repos Arch, si el usuario los añade | No probado |
 | C | AUR y terceros | No soportado |
 
-AION no afirma que añadir paquetes de nivel B mantenga la estabilidad del conjunto probado.
+Zankouria no afirma que añadir paquetes de nivel B mantenga la estabilidad del conjunto probado.
 
 ## Canales
 
@@ -46,7 +46,7 @@ Un snapshot es un conjunto fechado de paquetes, con firmas y metadatos propios.
 
 Reglas:
 
-- AION conserva sus builds, fuentes, metadatos, checksums, firmas y SBOM.
+- Zankouria conserva sus builds, fuentes, metadatos, checksums, firmas y SBOM.
 - Los paquetes upstream se consumen con su firma original; no se re-firman.
 - Arch Linux Archive es fallback de emergencia, no dependencia.
 - La retención y el tamaño se determinan por medición; no se publican cifras sin medir.
@@ -80,7 +80,7 @@ ADR-0008 permanece `Pending` hasta ejecutar la medición.
 
 ## Firma
 
-- Repositorios AION firmados con clave del proyecto; `aion-keyring` la distribuye.
+- Repositorios Zankouria firmados con clave del proyecto; `zankouria-keyring` la distribuye.
 - Arch keyring se incluye para verificar paquetes upstream.
 - Rotación y revocación documentadas antes de la primera beta.
 - Secure Boot: módulos DKMS firmados con MOK; el flujo se prueba en VM.
@@ -91,10 +91,10 @@ ADR-0008 permanece `Pending` hasta ejecutar la medición.
 |---|---|---|
 | Consumir desde Arch | Ninguno adicional | Aprobado |
 | Meta que depende de Arch | Ninguno adicional | Aprobado |
-| Copia en mirrors AION | Permiso del titular | Pending para NVIDIA |
+| Copia en mirrors Zankouria | Permiso del titular | Pending para NVIDIA |
 | PKGBUILD propio desde `.run` | Licencia del driver verificada | Pending |
 
-No existe contrato de redistribución con Arch Linux. Cada paquete conserva su licencia y AION
+No existe contrato de redistribución con Arch Linux. Cada paquete conserva su licencia y Zankouria
 no reempaqueta binarios propietarios sin autorización demostrable.
 
 Consecuencia: si una versión NVIDIA desaparece upstream y no está en la caché local, el
@@ -102,7 +102,7 @@ rollback a esa versión exacta no está garantizado. Se documenta como limitaci�
 
 ## Rollback
 
-- Paquetes AION y upstream: snapshot fechado.
+- Paquetes Zankouria y upstream: snapshot fechado.
 - NVIDIA: pin de versión y caché local; sin mirror autorizado, no hay garantía.
 - Kernel y driver: ver [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md).
 - La recuperación local (ISO o entrada de arranque previa) tiene prioridad sobre la red.

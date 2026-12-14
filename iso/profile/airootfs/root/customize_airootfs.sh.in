@@ -2,28 +2,28 @@
 # Personalización del sistema live. Se ejecuta dentro del chroot de mkarchiso.
 set -euo pipefail
 
-KEY=/usr/share/aion/keys/aion-dev.gpg
+KEY=/usr/share/zankouria/keys/zankouria-dev.gpg
 install -d -m 700 /etc/pacman.d/gnupg
 pacman-key --init >/dev/null 2>&1 || true
 pacman-key --populate archlinux >/dev/null 2>&1 || true
 if [ -f "$KEY" ]; then
     pacman-key --add "$KEY" >/dev/null 2>&1 || true
-    pacman-key --lsign-key "@AION_DEV_FPR@" >/dev/null 2>&1 || true
+    pacman-key --lsign-key "@Zankouria_DEV_FPR@" >/dev/null 2>&1 || true
 fi
 
 usermod -s /usr/bin/bash root
 
-if ! id aion >/dev/null 2>&1; then
-    useradd -m -G wheel,video,render,audio,storage -s /bin/bash aion
+if ! id zankouria >/dev/null 2>&1; then
+    useradd -m -G wheel,video,render,audio,storage -s /bin/bash zankouria
 fi
-passwd -d aion >/dev/null 2>&1 || true
+passwd -d zankouria >/dev/null 2>&1 || true
 
 systemctl enable NetworkManager.service
 systemctl enable sddm.service
 systemctl enable serial-getty@ttyS0.service
-systemctl enable aion-dev-key.service
+systemctl enable zankouria-dev-key.service
 systemctl set-default graphical.target
 
 mkinitcpio -P
 
-rm -rf /opt/aion/buildrepo
+rm -rf /opt/zankouria/buildrepo

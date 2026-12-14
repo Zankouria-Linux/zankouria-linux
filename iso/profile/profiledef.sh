@@ -1,9 +1,9 @@
-iso_name="aion-linux"
-iso_label="AION_0_1"
-iso_publisher="AION Linux Project"
-iso_application="AION Linux 0.1 Live"
+iso_name="zankouria-linux"
+iso_label="ZANKOURIA_0_1"
+iso_publisher="Zankouria Linux Project"
+iso_application="Zankouria Linux 0.1 Live"
 iso_version="0.1.0"
-install_dir="aion"
+install_dir="zankouria"
 buildmodes=('iso')
 bootmodes=('uefi.systemd-boot' 'bios.syslinux')
 arch="x86_64"
