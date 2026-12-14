@@ -28,6 +28,8 @@ verificación de contraste WCAG.
 | 10 | Copy | 42 guiones largos y conectores genéricos en documentación | Reemplazados por dos puntos o texto directo |
 | 11 | Tema | No existía un Plasma Style Zankouria | Wrapper de Breeze por enlaces, seleccionable como `Zankouria` |
 | 12 | Docs | Faltaba ADR de identidad y guías visuales | ADR-0015, BRANDING, VISUAL_IDENTITY, KDE_THEME, licencias y migración |
+| 13 | UI | Las apps Qt quedaban en Breeze claro tras aplicar el esquema | Paleta oscura completa presembrada en `/etc/skel/.config/kdeglobals`; autostart con espera de D-Bus |
+
 
 ## Contraste verificado
 

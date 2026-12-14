@@ -42,8 +42,9 @@ plasma-apply-desktoptheme Zankouria
 plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png
 ```
 
-`/etc/skel/.config` incluye `kdeglobals` y `plasmarc` como base, de modo que un fallo del
-autostart deja Breeze y no una sesión rota. El marcador `~/.config/zankouria-theme.applied`
+`/etc/skel/.config/kdeglobals` incluye la paleta oscura completa, no solo el nombre del
+esquema. Así las aplicaciones Qt arrancan oscuras aunque el autostart falle. `plasmarc` fija
+el Plasma Style `Zankouria`. El marcador `~/.config/zankouria-theme.applied`
 evita reaplicar en cada inicio.
 
 ## SDDM
