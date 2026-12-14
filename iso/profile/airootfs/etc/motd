@@ -1,0 +1,8 @@
+AION Linux 0.1 (Alpha)
+
+Documentación: /usr/share/doc/aion (pendiente)
+Diagnóstico:   aion doctor
+Repositorios:  aion repo status
+
+Esta imagen es FOSS-only: no incluye drivers NVIDIA, CUDA ni firmware propietario.
+El instalador disponible es archinstall. Calamares está en preparación.

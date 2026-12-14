@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Construye la ISO en un contenedor Arch aislado y privilegiado.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+if [ ! -f out/repo/x86_64/aion.db.tar.zst ]; then
+    echo "Falta el repositorio. Ejecuta make build-packages && make build-repository" >&2
+    exit 1
+fi
+if [ ! -f out/dev-key.gpg ]; then
+    echo "Falta out/dev-key.gpg. Ejecuta repositories/scripts/make-dev-key.sh" >&2
+    exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+    echo "Docker no disponible. Es un bloqueo de entorno, no de código." >&2
+    exit 1
+fi
+
+mkdir -p out/iso out/logs
+
+docker run --rm \
+    --network host \
+    --privileged \
+    -v "$ROOT":/work \
+    -w /work \
+    archlinux:latest \
+    bash /work/scripts/iso-build-inner.sh 2>&1 | tee out/logs/iso-build.log
+
+echo "ISO en out/iso"
+ls -la out/iso

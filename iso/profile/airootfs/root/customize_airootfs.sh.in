@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Personalización del sistema live. Se ejecuta dentro del chroot de mkarchiso.
+set -euo pipefail
+
+KEY=/usr/share/aion/keys/aion-dev.gpg
+if [ -f "$KEY" ]; then
+    pacman-key --add "$KEY"
+    pacman-key --lsign-key "@AION_DEV_FPR@"
+fi
+
+if ! id aion >/dev/null 2>&1; then
+    useradd -m -G wheel,video,render,audio,storage -s /bin/bash aion
+fi
+passwd -d aion >/dev/null 2>&1 || true
+
+systemctl enable NetworkManager.service
+systemctl enable sddm.service
+systemctl enable serial-getty@ttyS0.service
+systemctl set-default graphical.target

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Se ejecuta como root dentro del contenedor archlinux.
+set -euo pipefail
+
+ROOT=/work
+PROFILE="$ROOT/work/iso-profile"
+ISO_OUT="$ROOT/out/iso"
+
+echo "== Dependencias de build (contenedor) =="
+pacman -Sy --noconfirm --needed archiso base-devel python >/dev/null
+
+echo "== Perfil base releng + overlay AION =="
+rm -rf "$PROFILE"
+mkdir -p "$PROFILE"
+cp -a /usr/share/archiso/configs/releng/. "$PROFILE/"
+cp -a "$ROOT/iso/profile/." "$PROFILE/"
+
+echo "== Repositorio local dentro de la ISO =="
+mkdir -p "$PROFILE/airootfs/opt/aion/repo/x86_64"
+cp -f "$ROOT"/out/repo/x86_64/*.pkg.tar.zst \
+      "$ROOT"/out/repo/x86_64/*.sig \
+      "$ROOT"/out/repo/x86_64/aion.db* \
+      "$ROOT"/out/repo/x86_64/aion.files* \
+      "$PROFILE/airootfs/opt/aion/repo/x86_64/" 2>/dev/null || true
+cp -f "$ROOT"/out/repo/x86_64/aion.db.tar.zst "$PROFILE/airootfs/opt/aion/repo/x86_64/"
+
+echo "== Clave de desarrollo dentro de la ISO =="
+mkdir -p "$PROFILE/airootfs/usr/share/aion/keys"
+cp -f "$ROOT/out/dev-key.gpg" "$PROFILE/airootfs/usr/share/aion/keys/aion-dev.gpg"
+
+echo "== Configuración de build contra el repo por HTTP local =="
+# shellcheck disable=SC1091
+source "$ROOT/out/dev-key.env"
+sed -i "s|@AION_REPO_SERVER@|http://127.0.0.1:8765/\$arch|" "$PROFILE/pacman.conf"
+
+sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
+    "$PROFILE/airootfs/root/customize_airootfs.sh.in" \
+    > "$PROFILE/airootfs/root/customize_airootfs.sh"
+chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
+rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
+
+python3 -m http.server 8765 --directory "$ROOT/out/repo" >/dev/null 2>&1 &
+HTTP_PID=$!
+trap 'kill $HTTP_PID 2>/dev/null || true' EXIT
+sleep 1
+
+echo "== mkarchiso =="
+mkarchiso -v -o "$ISO_OUT" "$PROFILE"
+
+echo "== Checksum =="
+for iso in "$ISO_OUT"/*.iso; do
+    sha256sum "$iso" > "$iso.sha256"
+    cat "$iso.sha256"
+done
