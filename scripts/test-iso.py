@@ -91,6 +91,9 @@ def main() -> int:
     ]
     if args.uefi:
         cmd[1:1] = ["-bios", "/usr/share/edk2/x64/OVMF.4m.fd"]
+        idx = cmd.index("-cdrom")
+        del cmd[idx:idx + 2]
+        cmd += ["-drive", f"file={iso},format=raw,if=virtio"]
     firmware = "UEFI (OVMF)" if args.uefi else "BIOS (SeaBIOS)"
     stderr_log = open(LOG / "qemu-stderr.log", "wb")
     proc = subprocess.Popen(
@@ -118,7 +121,7 @@ def main() -> int:
             version_out = run("aion --version")
             doctor_out = run("aion doctor", 12)
             sddm_out = run("systemctl is-active sddm")
-            kwin_out = run("for i in $(seq 1 15); do pgrep -f kwin_wayland >/dev/null && break; sleep 2; done; pgrep -a kwin_wayland || echo NO_KWIN", 40)
+            kwin_out = run("for i in $(seq 1 15); do pgrep -x kwin_wayland >/dev/null && break; sleep 2; done; pgrep -a kwin_wayland || echo NO_KWIN", 40)
             base_out = run("pacman -Qi aion-base | head -3")
             repo_out = run("timeout 30 pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Si aion-base | head -4", 35)
 
