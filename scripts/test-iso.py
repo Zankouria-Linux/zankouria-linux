@@ -108,6 +108,7 @@ def main() -> int:
         "-display", "none",
         "-vnc", "127.0.0.1:1",
         "-serial", f"pipe:{serial_base}",
+        "-nic", "user,model=virtio-net-pci",
         "-no-reboot",
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -126,6 +127,7 @@ def main() -> int:
         serial.send("aion --version; aion doctor; systemctl is-active sddm; "
                     "pgrep -a kwin_wayland || echo NO_KWIN; "
                     "pacman -Qi aion-base | head -3; "
+                    "pacman -Sy --noconfirm >/dev/null 2>&1 || true; "
                     "pacman -Si aion-base | head -4; echo AION_TEST_END")
         output = ""
         deadline = time.time() + 90
