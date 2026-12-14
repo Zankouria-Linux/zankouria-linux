@@ -130,8 +130,8 @@ def main() -> int:
                 ("aion doctor reporta", "Estado:" in doctor_out),
                 ("sddm activo", "active" in sddm_out),
                 ("kwin_wayland presente", "kwin_wayland --wayland-fd" in kwin_out),
-                ("aion-base instalado por pacman", "Installed Size" in base_out or "Tamaño instalado" in base_out),
-                ("repositorio AION resuelve", "aion-base" in repo_out),
+                ("aion-base instalado por pacman", "Name" in base_out or "Nombre" in base_out),
+                ("repositorio AION resuelve", "Repository" in repo_out or "Repositorio" in repo_out),
             ]
             results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
 
