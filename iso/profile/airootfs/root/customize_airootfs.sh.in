@@ -3,9 +3,12 @@
 set -euo pipefail
 
 KEY=/usr/share/aion/keys/aion-dev.gpg
+install -d -m 700 /etc/pacman.d/gnupg
+pacman-key --init >/dev/null 2>&1 || true
+pacman-key --populate archlinux >/dev/null 2>&1 || true
 if [ -f "$KEY" ]; then
-    pacman-key --add "$KEY"
-    pacman-key --lsign-key "@AION_DEV_FPR@"
+    pacman-key --add "$KEY" >/dev/null 2>&1 || true
+    pacman-key --lsign-key "@AION_DEV_FPR@" >/dev/null 2>&1 || true
 fi
 
 if ! id aion >/dev/null 2>&1; then
@@ -16,6 +19,7 @@ passwd -d aion >/dev/null 2>&1 || true
 systemctl enable NetworkManager.service
 systemctl enable sddm.service
 systemctl enable serial-getty@ttyS0.service
+systemctl enable aion-dev-key.service
 systemctl set-default graphical.target
 
 rm -rf /opt/aion/buildrepo

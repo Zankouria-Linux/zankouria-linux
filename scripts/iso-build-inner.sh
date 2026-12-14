@@ -50,6 +50,11 @@ sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
 chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
 rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 
+sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
+    "$PROFILE/airootfs/etc/systemd/system/aion-dev-key.service.in" \
+    > "$PROFILE/airootfs/etc/systemd/system/aion-dev-key.service"
+rm -f "$PROFILE/airootfs/etc/systemd/system/aion-dev-key.service.in"
+
 echo "== mkarchiso =="
 cd "$BUILD"
 mkarchiso -v -o "$BUILD/out" "$PROFILE"
