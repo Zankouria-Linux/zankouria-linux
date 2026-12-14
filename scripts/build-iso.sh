@@ -24,6 +24,8 @@ docker run --rm \
     --network host \
     --privileged \
     -v "$ROOT":/work \
+    -e HOST_UID="$(id -u)" \
+    -e HOST_GID="$(id -g)" \
     -w /work \
     archlinux:latest \
     bash /work/scripts/iso-build-inner.sh 2>&1 | tee out/logs/iso-build.log

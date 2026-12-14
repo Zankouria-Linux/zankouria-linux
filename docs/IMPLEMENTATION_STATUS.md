@@ -47,6 +47,7 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | `mkarchiso` rechazaba bootmodes | `uefi.grub` y `uefi.systemd-boot` son incompatibles; `bios.syslinux.mbr` obsoleto | `uefi.systemd-boot` + `bios.syslinux`, con `syslinux` en la lista |
 | `pacman` no sincronizaba `[aion]` | DB firmada con clave dev ausente en el chroot de build | Repo de build sin firmas; la ISO embebe el repo firmado y verifica en live |
 | `makepkg` fallaba en `aion-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
+| `mkarchiso` usaba un `pacman.conf` anterior | Cachea `work/iso.pacman.conf` entre ejecuciones | Se limpia `work/` al inicio de cada build |
 
 ## Bloqueos conocidos
 

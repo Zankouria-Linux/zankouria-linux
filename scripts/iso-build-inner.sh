@@ -54,6 +54,8 @@ rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 echo "== mkarchiso =="
 mkarchiso -v -o "$ISO_OUT" "$PROFILE"
 
+chown -R "${HOST_UID:-0}:${HOST_GID:-0}" "$ISO_OUT" "$ROOT/work" 2>/dev/null || true
+
 echo "== Checksum =="
 for iso in "$ISO_OUT"/*.iso; do
     sha256sum "$iso" > "$iso.sha256"
