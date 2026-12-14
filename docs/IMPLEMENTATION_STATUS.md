@@ -34,7 +34,7 @@ los hitos en [MILESTONES.md](MILESTONES.md).
 
 | Hito | Estado |
 |---|---|
-| M0 Fundación | PARTIAL: falta gobernanza, remoto y consistencia final |
+| M0 Fundación | PARTIAL/BLOCKED: separación de repositorios delegada; ZK-001 no se ejecuta aquí |
 | M1 Base instalable | NOT STARTED |
 | M2 Repos y firmas | PARTIAL: repo local con clave dev |
 | M3 ISO pública | PARTIAL: BIOS verde, UEFI bloqueado |
@@ -56,10 +56,16 @@ los hitos en [MILESTONES.md](MILESTONES.md).
 5. **Hardware GPU:** ZK-155. Sin esto NVIDIA/AMD/Intel quedan en `NEEDS VALIDATION`.
 6. **Revisión legal NVIDIA:** ZK-118. Sin esto no se publican binarios.
 
+## Repositorios
+
+La arquitectura objetivo son tres repositorios: `zankouria-linux`, `zankouria-packages` y
+`zankouria-branding`. La separación la ejecuta otro agente. El estado de este workspace debe
+reverificarse con ZK-006. Ver [TASK_BACKLOG.md](TASK_BACKLOG.md) y [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
+
 ## Próximo milestone
 
-**M1** y **M2** en paralelo: repo firmado con clave de producción y sistema instalado que
-arranca. M3 depende de ambos. El detalle está en [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
+**M0** se cierra con la verificación de repositorios (ZK-006, ZK-007). Después, **M1** y **M2**
+en paralelo: repo firmado con clave de producción y sistema instalado que arranca. M3 depende de ambos. El detalle está en [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
 
 ## Nota sobre el identificador anterior
 

@@ -3,7 +3,7 @@
 Estados permitidos: `Approved`, `Pending`, `Proposed`, `Deprecated`, `Rejected`.
 Una ADR solo pasa a `Approved` cuando sus criterios de aceptación se cumplen.
 
-Resumen: **10 Approved** (0001-0007, 0011, 0012, 0015), **5 Pending** (0008, 0009, 0010, 0013, 0014).
+Resumen: **12 Approved** (0001-0007, 0011, 0012, 0015, 0016, 0017), **5 Pending** (0008, 0009, 0010, 0013, 0014).
 
 ---
 
@@ -249,7 +249,36 @@ rutas migrados; ISO reconstruida; tema instalado y capturado en Plasma.
 
 ---
 
+## ADR-0016: Separación en tres repositorios
+
+**Contexto.** El proyecto vive en un monorepo. El propietario encargó a otro agente separar y publicar `zankouria-linux`, `zankouria-packages` y `zankouria-branding`. La auditoría añadió commits y el estado deberá verificarse después de la separación.
+**Decisión.** Adoptar tres repositorios con contratos explícitos. `zankouria-linux` posee integración del sistema, perfil ISO, instalador, arranque, release, documentación de arquitectura y pruebas de sistema. `zankouria-packages` posee PKGBUILDs, fuentes de paquetes, repositorio, firmas, snapshots, CI de paquetes y pruebas de empaquetado. `zankouria-branding` posee activos originales, tema KDE, wallpapers, SDDM, recetas de paquetes de marca y documentación visual. Branding publica paquetes firmados en el feed de packages; linux consume un snapshot firmado y un manifiesto de release. No hay importación directa de fuentes entre repositorios.
+**Alternativas.** Monorepo; dos repositorios (linux y packages); un repositorio por paquete.
+**Consecuencias.** Más coordinación de versiones y CI, menos acoplamiento. Las rutas y los commits actuales cambiarán; ZK-006 verificará la separación y ZK-007 definirá el contrato.
+**Implicaciones de licencia.** Cada repositorio conserva LICENSE, SPDX y atribución. Activos de marca bajo CC BY-SA 4.0. Código bajo GPL-3.0-or-later.
+**Riesgos.** Deriva de versiones, duplicación de CI, pérdida de historia, rutas rotas.
+**Referencias.** [PROJECT_STATUS.md](PROJECT_STATUS.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
+**Criterios de aceptación.** Los tres repositorios existen con historial; ZK-001 no lo ejecuta este agente; ZK-006 comprueba árbol, remotos, CI y ausencia del identificador anterior; ZK-007 publica un manifiesto que fija snapshot de paquetes, versión de branding y checksums.
+**Estado.** Approved.
+
+---
+
+## ADR-0017: Alcance de Zankouria 0.1
+
+**Contexto.** La ISO actual demuestra la base, pero AI/ML, GPU y gaming no tienen implementación. Presentarlos como parte de 0.1 sería falso.
+**Decisión.** Zankouria 0.1 comprende M0-M4: fundación, sistema base instalable, repositorios y claves, ISO BIOS/UEFI, instalador y escritorio KDE. AI/ML, GPU y gaming quedan en M6-M9 y no se anuncian como disponibles.
+**Alternativas.** Incluir AI/ML en 0.1; publicar solo live sin instalador; posponer UEFI.
+**Consecuencias.** 0.1 es una base honesta y verificable. El esfuerzo se concentra en instalación, claves y UEFI.
+**Implicaciones de licencia.** Sin componentes NVIDIA propietarios en 0.1; sin modelos ni datasets.
+**Riesgos.** Expectativa de una distro AI completa; comunicación debe ser explícita.
+**Referencias.** [MILESTONES.md](MILESTONES.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
+**Criterios de aceptación.** Se cumplen los criterios de 0.1 de MILESTONES.md y no hay tareas P0/P1 abiertas del alcance.
+**Estado.** Approved.
+
+---
+
 ## Tabla resumen
+
 
 
 | ADR | Decisión | Estado |
@@ -269,3 +298,5 @@ rutas migrados; ISO reconstruida; tema instalado y capturado en Plasma.
 | 0013 | Recuperación | Pending |
 | 0014 | Ciclo de vida legacy | Pending |
 | 0015 | Identidad Zankouria | Approved |
+| 0016 | Separación de repositorios | Approved |
+| 0017 | Alcance de 0.1 | Approved |

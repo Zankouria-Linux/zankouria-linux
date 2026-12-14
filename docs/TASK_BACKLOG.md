@@ -6,39 +6,101 @@ criterio de aceptación. El estado refleja la auditoría del 2026-12-14.
 Estados: `NOT STARTED`, `PARTIAL`, `BLOCKED`, `NEEDS VALIDATION`.
 Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` futura.
 
+
+## Arquitectura de repositorios objetivo
+
+La separación la ejecuta el agente de coordinación. Este backlog la asume como destino y no
+crea remotos ni cambia la arquitectura Git.
+
+| Repositorio | Responsabilidad |
+|---|---|
+| `zankouria-linux` | Integración del sistema, ISO, instalador, arranque, release, documentación de arquitectura, pruebas de sistema y CI de integración |
+| `zankouria-packages` | PKGBUILDs, fuentes de paquetes, repositorio, claves, firmas, snapshots, CI de paquetes y pruebas de empaquetado |
+| `zankouria-branding` | Activos originales, tema KDE, wallpapers, SDDM, paquetes de marca y documentación visual |
+
+Contrato: branding publica paquetes firmados en el feed de packages; packages publica un
+snapshot firmado con manifiesto; linux fija ese snapshot y construye la ISO. No hay importación
+directa de fuentes entre repositorios.
+
+Reparto: 36 tareas en `zankouria-linux`, 48 en `zankouria-packages`, 9 en `zankouria-branding`.
+Cada tarea declara su repositorio primario.
+
+## Alcance de Zankouria 0.1
+
+0.1 incluye M0-M4: fundación, sistema base instalable, repositorios y claves, ISO BIOS/UEFI,
+instalador y escritorio KDE. Excluye AI/ML, GPU, gaming y estación de desarrollo completa.
+Esas capacidades están en M5-M9 y no se anuncian como disponibles.
+
+## Coordinación entre repositorios
+
+- ZK-001 no lo ejecuta este agente. Queda a cargo del agente de separación.
+- ZK-006 verifica la separación después de que ocurra.
+- ZK-007 define el manifiesto y el feed entre repositorios.
+- Un cambio de paquete en packages no se copia a linux: se consume desde el snapshot.
+- Un cambio de activo en branding se publica como paquete; linux no copia SVG ni PNG.
+- Las tareas de branding no bloquean la base salvo ZK-060/ZK-061 en M4.
+
 ---
 
 ## A. Fundación
 
-### ZK-001 — Publicar el repositorio Git y etiquetas de release
+### ZK-001: Publicación Git coordinada
 
-**Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Baja | **Estimación:** 3-6 h
+**Estado:** BLOCKED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Baja | **Estimación:** 3-6 h
+**Repositorio:** `zankouria-linux`
 
-**Descripción:** Crear el remoto público, subir la rama `feature/zankouria-rebrand` y definir etiquetas de versión.
-**Justificación:** No hay remoto; el historial solo existe en el equipo local y no hay CI real.
-**Dependencias:** Ninguna.
-**Archivos afectados:** `.git/config`, `README.md`, `docs/IMPLEMENTATION_GUIDE.md`.
-**Implementación esperada:** Remoto configurado, rama principal, tag `v0.1.0-alpha`, URLs de clonado en README.
-**Testing:** Clonar en un directorio limpio y ejecutar `make validate`.
-**Acceptance criteria:** Un tercero puede clonar, validar y ver los 40 commits.
-**Riesgos:** Publicar la clave de desarrollo; `.gitignore` la excluye, pero hay que auditar el historial.
+**Descripción:** La separación y publicación de los tres repositorios la ejecuta el agente de coordinación. Este agente no crea remotos, ramas de publicación ni cambios de arquitectura Git.
+**Justificación:** Evitar dos agentes modificando la misma infraestructura y duplicar historia.
+**Dependencias:** Coordinación externa.
+**Archivos afectados:** Ninguno en este workspace hasta ZK-006.
+**Implementación esperada:** Tres repositorios publicados con historial y tags.
+**Testing:** ZK-006 valida el resultado desde un clon limpio.
+**Acceptance criteria:** El agente de coordinación confirma la publicación y ZK-006 pasa.
+**Riesgos:** Divergencia de historiales; pérdida de commits de la auditoría.
 
-### ZK-002 — Gobernanza y plantillas comunitarias
+### ZK-006: Verificación posterior a la separación de repositorios
+
+**Estado:** BLOCKED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-linux`
+
+**Descripción:** Verificar los tres repositorios después de la separación: historial, ramas, remotos, rutas de paquetes, CI y ausencia del identificador anterior.
+**Justificación:** La auditoría añadió commits y la separación puede cambiar rutas y commits; no se puede asumir que el estado sigue siendo válido.
+**Dependencias:** Coordinación externa, ZK-001.
+**Archivos afectados:** `docs/PROJECT_STATUS.md`, `README.md`, `.github/`, `scripts/`.
+**Implementación esperada:** Informe de reconciliación con hashes, ramas, rutas y diferencias.
+**Testing:** Clonar cada repositorio y ejecutar `make validate` donde aplique.
+**Acceptance criteria:** Los tres repositorios son coherentes, no hay referencias al identificador anterior y la CI puede ejecutarse.
+**Riesgos:** Pérdida de commits; historiales divergentes.
+### ZK-007: Contrato de artefactos entre repositorios
+
+**Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-linux`
+
+**Descripción:** Definir el manifiesto de release que fija snapshot de packages, versión de branding, checksums, firmas y SBOM.
+**Justificación:** Sin contrato, linux puede consumir paquetes no probados o versiones distintas de branding.
+**Dependencias:** ZK-006.
+**Archivos afectados:** `docs/ARCHITECTURE.md`, `docs/REPOSITORY_POLICY.md`, scripts de release.
+**Implementación esperada:** Manifiesto publicado por packages y consumido por linux.
+**Testing:** Release de prueba con snapshot fijado.
+**Acceptance criteria:** La ISO declara exactamente qué snapshot y qué branding usó.
+**Riesgos:** Versiones inconsistentes.
+### ZK-002: Gobernanza y plantillas comunitarias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Crear `GOVERNANCE.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, plantillas de issue y PR.
 **Justificación:** El proyecto se declara público pero no tiene reglas de contribución ni canal de seguridad.
-**Dependencias:** ZK-001.
+**Dependencias:** ZK-006.
 **Archivos afectados:** `docs/GOVERNANCE.md`, `docs/CONTRIBUTING.md`, `docs/CODE_OF_CONDUCT.md`, `docs/SECURITY.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` (crear).
 **Implementación esperada:** Roles, DCO, proceso de revisión, conducta, reporte privado de vulnerabilidades.
 **Testing:** Revisión de enlaces y coherencia con ADR-0015.
 **Acceptance criteria:** Un colaborador externo entiende cómo contribuir sin preguntar.
 **Riesgos:** Gobernanza copiada sin adaptación; conflicto con la política FOSS.
-
-### ZK-003 — Auditoría de licencias de documentación y recursos
+### ZK-003: Auditoría de licencias de documentación y recursos
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Verificar SPDX, autoría, fecha y licencia de cada documento, SVG, PNG, fuente y plantilla; registrar attribution.
 **Justificación:** `BRAND_ASSET_LICENSES.md` existe, pero no se auditó el árbol completo ni las fuentes del wordmark.
@@ -48,10 +110,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Script que recorre activos y comprueba que cada uno tiene licencia declarada.
 **Acceptance criteria:** Cero activos sin licencia; licencias compatibles con la política FOSS.
 **Riesgos:** Uso accidental de una fuente o icono de terceros sin atribución.
-
-### ZK-004 — Consistencia documental con el estado real
+### ZK-004: Consistencia documental con el estado real
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Corregir ROADMAP, PROJECT_GOALS, ARCHITECTURE, KDE_THEME y README para que reflejen lo probado, no lo previsto.
 **Justificación:** La auditoría detectó afirmaciones de Calamares, AI/GPU y Global Theme que no coinciden con la implementación.
@@ -61,14 +123,14 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Enlaces internos y revisión contra `PROJECT_STATUS.md`.
 **Acceptance criteria:** Ningún documento declara implementado algo que no tiene evidencia.
 **Riesgos:** Perder detalle técnico al simplificar.
-
-### ZK-005 — Lint, formato y política de versiones
+### ZK-005: Lint, formato y política de versiones
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 6-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Añadir `shellcheck`, `ruff` o `flake8`, `yamllint` y convención de commits/tags.
 **Justificación:** `validate-packages.sh` omite shellcheck y no hay lint de Python.
-**Dependencias:** ZK-001.
+**Dependencias:** ZK-006.
 **Archivos afectados:** `Makefile`, `.github/workflows/ci.yml`, `scripts/validate-packages.sh`, `pyproject.toml` (crear).
 **Implementación esperada:** `make validate` falla con errores de estilo; CI reproduce el mismo comando.
 **Testing:** Introducir un error de estilo en una rama temporal y comprobar que falla.
@@ -78,10 +140,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## B. Base
-
-### ZK-010 — Validar el sistema instalado y su primer arranque
+### ZK-010: Validar el sistema instalado y su primer arranque
 
 **Estado:** NOT STARTED | **Prioridad:** P0 | **Subsistema:** Base | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Instalar desde la ISO en disco virtual con `archinstall` o Calamares y validar el primer arranque.
 **Justificación:** Solo se probó el live. No hay evidencia de que el sistema instalado arranque, tenga red, KDE ni repo.
@@ -91,10 +153,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU con disco virtio, comprobar login, `zankouria doctor`, `pacman -Syu` y apagado.
 **Acceptance criteria:** Sistema instalado arranca y pasa las mismas comprobaciones que el live.
 **Riesgos:** `archinstall` cambia su esquema JSON; falta de red en el live.
-
-### ZK-011 — Ciclo de vida completo de paquetes base
+### ZK-011: Ciclo de vida completo de paquetes base
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Probar instalación, actualización, degradación y eliminación de `zankouria-base`, `zankouria-cli` y `zankouria-branding`.
 **Justificación:** La integración actual solo cubre base y CLI; no cubre branding ni actualización de versión.
@@ -104,10 +166,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Contenedor Arch limpio por caso.
 **Acceptance criteria:** Todos los casos pasan y no quedan archivos huérfanos.
 **Riesgos:** Dependencias de Plasma en el contenedor.
-
-### ZK-012 — Defaults de sistema, locale y red
+### ZK-012: Defaults de sistema, locale y red
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Definir locale, teclado, zona horaria, hostname, NetworkManager, PipeWire y fuentes por defecto.
 **Justificación:** El live usa valores de archiso; no hay perfil instalado reproducible.
@@ -117,10 +179,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Arranque live e instalado con teclado y red correctos.
 **Acceptance criteria:** Configuración idéntica en live e instalado.
 **Riesgos:** Diferencias de hardware en red y audio.
-
-### ZK-013 — Filesystem, swap y zram
+### ZK-013: Filesystem, swap y zram
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Definir ext4 o Btrfs por defecto, subvolúmenes, swap/zram y política de recuperación.
 **Justificación:** El instalador no tiene una política de almacenamiento validada.
@@ -130,10 +192,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Instalación en ext4 y Btrfs; rollback con snapshot.
 **Acceptance criteria:** Ambos esquemas arrancan y permiten revertir una actualización.
 **Riesgos:** Btrfs y snapshots añaden complejidad de recuperación.
-
-### ZK-014 — Usuario, sudo y política de sesión
+### ZK-014: Usuario, sudo y política de sesión
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Baja | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Validar usuario live sin contraseña, autologin, grupos, sudoers y bloqueo del usuario live en instalado.
 **Justificación:** El live crea `zankouria` con contraseña vacía; no se verificó el paso a usuario real.
@@ -143,10 +205,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU live e instalado.
 **Acceptance criteria:** No hay autologin ni password vacío en el sistema instalado.
 **Riesgos:** Romper el autologin del live.
-
-### ZK-015 — Kernel, initramfs y bootloader
+### ZK-015: Kernel, initramfs y bootloader
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Fijar `linux` y `linux-lts`, hooks de initramfs, systemd-boot/GRUB y retención de kernel anterior.
 **Justificación:** El live usa `mkinitcpio-archiso`; no hay política para el sistema instalado ni doble kernel.
@@ -160,23 +222,23 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## C. Empaquetado
-
-### ZK-020 — Builds en chroot limpio con devtools
+### ZK-020: Builds en chroot limpio con devtools
 
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Sustituir `makepkg` en host por `makechrootpkg`/`arch-nspawn` con repos fijados.
 **Justificación:** Los paquetes se construyen en el host; no es reproducible ni aislado.
-**Dependencias:** ZK-001.
+**Dependencias:** ZK-006.
 **Archivos afectados:** `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`, `Makefile`.
 **Implementación esperada:** Build limpio y misma salida en dos ejecuciones.
 **Testing:** Construir dos veces y comparar checksums.
 **Acceptance criteria:** Build funciona sin depender del host.
 **Riesgos:** `devtools` no instalado; el workspace NTFS requiere `/tmp`.
-
-### ZK-021 — CI de construcción de paquetes
+### ZK-021: CI de construcción de paquetes
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Ejecutar el workflow real, corregir fallos y publicar artefactos.
 **Justificación:** `.github/workflows/ci.yml` existe, pero no hay evidencia de una ejecución.
@@ -186,10 +248,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Ejecución real en el remoto.
 **Acceptance criteria:** Build y tests pasan en CI desde un clon limpio.
 **Riesgos:** Falta de remoto; límites de GitHub Actions.
-
-### ZK-022 — Lint, SBOM y auditoría de licencias por paquete
+### ZK-022: Lint, SBOM y auditoría de licencias por paquete
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Integrar `namcap`, `scancode`, `REUSE`, SBOM CycloneDX y bloqueo por licencia Unknown.
 **Justificación:** La política FOSS exige auditoría, pero no hay automatización.
@@ -199,10 +261,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Paquete con licencia Unknown debe fallar.
 **Acceptance criteria:** No se publica un paquete sin SBOM.
 **Riesgos:** Falsos positivos de scanners.
-
-### ZK-023 — Builds reproducibles
+### ZK-023: Builds reproducibles
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Verificar `makerepropkg` y fijar fuentes, timestamps y entorno.
 **Justificación:** La reproducibilidad está en la visión, sin prueba.
@@ -212,10 +274,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Dos builds en entornos distintos.
 **Acceptance criteria:** Al menos un paquete propio es reproducible.
 **Riesgos:** Fuentes no fijadas y metadatos variables.
-
-### ZK-024 — Promoción y pinning de versiones
+### ZK-024: Promoción y pinning de versiones
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Regenerar `depends` exactos desde la API de Arch y promover snapshots.
 **Justificación:** Los metapaquetes deberán fijar versiones NVIDIA/Plasma sin edición manual.
@@ -225,10 +287,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Simular bump de Arch.
 **Acceptance criteria:** Ningún pin escrito a mano en documentación.
 **Riesgos:** API de Arch cambia.
-
-### ZK-025 — Matriz de pruebas de paquetes
+### ZK-025: Matriz de pruebas de paquetes
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Ampliar la integración a branding, wallpapers, tema y conflictos.
 **Justificación:** Solo base y CLI tienen prueba de instalación.
@@ -242,10 +304,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## D. Repositorios
-
-### ZK-030 — Claves de producción y keyring
+### ZK-030: Claves de producción y keyring
 
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Diseñar generación, custodia, rotación y revocación de claves; crear `zankouria-keyring` de producción.
 **Justificación:** Solo existe una clave dev, importada con `lsign`; no es un ancla de confianza.
@@ -255,10 +317,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Importar en chroot limpio y verificar paquete y DB.
 **Acceptance criteria:** Instalación verifica firmas sin `TrustAll`.
 **Riesgos:** Pérdida de clave; filtración.
-
-### ZK-031 — Hosting y mirrors del repositorio
+### ZK-031: Hosting y mirrors del repositorio
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Publicar `[zankouria]` en HTTPS, con mirrors y metadatos.
 **Justificación:** El repo solo existe en `file:///opt/zankouria`.
@@ -268,10 +330,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** `pacman -Sy` desde una ISO limpia.
 **Acceptance criteria:** Instalación y actualización desde red.
 **Riesgos:** Coste de ancho de banda; disponibilidad.
-
-### ZK-032 — Infraestructura de snapshots
+### ZK-032: Infraestructura de snapshots
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 24-40 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Medir cierre, almacenar paquetes, deduplicar por SHA-256 y publicar snapshots fechados.
 **Justificación:** ADR-0008 sigue pendiente; no hay cifras reales.
@@ -281,10 +343,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Dos snapshots y rollback.
 **Acceptance criteria:** Tamaño, retención y rollback medidos.
 **Riesgos:** Espacio y licencias de binarios.
-
-### ZK-033 — Canales stable/testing y soak
+### ZK-033: Canales stable/testing y soak
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Definir promoción testing→stable, soak y gates.
 **Justificación:** Sin canal estable no hay promesa de actualizaciones seguras.
@@ -294,10 +356,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Promover un snapshot y revertirlo.
 **Acceptance criteria:** Un snapshot fallido no llega a stable.
 **Riesgos:** Retrasos de seguridad.
-
-### ZK-034 — Verificación de firmas en CI
+### ZK-034: Verificación de firmas en CI
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Repositorios | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Automatizar importación de keyring, verificación de paquetes y DB.
 **Justificación:** La firma se verificó manualmente; no está en CI.
@@ -307,10 +369,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Alterar un byte de un paquete.
 **Acceptance criteria:** CI detecta firma inválida.
 **Riesgos:** Claves en CI; usar clave de test.
-
-### ZK-035 — Rollback de paquetes, kernel y driver
+### ZK-035: Rollback de paquetes, kernel y driver
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Procedimiento y pruebas para volver a snapshot/kernel/driver anterior.
 **Justificación:** La visión exige no dejar la workstation sin arranque.
@@ -324,10 +386,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## E. ISO e instalador
-
-### ZK-040 — Arreglar el arranque UEFI
+### ZK-040: Arreglar el arranque UEFI
 
 **Estado:** BLOCKED | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-32 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Corregir la ESP híbrida de `mkarchiso` 92 para que OVMF la cargue, o migrar a `uefi.grub`/El Torito.
 **Justificación:** La ISO solo arranca en BIOS; una distribución pública necesita UEFI.
@@ -337,10 +399,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU OVMF y hardware real.
 **Acceptance criteria:** Prompt de Zankouria en UEFI y captura de evidencia.
 **Riesgos:** Cambios de archiso; hardware UEFI variado.
-
-### ZK-041 — Reproducibilidad de la ISO
+### ZK-041: Reproducibilidad de la ISO
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Fijar snapshots, fechas y orden de paquetes; comparar dos builds.
 **Justificación:** La ISO actual no demuestra reproducibilidad.
@@ -350,10 +412,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Dos builds en contenedores limpios.
 **Acceptance criteria:** SHA-256 reproducible.
 **Riesgos:** `mksquashfs` y timestamps.
-
-### ZK-042 — Firma y metadatos de la ISO
+### ZK-042: Firma y metadatos de la ISO
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Firmar ISO, publicar checksums, tamaño y procedencia.
 **Justificación:** Solo existe `.sha256`; no hay firma ni procedencia.
@@ -363,23 +425,23 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Verificar firma desde un clon limpio.
 **Acceptance criteria:** Descarga verificable.
 **Riesgos:** Clave de release.
-
-### ZK-043 — Empaquetar Calamares
+### ZK-043: Empaquetar Calamares
 
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 24-40 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** PKGBUILD propio de Calamares desde upstream, con dependencias Qt6/KF6.
 **Justificación:** No está en los repos de Arch; el ISO usa `archinstall`.
-**Dependencias:** ZK-020, ZK-030.
+**Dependencias:** ZK-020, ZK-030, ZK-040, ZK-049. No iniciar hasta que BIOS y UEFI estén verdes y exista repo firmado.
 **Archivos afectados:** `packages/installer/calamares/` (crear), ISO packages.
 **Implementación esperada:** Paquete instalable y firmado.
 **Testing:** Instalar en chroot y lanzar en live.
 **Acceptance criteria:** Calamares arranca desde la ISO.
 **Riesgos:** Complejidad de KF6 y módulos Arch.
-
-### ZK-044 — Configuración y branding de Calamares
+### ZK-044: Configuración y branding de Calamares
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Completar `settings.conf`, branding, módulos, particionado y perfiles.
 **Justificación:** Hay configuración inicial, pero no se probó.
@@ -389,10 +451,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Instalación en QEMU.
 **Acceptance criteria:** Flujo completo sin bloqueos.
 **Riesgos:** Módulos upstream cambian.
-
-### ZK-045 — Instalación offline con unpackfs
+### ZK-045: Instalación offline con unpackfs
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Validar `unpackfs` del squashfs y el arranque del sistema copiado.
 **Justificación:** La configuración existe, pero la instalación no se ejecutó.
@@ -402,10 +464,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU sin NIC.
 **Acceptance criteria:** Sistema instalado arranca sin red.
 **Riesgos:** Tamaño del squashfs y UEFI.
-
-### ZK-046 — Perfiles de instalación
+### ZK-046: Perfiles de instalación
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Perfiles Minimal, AI/ML, Developer, Gaming y Full con metapaquetes.
 **Justificación:** La arquitectura los define; no existen.
@@ -415,10 +477,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Instalación por perfil en QEMU.
 **Acceptance criteria:** Sin duplicación ni dependencias no deseadas.
 **Riesgos:** Crecimiento de la ISO.
-
-### ZK-047 — Configuración de primer arranque
+### ZK-047: Configuración de primer arranque
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Usuario, hostname, locale, red, tema y verificación `zankouria doctor`.
 **Justificación:** El live aplica tema y usuario; el instalado no tiene flujo validado.
@@ -428,10 +490,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU instalado.
 **Acceptance criteria:** Servicios activos y doctor sin errores.
 **Riesgos:** Diferencias live/instalado.
-
-### ZK-048 — Prueba automatizada de instalación
+### ZK-048: Prueba automatizada de instalación
 
 **Estado:** NOT STARTED | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Automatizar instalación y primer arranque en CI/QEMU.
 **Justificación:** Sin esto no se puede declarar 0.1 instalable.
@@ -441,10 +503,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Ejecución repetible.
 **Acceptance criteria:** Pasa en dos ejecuciones limpias.
 **Riesgos:** QEMU y KVM en CI.
-
-### ZK-049 — Matriz de arranque BIOS/UEFI y filesystems
+### ZK-049: Matriz de arranque BIOS/UEFI y filesystems
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Probar BIOS, UEFI, ext4 y Btrfs; registrar resultados.
 **Justificación:** Solo BIOS está probado.
@@ -454,10 +516,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU OVMF/SeaBIOS.
 **Acceptance criteria:** UEFI y BIOS verdes.
 **Riesgos:** Firmware y disco.
-
-### ZK-050 — Secure Boot en ISO e instalado
+### ZK-050: Secure Boot en ISO e instalado
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** ISO | **Complejidad:** Muy alta | **Estimación:** 40-80 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Estrategia shim/MOK, firma de bootloader y módulos.
 **Justificación:** El usuario masivo no desactiva Secure Boot.
@@ -471,10 +533,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## F. KDE y branding
-
-### ZK-060 — Activar el Global Theme Zankouria
+### ZK-060: Activar el Global Theme Zankouria
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Corregir `org.zankouria.desktop` para que `plasma-apply-lookandfeel` no revierta a Breeze y el selector lo muestre.
 **Justificación:** El tema existe, pero el sistema aplica paleta/estilo directamente y Ajustes muestra Breeze.
@@ -484,10 +546,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Aplicar y reiniciar sesión.
 **Acceptance criteria:** Ajustes muestra Zankouria Dark; apps oscuras.
 **Riesgos:** Formato de look-and-feel de Plasma 6.
-
-### ZK-061 — Validar tema SDDM
+### ZK-061: Validar tema SDDM
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Probar login, autologin y fondo del tema `zankouria`.
 **Justificación:** Está configurado, sin captura ni prueba.
@@ -497,10 +559,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU y captura.
 **Acceptance criteria:** Login usable y branding correcto.
 **Riesgos:** Dependencia de Breeze.
-
-### ZK-062 — Icono y tema de iconos
+### ZK-062: Icono y tema de iconos
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Icono de aplicación instalado y evaluación de un set propio.
 **Justificación:** El icono existe; las apps usan Breeze.
@@ -510,10 +572,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Capturas de menú y task manager.
 **Acceptance criteria:** Icono visible y sin fallbacks.
 **Riesgos:** Licencias de iconos.
-
-### ZK-063 — Integración GTK
+### ZK-063: Integración GTK
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Configurar `gtk-3.0`/`gtk-4.0` para aplicaciones GTK.
 **Justificación:** La identidad oscura debe cubrir apps GTK.
@@ -523,10 +585,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Captura de una app GTK.
 **Acceptance criteria:** Sin ventanas blancas.
 **Riesgos:** Diferencias GTK3/GTK4.
-
-### ZK-064 — Decoraciones, panel, splash y bloqueo
+### ZK-064: Decoraciones, panel, splash y bloqueo
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Definir panel, decoración, splash y lock screen coherentes.
 **Justificación:** El panel es Breeze; no hay splash ni lock propio.
@@ -536,10 +598,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Capturas de cada superficie.
 **Acceptance criteria:** Branding consistente.
 **Riesgos:** Fragilidad de configs de Plasma.
-
-### ZK-065 — Wallpapers en todas las resoluciones
+### ZK-065: Wallpapers en todas las resoluciones
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Baja | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Verificar metadata y selección 16:9, 16:10 y 21:9 en KDE.
 **Justificación:** El paquete incluye imágenes; solo se probó 16:9.
@@ -549,10 +611,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Capturas en tres aspect ratios.
 **Acceptance criteria:** Sin deformación.
 **Riesgos:** Metadata de wallpaper.
-
-### ZK-066 — Validar tema claro
+### ZK-066: Validar tema claro
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Probar `ZankouriaLight` en apps y escritorio.
 **Justificación:** Existe el esquema; no se probó.
@@ -562,10 +624,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Capturas y contraste.
 **Acceptance criteria:** AA en texto.
 **Riesgos:** Contraste insuficiente.
-
-### ZK-067 — HiDPI, multimonitor y accesibilidad
+### ZK-067: HiDPI, multimonitor y accesibilidad
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-branding`
 
 **Descripción:** Probar escalado, múltiples pantallas, lector de pantalla y navegación por teclado.
 **Justificación:** No hay evidencia de accesibilidad real.
@@ -575,10 +637,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU con escalado y hardware.
 **Acceptance criteria:** Sin recortes ni pérdida de foco.
 **Riesgos:** Hardware no disponible.
-
-### ZK-068 — Branding de instalador y arranque
+### ZK-068: Branding de instalador y arranque
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE/Branding | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Integrar logo y paleta en Calamares, syslinux, systemd-boot y splash.
 **Justificación:** Hay assets y etiquetas, pero Calamares no está.
@@ -592,10 +654,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## G. CLI
-
-### ZK-080 — Comando `zankouria env`
+### ZK-080: Comando `zankouria env`
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Crear entornos reproducibles con `uv`, plantillas y detección de GPU.
 **Justificación:** Es la función diferenciadora documentada; no existe.
@@ -605,10 +667,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Crear entorno y ejecutar una prueba.
 **Acceptance criteria:** Entorno reproducible sin tocar Python del sistema.
 **Riesgos:** Wheels y red.
-
-### ZK-081 — Comando `zankouria gpu detect`
+### ZK-081: Comando `zankouria gpu detect`
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Detección por PCI ID y recomendación de stack, separada de `gpu info`.
 **Justificación:** `gpu info` solo lista sysfs.
@@ -618,10 +680,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Fixtures de GPU.
 **Acceptance criteria:** Detecta NVIDIA/AMD/Intel sin driver.
 **Riesgos:** Base de datos incompleta.
-
-### ZK-082 — Estado de repositorio real
+### ZK-082: Estado de repositorio real
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Mostrar canal, snapshot, firmas y actualizaciones pendientes.
 **Justificación:** `repo status` lee pacman.conf; no hay repo remoto.
@@ -631,10 +693,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Mock de repo y repo real.
 **Acceptance criteria:** Sin falsos positivos.
 **Riesgos:** Formato de pacman.
-
-### ZK-083 — Errores, logging y JSON
+### ZK-083: Errores, logging y JSON
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Códigos de salida consistentes, `--json`, logging y mensajes claros.
 **Justificación:** La CLI devuelve 0/1/2 pero no tiene formato estructurado.
@@ -644,10 +706,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Casos de error.
 **Acceptance criteria:** Documentado y probado.
 **Riesgos:** Cambios de interfaz.
-
-### ZK-084 — Completions y documentación de CLI
+### ZK-084: Completions y documentación de CLI
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P3 | **Subsistema:** CLI | **Complejidad:** Baja | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Validar bash/zsh y escribir man page.
 **Justificación:** Hay archivos sin prueba.
@@ -657,10 +719,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Shell interactivo.
 **Acceptance criteria:** Sin errores de sintaxis.
 **Riesgos:** Bajo.
-
-### ZK-085 — Pruebas de CLI en sistema instalado
+### ZK-085: Pruebas de CLI en sistema instalado
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Ejecutar doctor y comandos en el sistema instalado, no solo live.
 **Justificación:** Las pruebas actuales corren en host o live.
@@ -674,10 +736,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## H. Estación de desarrollo
-
-### ZK-090 — Metapaquete `zankouria-dev-stack`
+### ZK-090: Metapaquete `zankouria-dev-stack`
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Perfil de herramientas de desarrollo.
 **Justificación:** La arquitectura lo contempla; no existe.
@@ -687,10 +749,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Chroot limpio.
 **Acceptance criteria:** Toolchain básica disponible.
 **Riesgos:** Tamaño y duplicación.
-
-### ZK-091 — Toolchain y runtimes
+### ZK-091: Toolchain y runtimes
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** GCC, Clang, CMake, Ninja, Rust, Go, Java, Node y Python.
 **Justificación:** Es una workstation de desarrollo.
@@ -700,10 +762,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Compilar un proyecto de prueba.
 **Acceptance criteria:** Toolchains funcionales.
 **Riesgos:** ABI de Python.
-
-### ZK-092 — Contenedores y bases de datos
+### ZK-092: Contenedores y bases de datos
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Podman/Buildah, PostgreSQL y Redis compatible.
 **Justificación:** Parte del perfil developer.
@@ -713,10 +775,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Contenedor y conexión a DB.
 **Acceptance criteria:** Sin conflictos con el sistema.
 **Riesgos:** Permisos y cgroups.
-
-### ZK-093 — Pruebas del perfil de desarrollo
+### ZK-093: Pruebas del perfil de desarrollo
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Suite que valida toolchain, contenedores y editores.
 **Justificación:** Sin prueba no se puede promover el perfil.
@@ -730,10 +792,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## I. AI/ML
-
-### ZK-100 — Metapaquete `zankouria-ai-stack` CPU
+### ZK-100: Metapaquete `zankouria-ai-stack` CPU
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Stack CPU con NumPy, SciPy, Pandas, scikit-learn, Jupyter y uv.
 **Justificación:** Es la especialización principal; no hay paquetes.
@@ -743,10 +805,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Importar y ejecutar un notebook.
 **Acceptance criteria:** Stack funciona sin GPU.
 **Riesgos:** Tamaño y ABI.
-
-### ZK-101 — Plantillas `uv` reproducibles
+### ZK-101: Plantillas `uv` reproducibles
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Plantillas PyTorch, JAX, TF, LLM y data science con lockfile.
 **Justificación:** La política exige venv, no pip global.
@@ -756,10 +818,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Crear y reinstalar entorno.
 **Acceptance criteria:** Reproducible en otra máquina.
 **Riesgos:** Índices de wheels.
-
-### ZK-102 — PyTorch CPU
+### ZK-102: PyTorch CPU
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Instalar y validar PyTorch CPU en venv.
 **Justificación:** Framework base.
@@ -769,10 +831,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** CI CPU.
 **Acceptance criteria:** `torch` importa y ejecuta.
 **Riesgos:** Wheels y glibc.
-
-### ZK-103 — JAX y TensorFlow CPU
+### ZK-103: JAX y TensorFlow CPU
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Validar JAX y TF CPU con pruebas mínimas.
 **Justificación:** Cobertura de frameworks.
@@ -782,10 +844,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** CI.
 **Acceptance criteria:** Ejecutan un cálculo.
 **Riesgos:** ABI y versiones.
-
-### ZK-104 — JupyterLab y Hugging Face
+### ZK-104: JupyterLab y Hugging Face
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 6-10 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** JupyterLab, transformers, datasets y tokenizers.
 **Justificación:** Flujo de trabajo principal.
@@ -795,10 +857,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** CI.
 **Acceptance criteria:** Descarga y ejecución controlada.
 **Riesgos:** Licencias de modelos.
-
-### ZK-105 — llama.cpp y Ollama
+### ZK-105: llama.cpp y Ollama
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** AI/ML | **Complejidad:** Alta | **Estimación:** 12-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Evaluar empaquetado y modelos; CPU y Vulkan.
 **Justificación:** Inferencia local es parte del stack.
@@ -808,10 +870,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Modelo pequeño.
 **Acceptance criteria:** Funciona en CPU.
 **Riesgos:** Tamaño y licencias de pesos.
-
-### ZK-106 — CI de entornos AI y catálogo de licencias
+### ZK-106: CI de entornos AI y catálogo de licencias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Probar plantillas y registrar licencias de modelos/datasets.
 **Justificación:** La política FOSS y el soporte real exigen evidencia.
@@ -825,10 +887,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## J. GPU
-
-### ZK-110 — Base de datos de detección GPU
+### ZK-110: Base de datos de detección GPU
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Generar DB desde PCI IDs y README del driver, con hash y revisión.
 **Justificación:** ADR-0009 pendiente; hoy solo se lee sysfs.
@@ -838,10 +900,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Fixtures.
 **Acceptance criteria:** Detecta familia y rama.
 **Riesgos:** Formato del README.
-
-### ZK-111 — Stack AMD ROCm
+### ZK-111: Stack AMD ROCm
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 24-40 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Meta AMD, ROCm/HIP, detección y pruebas.
 **Justificación:** Soporte AMD de primera clase.
@@ -851,10 +913,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** GPU AMD física.
 **Acceptance criteria:** PyTorch ROCm ve el dispositivo.
 **Riesgos:** gfx targets y kernels.
-
-### ZK-112 — Stack Intel oneAPI
+### ZK-112: Stack Intel oneAPI
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** compute-runtime, Level Zero y SYCL.
 **Justificación:** Soporte Intel.
@@ -864,10 +926,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** GPU Intel física.
 **Acceptance criteria:** Nodo Level Zero visible.
 **Riesgos:** Sin hardware.
-
-### ZK-113 — NVIDIA open driver
+### ZK-113: NVIDIA open driver
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Metapaquete sobre `nvidia-open-dkms` y userspace.
 **Justificación:** ADR-0004 aprobada, sin implementación.
@@ -877,10 +939,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** GPU NVIDIA física.
 **Acceptance criteria:** Driver y Vulkan/OpenGL funcionan.
 **Riesgos:** Hardware ausente.
-
-### ZK-114 — NVIDIA legacy 580
+### ZK-114: NVIDIA legacy 580
 
 **Estado:** BLOCKED | **Prioridad:** P4 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 40-80 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Empaquetar rama 580 con licencia verificada.
 **Justificación:** Maxwell/Pascal/Volta.
@@ -890,10 +952,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** GPU legacy física.
 **Acceptance criteria:** Driver funcional y legal.
 **Riesgos:** Redistribución y EOL.
-
-### ZK-115 — CUDA y frameworks GPU
+### ZK-115: CUDA y frameworks GPU
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 40-80 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Integración CUDA, cuDNN, NCCL y plantillas.
 **Justificación:** Compute NVIDIA.
@@ -903,10 +965,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** GPU física.
 **Acceptance criteria:** Framework ve CUDA.
 **Riesgos:** Licencias y matrices.
-
-### ZK-116 — DKMS y Secure Boot de módulos
+### ZK-116: DKMS y Secure Boot de módulos
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Compilar contra linux y linux-lts, firmar con MOK y validar.
 **Justificación:** ADR-0007.
@@ -916,10 +978,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** VM con Secure Boot.
 **Acceptance criteria:** Sin fallo de firma.
 **Riesgos:** Claves MOK.
-
-### ZK-117 — Selección multi-GPU
+### ZK-117: Selección multi-GPU
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Intersección de ramas y flavors para varias GPU.
 **Justificación:** ADR-0005.
@@ -929,10 +991,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Fixtures mixtas.
 **Acceptance criteria:** Bloquea combinaciones inválidas.
 **Riesgos:** Datos de producto.
-
-### ZK-118 — Revisión legal NVIDIA
+### ZK-118: Revisión legal NVIDIA
 
 **Estado:** BLOCKED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-40 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Revisar Driver License y redistribución de 580, CUDA y mirrors.
 **Justificación:** Sin dictamen no se publican binarios.
@@ -946,10 +1008,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## K. Gaming
-
-### ZK-130 — Metapaquete gaming FOSS
+### ZK-130: Metapaquete gaming FOSS
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Perfil de gaming FOSS.
 **Justificación:** Prioridad secundaria definida.
@@ -959,10 +1021,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Juego FOSS de referencia.
 **Acceptance criteria:** Sesión Wayland estable.
 **Riesgos:** Drivers.
-
-### ZK-131 — Wine, DXVK y VKD3D-Proton
+### ZK-131: Wine, DXVK y VKD3D-Proton
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Alta | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Stack de compatibilidad.
 **Justificación:** Gaming FOSS.
@@ -972,10 +1034,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** QEMU no certifica GPU.
 **Acceptance criteria:** Ejecuta un juego de prueba.
 **Riesgos:** Versiones upstream.
-
-### ZK-132 — Gamescope, MangoHud y GameMode
+### ZK-132: Gamescope, MangoHud y GameMode
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Herramientas de sesión y rendimiento.
 **Justificación:** Experiencia gaming.
@@ -985,10 +1047,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Captura y métricas.
 **Acceptance criteria:** Funcionan en Wayland.
 **Riesgos:** NVIDIA.
-
-### ZK-133 — Launchers FOSS
+### ZK-133: Launchers FOSS
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Lutris y Heroic.
 **Justificación:** Launchers libres.
@@ -998,10 +1060,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Lanzar un juego.
 **Acceptance criteria:** Sin componentes propietarios.
 **Riesgos:** Dependencias.
-
-### ZK-134 — Pruebas de gaming y controladores
+### ZK-134: Pruebas de gaming y controladores
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** Gaming | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Matriz de juegos, mandos, audio y rendimiento.
 **Justificación:** Sin pruebas no hay promesa.
@@ -1015,10 +1077,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## L. Seguridad
-
-### ZK-140 — Escaneo de vulnerabilidades
+### ZK-140: Escaneo de vulnerabilidades
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Integrar escaneo de CVEs en paquetes y dependencias.
 **Justificación:** Seguridad por diseño.
@@ -1028,10 +1090,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** CVE conocido.
 **Acceptance criteria:** Bloquea críticos sin parche.
 **Riesgos:** Falsos positivos.
-
-### ZK-141 — Avisos de seguridad y proceso CVE
+### ZK-141: Avisos de seguridad y proceso CVE
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Canal de avisos y plazos de respuesta.
 **Justificación:** Distribución pública.
@@ -1041,10 +1103,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Simulación de aviso.
 **Acceptance criteria:** Aviso en 72 h.
 **Riesgos:** Carga de trabajo.
-
-### ZK-142 — Secretos y hardening
+### ZK-142: Secretos y hardening
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Escaneo de secretos y defaults de seguridad.
 **Justificación:** `validate` detecta claves privadas; falta más.
@@ -1054,10 +1116,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Escaneo.
 **Acceptance criteria:** Pipeline falla con secreto.
 **Riesgos:** Falsos positivos.
-
-### ZK-143 — Backup y rollback probados
+### ZK-143: Backup y rollback probados
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Alta | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Procedimientos de backup y recuperación.
 **Justificación:** Un snapshot no es backup.
@@ -1067,10 +1129,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Restauración.
 **Acceptance criteria:** Recuperación completa.
 **Riesgos:** Datos del usuario.
-
-### ZK-144 — Respuesta a incidentes y privacidad
+### ZK-144: Respuesta a incidentes y privacidad
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Plan de incidentes y política de privacidad.
 **Justificación:** Distribución pública.
@@ -1080,10 +1142,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Revisión.
 **Acceptance criteria:** Contacto y plazos.
 **Riesgos:** Legal.
-
-### ZK-145 — Rotación y revocación de claves
+### ZK-145: Rotación y revocación de claves
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Alta | **Estimación:** 12-20 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Procedimiento de rotación, revocación y recuperación.
 **Justificación:** Las claves de producción son críticas.
@@ -1097,10 +1159,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## M. CI/CD e infraestructura
-
-### ZK-150 — Ejecutar y corregir CI
+### ZK-150: Ejecutar y corregir CI
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P1 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Ejecutar workflow en remoto y corregir fallos.
 **Justificación:** No hay evidencia de una ejecución.
@@ -1110,10 +1172,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Push real.
 **Acceptance criteria:** Build y tests verdes.
 **Riesgos:** Sin remoto.
-
-### ZK-151 — Workers y almacenamiento de artefactos
+### ZK-151: Workers y almacenamiento de artefactos
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Runner, caché y almacenamiento persistente.
 **Justificación:** CI pública necesita artefactos.
@@ -1123,10 +1185,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Descarga.
 **Acceptance criteria:** Build reproducible desde artefacto.
 **Riesgos:** Coste.
-
-### ZK-152 — CI de ISO y arranque
+### ZK-152: CI de ISO y arranque
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Construir ISO en CI y arrancar en QEMU.
 **Justificación:** La ISO solo se probó localmente.
@@ -1136,10 +1198,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Ejecución.
 **Acceptance criteria:** ISO y boot verdes.
 **Riesgos:** KVM en CI.
-
-### ZK-153 — CI de licencias
+### ZK-153: CI de licencias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-packages`
 
 **Descripción:** Bloquear paquetes con licencia Unknown.
 **Justificación:** Política FOSS.
@@ -1149,10 +1211,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Paquete inválido.
 **Acceptance criteria:** No publica.
 **Riesgos:** Scanners.
-
-### ZK-154 — Automatización de release
+### ZK-154: Automatización de release
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Tags, artefactos, firmas y notas.
 **Justificación:** Publicación mantenible.
@@ -1162,10 +1224,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Release de prueba.
 **Acceptance criteria:** Artefactos y firmas correctos.
 **Riesgos:** Claves.
-
-### ZK-155 — Runners de hardware
+### ZK-155: Runners de hardware
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** CI | **Complejidad:** Muy alta | **Estimación:** 40-80 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Laboratorio o programa comunitario para GPU.
 **Justificación:** QEMU no certifica GPU.
@@ -1179,10 +1241,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 ---
 
 ## N. Comunidad
-
-### ZK-160 — Sitio web y documentación pública
+### ZK-160: Sitio web y documentación pública
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Comunidad | **Complejidad:** Media | **Estimación:** 16-24 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Publicar documentación y descargas.
 **Justificación:** Distribución pública.
@@ -1192,10 +1254,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Enlaces.
 **Acceptance criteria:** Sin enlaces rotos.
 **Riesgos:** Hosting.
-
-### ZK-161 — Canales de soporte
+### ZK-161: Canales de soporte
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Comunidad | **Complejidad:** Baja | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Foro, chat o tracker.
 **Justificación:** Sin soporte no hay comunidad.
@@ -1205,10 +1267,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Prueba de publicación.
 **Acceptance criteria:** Un usuario puede reportar.
 **Riesgos:** Moderación.
-
-### ZK-162 — Verificación de marca y nombre
+### ZK-162: Verificación de marca y nombre
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Comunidad | **Complejidad:** Alta | **Estimación:** 8-40 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Búsqueda de conflictos y asesoría legal.
 **Justificación:** No se afirma disponibilidad legal.
@@ -1218,10 +1280,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Revisión externa.
 **Acceptance criteria:** Decisión documentada.
 **Riesgos:** Coste y conflicto.
-
-### ZK-163 — Notas de release y changelog
+### ZK-163: Notas de release y changelog
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Comunidad | **Complejidad:** Baja | **Estimación:** 4-8 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Changelog y notas por versión.
 **Justificación:** Comunicación de cambios.
@@ -1231,10 +1293,10 @@ Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` 
 **Testing:** Revisión.
 **Acceptance criteria:** Cada release tiene notas.
 **Riesgos:** Bajo.
-
-### ZK-164 — Sucesión y continuidad
+### ZK-164: Sucesión y continuidad
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** Comunidad | **Complejidad:** Media | **Estimación:** 8-16 h
+**Repositorio:** `zankouria-linux`
 
 **Descripción:** Plan de sucesión y accesos.
 **Justificación:** El proyecto no debe depender de una persona.
