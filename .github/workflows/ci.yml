@@ -15,22 +15,21 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm base-devel python git python-coverage
+      - name: Preparar usuario de build
+        run: |
+          useradd -m -s /bin/bash builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
       - name: Descargar dependencias fijadas
-        env:
-          GIT_CONFIG_GLOBAL: /dev/null
-          GIT_CONFIG_SYSTEM: /dev/null
-          GIT_CONFIG_NOSYSTEM: "1"
-          GIT_TERMINAL_PROMPT: "0"
-          GIT_ASKPASS: /bin/false
-        run: make check-deps && make deps
+        run: |
+          su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false make check-deps deps"
       - name: Validar
-        run: make validate
+        run: su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make validate"
       - name: Pruebas unitarias
-        run: make test
+        run: su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make test"
       - name: Cobertura
-        run: make test-coverage
+        run: su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make test-coverage"
       - name: Construir paquetes
-        run: make build-packages
+        run: su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make build-packages"
       - name: Subir artefactos
         uses: actions/upload-artifact@v4
         with:
