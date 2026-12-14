@@ -147,6 +147,7 @@ def main() -> int:
     for name, status in results:
         report.append(f"| {name} | {status} |")
     (LOG / "boot-test.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    (LOG / "qemu-serial.log").write_text("".join(serial.log), encoding="utf-8")
     print("\n".join(report))
     return 0 if all(status == "Passed" for _, status in results) else 1
 
