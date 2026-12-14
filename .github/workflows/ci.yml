@@ -14,9 +14,11 @@ jobs:
         run: |
           pacman-key --init
           pacman-key --populate archlinux
-          pacman -Sy --noconfirm base-devel python git
+          pacman -Sy --noconfirm base-devel python git python-coverage
       - name: Validar
         run: make validate
+      - name: Cobertura
+        run: make test-coverage
       - name: Construir paquetes
         run: make build-packages
       - name: Subir artefactos

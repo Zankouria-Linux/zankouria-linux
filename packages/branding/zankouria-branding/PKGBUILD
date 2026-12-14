@@ -1,0 +1,46 @@
+# Maintainer: Zankouria Linux contributors <build@zankouria.invalid>
+pkgname=zankouria-branding
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Zankouria Linux logos, icons and login branding"
+arch=('any')
+url="https://zankouria.example"
+license=('CC-BY-SA-4.0')
+depends=('breeze' 'sddm' 'plasma-desktop')
+backup=('etc/sddm.conf.d/10-zankouria-theme.conf')
+source=()
+sha256sums=()
+
+package() {
+    local brand="$pkgdir/usr/share/zankouria/branding"
+    install -d "$brand"
+    install -m644 "$startdir/../../../branding/logo-horizontal.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/logo-vertical.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/symbol.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/app-icon.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/installer.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/boot.svg" "$brand/"
+    install -m644 "$startdir/../../../branding/palette.md" "$brand/"
+
+    for size in 16 32 48 64 128 256 512; do
+        install -Dm644 "$startdir/../../../branding/exports/zankouria-icon-${size}.png" \
+            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/zankouria.png"
+    done
+    install -Dm644 "$startdir/../../../branding/exports/zankouria-icon-512.png" \
+        "$pkgdir/usr/share/pixmaps/zankouria.png"
+
+    # Tema SDDM: reutiliza los componentes QML de Breeze mediante enlaces.
+    local sddm="$pkgdir/usr/share/sddm/themes/zankouria"
+    install -d "$sddm"
+    install -m644 "$startdir/sddm/theme.conf" "$sddm/theme.conf"
+    for f in Main.qml Background.qml KeyboardButton.qml Login.qml SessionButton.qml \
+             VirtualKeyboard.qml QtVirtualKeyboard.qml metadata.desktop preview.png; do
+        ln -s "../breeze/$f" "$sddm/$f"
+    done
+    ln -s ../breeze/faces "$sddm/faces"
+
+    install -Dm644 "$startdir/sddm/10-zankouria-theme.conf" \
+        "$pkgdir/etc/sddm.conf.d/10-zankouria-theme.conf"
+    install -Dm644 "$startdir/../../../branding/LICENSE" \
+        "$pkgdir/usr/share/licenses/zankouria-branding/LICENSE"
+}

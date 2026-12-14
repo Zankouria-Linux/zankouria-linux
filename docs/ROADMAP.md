@@ -4,7 +4,7 @@
 
 | Fase | Alcance | Dependencias | Riesgo principal |
 |---|---|---|---|
-| 0 | Documentación fundacional | — | Inconsistencias entre documentos |
+| 0 | Documentación fundacional | N/A | Inconsistencias entre documentos |
 | 0.1 | Base, branding, repo firmado, CLI, ISO, Calamares | ADR-0001/0002 | `mkarchiso` y Calamares propio |
 | 0.2 | Workstation de desarrollo | 0.1 | Toolchain reproducibles |
 | 0.3 | AI/ML CPU | 0.2 | Wheels y ABI de Python |
@@ -13,7 +13,7 @@
 | 0.6 | Aceleración AI/ML y serving | 0.4 | Matriz de frameworks |
 | 1.0 | Estable y gobernanza | 0.6 | Sostenibilidad y soporte |
 
-## Zankouria 0.1 — Base
+## Zankouria 0.1: Base
 
 Entregables:
 
@@ -36,33 +36,33 @@ Criterios de aceptación:
 
 No incluye: NVIDIA, ROCm, snapshots propios, gaming, kernel propio.
 
-## Zankouria 0.2 — Developer workstation
+## Zankouria 0.2: Developer workstation
 
 Python, C/C++, Rust, Go, Java, Git, contenedores, depuración, bases de datos.
 Aceptación: perfil `dev` instalable y toolchain verificada.
 
-## Zankouria 0.3 — AI/ML CPU
+## Zankouria 0.3: AI/ML CPU
 
 PyTorch, JAX, TensorFlow, scikit-learn, JupyterLab, Hugging Face, llama.cpp.
 Aceptación: plantillas `uv` reproducibles y pruebas de entrenamiento e inferencia en CPU.
 
-## Zankouria 0.4 — GPU
+## Zankouria 0.4: GPU
 
 AMD (ROCm), Intel (oneAPI/Level Zero), NVIDIA (open y legacy 580 si la licencia lo permite).
 Aceptación: detección por PCI ID, instalación sin conflictos, niveles de evidencia actualizados.
 Requiere ADR-0005, 0009, 0010, 0014.
 
-## Zankouria 0.5 — Gaming
+## Zankouria 0.5: Gaming
 
 Mesa, Vulkan, Wine, DXVK, VKD3D-Proton, Gamescope, MangoHud, GameMode, Lutris, Heroic.
 Aceptación: juego FOSS de referencia a 60 fps en hardware probado; límites documentados.
 
-## Zankouria 0.6 — Aceleración
+## Zankouria 0.6: Aceleración
 
 CUDA/ROCm, multi-GPU, serving, cuantización, vLLM. Aceptación: matriz de frameworks verificada
 por combinación.
 
-## Zankouria 1.0 — Estable
+## Zankouria 1.0: Estable
 
 Snapshots medidos, repositorios completos, gobernanza, soporte, certificación comunitaria.
 Requiere ADR-0008, 0013 y 0014 cerradas.

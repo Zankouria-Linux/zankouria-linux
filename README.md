@@ -62,6 +62,7 @@ Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `zankouria-base` (identidad, branding) | Paquete construido |
 | `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado |
 | Repositorio local firmado (clave dev) | Implementado |
+| Branding, wallpapers y tema KDE | Paquetes construidos; renderizado pendiente |
 | Perfil mkarchiso + KDE + archinstall | En construcción |
 | Calamares | Configuración lista, paquete bloqueado |
 | ISO y pruebas QEMU | Pendiente |
@@ -119,6 +120,12 @@ Detalle en [ROADMAP.md](docs/ROADMAP.md).
 | [REPOSITORY_POLICY.md](docs/REPOSITORY_POLICY.md) | Repos, snapshots, redistribución |
 | [DECISIONS.md](docs/DECISIONS.md) | 14 ADRs |
 | [ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
+| [BRANDING.md](docs/BRANDING.md) | Identidad, logo y uso de marca |
+| [VISUAL_IDENTITY.md](docs/VISUAL_IDENTITY.md) | Tokens, contraste y composición |
+| [KDE_THEME.md](docs/KDE_THEME.md) | Tema Plasma, SDDM y reversión |
+| [BRAND_ASSET_LICENSES.md](docs/BRAND_ASSET_LICENSES.md) | Licencias de recursos |
+| [MIGRATION.md](docs/MIGRATION.md) | Migración de identidad |
+| [AUDIT.md](docs/AUDIT.md) | Auditoría de calidad y accesibilidad |
 
 ## Cómo contribuir
 

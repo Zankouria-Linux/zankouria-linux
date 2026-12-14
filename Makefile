@@ -1,7 +1,7 @@
 ROOT := $(shell pwd)
 SHELL := /bin/bash
 
-.PHONY: help validate build-packages build-repository build-iso test test-unit test-integration clean status
+.PHONY: help validate build-packages build-repository build-iso test test-unit test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
@@ -30,6 +30,10 @@ test: test-unit
 
 test-unit:
 	python3 -m unittest discover -s tests/unit -v
+
+test-coverage:
+	python3 -m coverage run --source=packages/tools/zankouria-cli/zankourialib -m unittest discover -s tests/unit
+	python3 -m coverage report -m
 
 test-integration:
 	bash tests/integration/run.sh

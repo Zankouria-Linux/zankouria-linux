@@ -8,7 +8,7 @@ pacman-key --init >/dev/null 2>&1 || true
 pacman-key --populate archlinux >/dev/null 2>&1 || true
 if [ -f "$KEY" ]; then
     pacman-key --add "$KEY" >/dev/null 2>&1 || true
-    pacman-key --lsign-key "@Zankouria_DEV_FPR@" >/dev/null 2>&1 || true
+    pacman-key --lsign-key "@ZANKOURIA_DEV_FPR@" >/dev/null 2>&1 || true
 fi
 
 usermod -s /usr/bin/bash root
@@ -17,6 +17,20 @@ if ! id zankouria >/dev/null 2>&1; then
     useradd -m -G wheel,video,render,audio,storage -s /bin/bash zankouria
 fi
 passwd -d zankouria >/dev/null 2>&1 || true
+
+
+# Aplicar identidad Zankouria al usuario live y dejarla en /etc/skel.
+install -d /etc/skel/.config
+if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+    runuser -u zankouria -- env HOME=/home/zankouria XDG_RUNTIME_DIR=/run/user/$(id -u zankouria) \
+        plasma-apply-colorscheme ZankouriaDark >/dev/null 2>&1 || true
+    runuser -u zankouria -- env HOME=/home/zankouria XDG_RUNTIME_DIR=/run/user/$(id -u zankouria) \
+        plasma-apply-lookandfeel -a org.zankouria.desktop >/dev/null 2>&1 || true
+    runuser -u zankouria -- env HOME=/home/zankouria XDG_RUNTIME_DIR=/run/user/$(id -u zankouria) \
+        plasma-apply-desktoptheme Zankouria >/dev/null 2>&1 || true
+        plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png >/dev/null 2>&1 || true
+    cp -a /home/zankouria/.config/. /etc/skel/.config/ 2>/dev/null || true
+fi
 
 systemctl enable NetworkManager.service
 systemctl enable sddm.service

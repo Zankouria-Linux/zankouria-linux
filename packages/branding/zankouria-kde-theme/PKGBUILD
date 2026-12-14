@@ -1,0 +1,32 @@
+# Maintainer: Zankouria Linux contributors <build@zankouria.invalid>
+pkgname=zankouria-kde-theme
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Zankouria Dark/Light color schemes and Plasma global theme"
+arch=('any')
+url="https://zankouria.example"
+license=('CC-BY-SA-4.0')
+depends=('plasma-desktop' 'breeze')
+optdepends=('zankouria-wallpapers: fondo de escritorio Zankouria')
+source=()
+sha256sums=()
+
+package() {
+    install -Dm644 "$startdir/ZankouriaDark.colors" \
+        "$pkgdir/usr/share/color-schemes/ZankouriaDark.colors"
+    install -Dm644 "$startdir/ZankouriaLight.colors" \
+        "$pkgdir/usr/share/color-schemes/ZankouriaLight.colors"
+
+    local laf="$pkgdir/usr/share/plasma/look-and-feel/org.zankouria.desktop"
+    install -Dm644 "$startdir/look-and-feel/org.zankouria.desktop/metadata.json" "$laf/metadata.json"
+    install -Dm644 "$startdir/look-and-feel/org.zankouria.desktop/contents/defaults" "$laf/contents/defaults"
+
+    local style="$pkgdir/usr/share/plasma/desktoptheme/Zankouria"
+    install -d "$style"
+    install -Dm644 "$startdir/desktoptheme/metadata.json" "$style/metadata.json"
+    for dir in dialogs icons opaque plasmarc solid translucent weather widgets; do
+        ln -s "../default/$dir" "$style/$dir"
+    done
+    install -Dm644 "$startdir/../../../branding/LICENSE" \
+        "$pkgdir/usr/share/licenses/zankouria-kde-theme/LICENSE"
+}

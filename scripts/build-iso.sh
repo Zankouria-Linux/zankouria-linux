@@ -9,8 +9,8 @@ if [ ! -f out/repo/x86_64/zankouria.db.tar.zst ]; then
     echo "Falta el repositorio. Ejecuta make build-packages && make build-repository" >&2
     exit 1
 fi
-if [ ! -f out/dev-key.gpg ]; then
-    echo "Falta out/dev-key.gpg. Ejecuta repositories/scripts/make-dev-key.sh" >&2
+if [ ! -f out/zankouria-dev-key.gpg ]; then
+    echo "Falta out/zankouria-dev-key.gpg. Ejecuta repositories/scripts/make-dev-key.sh" >&2
     exit 1
 fi
 if ! docker info >/dev/null 2>&1; then

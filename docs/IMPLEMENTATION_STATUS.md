@@ -16,7 +16,7 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 | Branding | En construcción |
 | Repositorio local y firmas dev | En construcción |
 | Perfil mkarchiso | En construcción |
-| ISO y pruebas QEMU | BIOS 7/7 Passed; UEFI Blocked |
+| ISO y pruebas QEMU | Rebuild con Zankouria; UEFI Blocked |
 | Calamares | Bloqueado: no está en los repos de Arch |
 | Firmware propietario | Excluido por política FOSS; limitación documentada |
 
@@ -63,7 +63,7 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | Construcción de paquetes | Passed | `out/logs/build-packages.log` |
 | Firma de paquetes y repo | Passed | `out/repo/x86_64/*.sig` |
 | Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
-| Arranque BIOS en QEMU | Passed | `out/logs/boot-test-bios.md` |
+| Arranque BIOS en QEMU | Pendiente de ISO final | `out/logs/boot-test-bios.md` |
 | Live + CLI + doctor + sddm + KWin | Passed | `out/logs/boot-test-bios.md` |
 | pacman + repo Zankouria en live | Passed | `out/logs/boot-test-bios.md` |
 | Arranque UEFI en QEMU | Blocked | OVMF no carga la ESP híbrida de mkarchiso 92 (CD ni USB) |

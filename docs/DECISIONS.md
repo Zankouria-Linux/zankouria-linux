@@ -3,11 +3,11 @@
 Estados permitidos: `Approved`, `Pending`, `Proposed`, `Deprecated`, `Rejected`.
 Una ADR solo pasa a `Approved` cuando sus criterios de aceptación se cumplen.
 
-Resumen: **9 Approved** (0001-0007, 0011, 0012), **5 Pending** (0008, 0009, 0010, 0013, 0014).
+Resumen: **10 Approved** (0001-0007, 0011, 0012, 0015), **5 Pending** (0008, 0009, 0010, 0013, 0014).
 
 ---
 
-## ADR-0001 — Arch Linux como upstream
+## ADR-0001: Arch Linux como upstream
 
 **Contexto.** El proyecto necesita base, gestor de paquetes y herramientas de build maduras.
 **Decisión.** Arch Linux como upstream; Zankouria mantiene identidad, repos y procesos propios.
@@ -23,7 +23,7 @@ snapshots y estabilidad propia.
 
 ---
 
-## ADR-0002 — Repositorios por función
+## ADR-0002: Repositorios por función
 
 **Contexto.** Un único repo mezcla responsabilidades y dificulta el soporte selectivo.
 **Decisión.** Repos `core`, `system`, `ai`, `gpu`, `dev`, `gaming`, `desktop`, `nvidia`.
@@ -38,7 +38,7 @@ repo.
 
 ---
 
-## ADR-0003 — Clasificación de licencias por cierre
+## ADR-0003: Clasificación de licencias por cierre
 
 **Contexto.** La licencia declarada de un metapaquete no describe sus dependencias.
 **Decisión.** Clasificación recursiva: FOSS, Proprietary, Mixed, Unknown, Rejected.
@@ -53,7 +53,7 @@ bloquea Mixed y Unknown.
 
 ---
 
-## ADR-0004 — Integración NVIDIA sobre paquetes de Arch
+## ADR-0004: Integración NVIDIA sobre paquetes de Arch
 
 **Contexto.** Reempaquetar el driver añade carga legal y de mantenimiento.
 **Decisión.** Metapaquetes que dependen de paquetes oficiales de Arch; Zankouria aporta detección,
@@ -69,7 +69,7 @@ fijada por CI.
 
 ---
 
-## ADR-0005 — Un stack NVIDIA por máquina
+## ADR-0005: Un stack NVIDIA por máquina
 
 **Contexto.** Los flavors son mutuamente excluyentes y el userspace es único.
 **Decisión.** Calcular la intersección de ramas y flavors sobre todas las GPU. Blackwell exige
@@ -78,14 +78,14 @@ Blackwell + pre-Turing no tiene stack.
 **Alternativas.** Rechazar todas las configuraciones mixtas; instalar dos ramas.
 **Consecuencias.** El detector bloquea combinaciones inválidas y explica el motivo.
 **Licencias.** Sin cambio: el stack elegido mantiene su clasificación.
-**Riesgos.** Matriz depende de documentación por producto, no solo arquitectura.
+**Riesgos.** La matriz depende de la lista por producto de cada driver, además de la arquitectura.
 **Referencias.** README R580 `kernel_open.html`; [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
 **Aceptación.** Fixtures de PCI IDs con los diez casos de la matriz.
 **Estado.** Approved.
 
 ---
 
-## ADR-0006 — CUDA separado y Python en venv
+## ADR-0006: CUDA separado y Python en venv
 
 **Contexto.** El driver no habilita frameworks; los wheels traen bibliotecas NVIDIA.
 **Decisión.** Driver, CUDA y frameworks son capas separadas. `cuda`/`cudnn` por pacman; frameworks
@@ -101,7 +101,7 @@ reporta build tag y clasifica el entorno como `mixed-vendor`.
 
 ---
 
-## ADR-0007 — DKMS y doble kernel
+## ADR-0007: DKMS y doble kernel
 
 **Contexto.** Una actualización puede dejar sin módulo o sin arranque.
 **Decisión.** `nvidia-open-dkms` por defecto; `linux` y `linux-lts` con headers; firma MOK;
@@ -116,7 +116,7 @@ initramfs validado; retención de kernel anterior; snapshot antes de actualizar.
 
 ---
 
-## ADR-0008 — Snapshots propios y canales
+## ADR-0008: Snapshots propios y canales
 
 **Contexto.** Arch rolling no es estable por sí solo; ALA no es permanente.
 **Decisión.** `stable` y `testing` con snapshots fechados, soak de 7 días y gate de CI; retención
@@ -134,7 +134,7 @@ dos snapshots promovidos y un rollback probado. **No ejecutado.**
 
 ---
 
-## ADR-0009 — Base de datos de detección de GPU
+## ADR-0009: Base de datos de detección de GPU
 
 **Contexto.** No se debe depender de un JSON no documentado del `.run`.
 **Decisión.** Generar DB desde `pci.ids`, lista de productos soportados del README del driver y
@@ -150,7 +150,7 @@ cambia; revisión humana.
 
 ---
 
-## ADR-0010 — Divulgación y consentimiento de componentes propietarios
+## ADR-0010: Divulgación y consentimiento de componentes propietarios
 
 **Contexto.** El driver NVIDIA completo no es FOSS; la instalación debe ser informada.
 **Decisión.** Dos perfiles (`foss-only`, `nvidia-official`), inventario previo, aviso de licencias y
@@ -165,7 +165,7 @@ registro en `/var/lib/zankouria/consent/`; el perfil NVIDIA muestra el cierre Mi
 
 ---
 
-## ADR-0011 — Frameworks AI/ML con límites por arquitectura
+## ADR-0011: Frameworks AI/ML con límites por arquitectura
 
 **Contexto.** La disponibilidad de wheel no implica soporte.
 **Decisión.** Matriz generada por CI con versión, Python, CUDA, SASS, PTX, runtime y licencia;
@@ -180,7 +180,7 @@ aceptación solo tras entrenamiento, inferencia y extensión propia.
 
 ---
 
-## ADR-0012 — Certificación comunitaria de hardware
+## ADR-0012: Certificación comunitaria de hardware
 
 **Contexto.** Sin laboratorio propio, el soporte físico solo puede validarse con la comunidad.
 **Decisión.** Informes con `zankouria report --hardware`, JSON con datos personales eliminados, dos
@@ -195,7 +195,7 @@ informes independientes y revisión de mantenedor para `Community Tested`.
 
 ---
 
-## ADR-0013 — Recuperación de driver y arranque
+## ADR-0013: Recuperación de driver y arranque
 
 **Contexto.** Una actualización puede dejar sin GUI o sin arranque.
 **Decisión.** `zankouria-nvidia-repair` con diagnóstico, dry-run y `--apply`; funciona desde TTY, chroot
@@ -211,7 +211,7 @@ restaurar snapshot.
 
 ---
 
-## ADR-0014 — Ciclo de vida de ramas NVIDIA
+## ADR-0014: Ciclo de vida de ramas NVIDIA
 
 **Contexto.** La rama 580 soporta Maxwell/Pascal/Volta; 470 está EOL.
 **Decisión.** Soportar 580 mientras haya actualizaciones de seguridad; 470 y anteriores no
@@ -226,7 +226,31 @@ soportadas; deprecación con aviso de seis meses; retirada de `stable` tras EOL.
 
 ---
 
+## ADR-0015: Adopción de Zankouria como identidad del proyecto
+
+**Contexto.** La identidad provisional se usó durante el diseño y la primera ISO. El proyecto
+elige Zankouria como nombre definitivo antes de cualquier release pública.
+**Decisión.** Migrar nombre, paquetes, CLI, rutas, repositorios, ISO, documentación y branding a
+Zankouria. Sin alias de compatibilidad. Los ADR 0001-0014 conservan su numeración.
+**Alternativas.** Mantener la identidad provisional; posponer el cambio a 1.0; usar un alias
+temporal.
+**Consecuencias.** Rebuild completo de paquetes e ISO; nueva clave de desarrollo; nueva
+documentación visual; la arquitectura técnica no cambia.
+**Implicaciones de licencia.** Los recursos visuales son originales y se licencian CC BY-SA 4.0.
+No se usa propiedad intelectual de terceros. El nombre no está registrado.
+**Riesgos.** Posible conflicto de marca no verificado; el tema KDE requiere prueba de
+renderizado; el cambio de identidad puede introducir referencias residuales.
+**Referencias.** [BRANDING.md](BRANDING.md), [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md),
+[KDE_THEME.md](KDE_THEME.md), [BRAND_ASSET_LICENSES.md](BRAND_ASSET_LICENSES.md),
+[MIGRATION.md](MIGRATION.md).
+**Criterios de aceptación.** Auditoría sin restos del identificador anterior; paquetes, CLI y
+rutas migrados; ISO reconstruida; tema instalado y capturado en Plasma.
+**Estado.** Approved.
+
+---
+
 ## Tabla resumen
+
 
 | ADR | Decisión | Estado |
 |---|---|---|
@@ -244,3 +268,4 @@ soportadas; deprecación con aviso de seis meses; retirada de `stable` tras EOL.
 | 0012 | Certificación de hardware | Approved |
 | 0013 | Recuperación | Pending |
 | 0014 | Ciclo de vida legacy | Pending |
+| 0015 | Identidad Zankouria | Approved |

@@ -1,0 +1,13 @@
+{
+  "KPlugin": {
+    "Authors": [
+      {
+        "Name": "Zankouria Linux contributors"
+      }
+    ],
+    "Description": "Zankouria Plasma style over Breeze assets",
+    "Id": "Zankouria",
+    "License": "CC-BY-SA-4.0",
+    "Name": "Zankouria"
+  }
+}

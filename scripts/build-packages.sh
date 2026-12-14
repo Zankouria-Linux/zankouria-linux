@@ -16,26 +16,26 @@ fi
 for dir in "${dirs[@]}"; do
     name="$(basename "$dir")"
     if [ "$name" = "zankouria-keyring" ]; then
-        if [ ! -f "$ROOT/out/dev-key.gpg" ]; then
+        if [ ! -f "$ROOT/out/zankouria-dev-key.gpg" ]; then
             echo "== $name: omitido (sin clave dev; ejecuta make-dev-key.sh)"
             continue
         fi
-        cp "$ROOT/out/dev-key.gpg" "$dir/zankouria-dev.gpg"
+        cp "$ROOT/out/zankouria-dev-key.gpg" "$dir/zankouria-dev.gpg"
     fi
 
     echo "== Construyendo $name"
-    ( cd "$dir" && makepkg --noconfirm --cleanbuild --force )
+    ( cd "$dir" && makepkg --nodeps --noconfirm --cleanbuild --force )
     find "$dir" -maxdepth 1 -name '*.pkg.tar.zst' -exec mv -f {} "$OUT/" \;
     rm -rf "$dir/src" "$dir/pkg" "$dir/zankouria-dev.gpg"
 done
 
-if [ -n "${Zankouria_SIGN_KEY:-}" ]; then
-    export GNUPGHOME="${Zankouria_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
+if [ -n "${ZANKOURIA_SIGN_KEY:-}" ]; then
+    export GNUPGHOME="${ZANKOURIA_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
     for pkg in "$OUT"/*.pkg.tar.zst; do
         [ -e "$pkg.sig" ] && continue
-        gpg --batch --yes --detach-sign --local-user "$Zankouria_SIGN_KEY" "$pkg"
+        gpg --batch --yes --detach-sign --local-user "$ZANKOURIA_SIGN_KEY" "$pkg"
     done
-    echo "Paquetes firmados con $Zankouria_SIGN_KEY"
+    echo "Paquetes firmados con $ZANKOURIA_SIGN_KEY"
 fi
 
 echo "Paquetes en $OUT"

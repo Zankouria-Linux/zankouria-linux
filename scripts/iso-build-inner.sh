@@ -43,20 +43,20 @@ cp -f "$BUILD_REPO"/* /opt/zankouria/buildrepo/x86_64/
 
 echo "== Clave de desarrollo dentro de la ISO =="
 mkdir -p "$PROFILE/airootfs/usr/share/zankouria/keys"
-cp -f "$ROOT/out/dev-key.gpg" "$PROFILE/airootfs/usr/share/zankouria/keys/zankouria-dev.gpg"
+cp -f "$ROOT/out/zankouria-dev-key.gpg" "$PROFILE/airootfs/usr/share/zankouria/keys/zankouria-dev.gpg"
 
 echo "== Configuración de build contra el repo por file:// local =="
 # shellcheck disable=SC1091
-source "$ROOT/out/dev-key.env"
-sed -i "s|@Zankouria_REPO_SERVER@|file:///opt/zankouria/buildrepo/\$arch|" "$PROFILE/pacman.conf"
+source "$ROOT/out/zankouria-dev-key.env"
+sed -i "s|@ZANKOURIA_REPO_SERVER@|file:///opt/zankouria/buildrepo/\$arch|" "$PROFILE/pacman.conf"
 
-sed "s|@Zankouria_DEV_FPR@|$Zankouria_DEV_KEY|" \
+sed "s|@ZANKOURIA_DEV_FPR@|$ZANKOURIA_DEV_KEY|" \
     "$PROFILE/airootfs/root/customize_airootfs.sh.in" \
     > "$PROFILE/airootfs/root/customize_airootfs.sh"
 chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
 rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 
-sed "s|@Zankouria_DEV_FPR@|$Zankouria_DEV_KEY|" \
+sed "s|@ZANKOURIA_DEV_FPR@|$ZANKOURIA_DEV_KEY|" \
     "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service.in" \
     > "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service"
 rm -f "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service.in"

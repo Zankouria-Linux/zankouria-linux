@@ -49,7 +49,7 @@ Una marca es señal de revisión, no prueba de inseguridad.
 | Flag + CVE aplicable | Bloqueo de promoción | inmediato |
 | Flag >90 días sin respuesta | Bloqueo de promoción | revisión de mantenedor |
 | Flag + regresión CI | Bloqueo | inmediato |
-| Flag sin impacto | Se documenta y se promueve | — |
+| Flag sin impacto | Se documenta y se promueve | N/A |
 
 El umbral de 90 días mide salud de mantenimiento, no seguridad. Cada release publica el estado
 de flags de su cierre (`zankouria repo status`).

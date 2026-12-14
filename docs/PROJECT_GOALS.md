@@ -3,14 +3,14 @@
 Objetivos medibles. Cada uno tiene criterio de aceptación verificable. El estado se actualiza
 solo cuando la evidencia existe.
 
-## G1 — Documentación fundacional
+## G1: Documentación fundacional
 
 - Entregable: 13 documentos y 14 ADRs en `docs/`.
 - Aceptación: referencias cruzadas resueltas, sin contradicciones de licencias, ADRs con sus
   ocho campos y estado correcto.
 - Estado: cumplido; validación de enlaces, ADRs y formato ejecutada el 2026-12-13.
 
-## G2 — Base Zankouria 0.1
+## G2: Base Zankouria 0.1
 
 - Entregable: `zankouria-base` (os-release, branding, `/etc/zankouria/`), keyring, repositorios
   `core` y `system` firmados, CLI `zankouria` inicial.
@@ -18,14 +18,14 @@ solo cuando la evidencia existe.
   y verificados.
 - Estado: no iniciado.
 
-## G3 — ISO 0.1
+## G3: ISO 0.1
 
 - Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalador Calamares propio.
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
   primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
 - Estado: no iniciado.
 
-## G4 — Estabilidad de actualizaciones
+## G4: Estabilidad de actualizaciones
 
 - Entregable: canales `stable` y `testing`, snapshots fechados, promoción con soak de 7 días
   y CI de compatibilidad.
@@ -33,7 +33,7 @@ solo cuando la evidencia existe.
   matriz; rollback documentado y probado.
 - Estado: ADR-0008 y ADR-0013 pendientes.
 
-## G5 — AI/ML en CPU (0.3)
+## G5: AI/ML en CPU (0.3)
 
 - Entregable: metapaquetes y plantillas `uv` para PyTorch, JAX, scikit-learn, JupyterLab,
   Hugging Face y llama.cpp.
@@ -41,7 +41,7 @@ solo cuando la evidencia existe.
   prueba de entrenamiento e inferencia pasa en CI.
 - Estado: planificado.
 
-## G6 — GPU (0.4)
+## G6: GPU (0.4)
 
 - Entregable: integración AMD (ROCm), Intel (oneAPI/Level Zero) y NVIDIA oficial (open;
   legacy 580 cuando la licencia lo permita).
@@ -49,7 +49,7 @@ solo cuando la evidencia existe.
   actualizados; pruebas físicas donde exista hardware.
 - Estado: arquitectura aprobada, implementación no iniciada.
 
-## G7 — Gaming (0.5)
+## G7: Gaming (0.5)
 
 - Entregable: Mesa, Vulkan, Wine, DXVK, VKD3D-Proton, Gamescope, MangoHud, GameMode, Lutris,
   Heroic.
@@ -57,14 +57,14 @@ solo cuando la evidencia existe.
   probado; documentación de límites.
 - Estado: planificado.
 
-## G8 — Seguridad de la cadena de suministro
+## G8: Seguridad de la cadena de suministro
 
 - Entregable: firma de paquetes y repositorios, SBOM por paquete, auditoría de licencias en
   CI, builds reproducibles para paquetes Zankouria.
 - Aceptación: un paquete sin SBOM o con licencia `Unknown` no se publica.
 - Estado: parcialmente especificado.
 
-## G9 — Sostenibilidad
+## G9: Sostenibilidad
 
 - Entregable: gobernanza, roles, guía de contribución, política de soporte.
 - Aceptación: el proyecto puede operar con al menos dos mantenedores sin depender de una

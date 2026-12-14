@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-KEYDIR="${Zankouria_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
+KEYDIR="${ZANKOURIA_KEYRING_DIR:-$HOME/.zankouria-dev-keys}"
 NAME="Zankouria Development Signing"
 EMAIL="dev@zankouria.invalid"
 
@@ -22,10 +22,10 @@ FPR="$(gpg --batch --list-secret-keys --with-colons "$EMAIL" \
     | awk -F: '/^fpr/{print $10; exit}')"
 
 mkdir -p "$ROOT/out"
-gpg --batch --armor --export "$FPR" > "$ROOT/out/dev-key.asc"
-gpg --batch --export "$FPR" > "$ROOT/out/dev-key.gpg"
-printf 'Zankouria_DEV_KEY=%s\nZankouria_KEYRING_DIR=%s\n' "$FPR" "$KEYDIR" > "$ROOT/out/dev-key.env"
+gpg --batch --armor --export "$FPR" > "$ROOT/out/zankouria-dev-key.asc"
+gpg --batch --export "$FPR" > "$ROOT/out/zankouria-dev-key.gpg"
+printf 'ZANKOURIA_DEV_KEY=%s\nZANKOURIA_KEYRING_DIR=%s\n' "$FPR" "$KEYDIR" > "$ROOT/out/zankouria-dev-key.env"
 
 echo "Clave de desarrollo: $FPR"
 echo "Directorio privado: $KEYDIR (fuera del repositorio)"
-echo "Clave pública: $ROOT/out/dev-key.gpg"
+echo "Clave pública: $ROOT/out/zankouria-dev-key.gpg"

@@ -28,7 +28,7 @@ decisiones permanentes: CI las regenera en cada release.
 | Ada | 8.9 | 620 | Abierto | Propietario | Sí | CUDA 13.5 | Activa | Verified |
 | Hopper | 9.0 | 580/620 | Ambos válidos | Propietario | No (compute-only) | CUDA 13.5 | DC 2028 (Pending) | Proposed |
 | Blackwell | 10.0/12.0 | 620 | Abierto obligatorio | Propietario | Sí | CUDA 13.5 | Activa | Verified (README R580) |
-| Kepler y anteriores | ≤3.7 | 470/390 | Propietario | Propietario | EOL | EOL | — | Unsupported |
+| Kepler y anteriores | ≤3.7 | 470/390 | Propietario | Propietario | EOL | EOL | N/A | Unsupported |
 
 Fuente de la regla de flavors: NVIDIA Linux Driver README 580.159.03, capítulo *Open Linux
 Kernel Modules*. "Verified" significa que la regla de arquitectura está documentada; no que
@@ -64,7 +64,7 @@ sistema de archivos. Dos ramas simultáneas no son soportadas porque el userspac
 | Ampere | 8.x | Sí | Sí | Sí | Sí (MVC) | Sí |
 | Ada | 8.9 | Sí | Sí | Sí | Sí (MVC) | Sí |
 | Hopper | 9.0 | Sí | Sí | Sí | Sí (MVC) | Sí |
-| Blackwell | 10/12 | Parcial | Sí | — | Sí (MVC) | Sí |
+| Blackwell | 10/12 | Parcial | Sí | N/A | Sí (MVC) | Sí |
 
 Definiciones:
 
@@ -126,9 +126,9 @@ de extensión propia y registro de VRAM/tiempo. `get_arch_list()` es evidencia p
 |---|---|---|---|---|---|
 | `nvidia-open-dkms` | 620.85.02-1 | MIT AND GPL-2.0-only | `dkms`, `nvidia-utils=620.85.02` | `NVIDIA-MODULE`, `nvidia-dkms`, `nvidia-open` / `nvidia-dkms` / `NVIDIA-MODULE`, `nvidia-open` | 2026-12-05 |
 | `nvidia-open` | 620.85.02-3 | MIT AND GPL-2.0-only | `libglvnd`, `linux`, `nvidia-utils=620.85.02` | `NVIDIA-MODULE` / `nvidia<=580.119.02-2` / `nvidia` | 2026-12-05 |
-| `nvidia-open-lts` | 1:620.85.02-2 | MIT AND GPL-2.0-only | `libglvnd`, `linux-lts`, `nvidia-utils=620.85.02` | `NVIDIA-MODULE` / `nvidia-lts<=1:580.119.02-3` / `nvidia-lts` | — |
+| `nvidia-open-lts` | 1:620.85.02-2 | MIT AND GPL-2.0-only | `libglvnd`, `linux-lts`, `nvidia-utils=620.85.02` | `NVIDIA-MODULE` / `nvidia-lts<=1:580.119.02-3` / `nvidia-lts` | N/A |
 | `nvidia-utils` | 620.85.02-1 | LicenseRef-NVIDIA-Driver-License-Agreement | `egl-gbm`, `egl-wayland`, `egl-wayland2`, `egl-x11`, `libglvnd` | `nvidia-libgl`, `opengl-driver`, `vulkan-driver` / `nvidia-libgl` / `nvidia-libgl` | 2026-12-05 |
-| `nvidia-settings` | 620.85.02-1 | GPL-2.0-only | `gtk3`, `jansson`, `libvdpau`, `libxv`, `nvidia-utils` | — | — |
+| `nvidia-settings` | 620.85.02-1 | GPL-2.0-only | `gtk3`, `jansson`, `libvdpau`, `libxv`, `nvidia-utils` | N/A |: |
 
 Notas verificadas:
 

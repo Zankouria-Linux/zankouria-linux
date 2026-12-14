@@ -51,8 +51,8 @@ Reglas de aplicación:
 | `nvidia-open-lts` | MIT AND GPL-2.0-only | Mixed | depende de `nvidia-utils` |
 | `nvidia-utils` | LicenseRef-NVIDIA-Driver-License-Agreement | Proprietary | userspace propietario |
 | `nvidia-settings` | GPL-2.0-only | Mixed | depende de `nvidia-utils` |
-| `nccl` | BSD-3-Clause | FOSS | — |
-| `nvidia-container-toolkit` | Apache-2.0 | FOSS | — |
+| `nccl` | BSD-3-Clause | FOSS | N/A |
+| `nvidia-container-toolkit` | Apache-2.0 | FOSS | N/A |
 | `cuda` | LicenseRef-NVIDIA-CUDA | Proprietary | toolkit propietario |
 | `cudnn` | LicenseRef-NVIDIA-cuDNN | Proprietary | biblioteca propietaria |
 

@@ -1,0 +1,15 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Authors": [
+      {
+        "Name": "Zankouria Linux contributors"
+      }
+    ],
+    "Description": "Zankouria Dark: Breeze base with the Zankouria color scheme, wallpaper and identity",
+    "Id": "org.zankouria.desktop",
+    "License": "CC-BY-SA-4.0",
+    "Name": "Zankouria Dark",
+    "Version": "0.1.0"
+  }
+}

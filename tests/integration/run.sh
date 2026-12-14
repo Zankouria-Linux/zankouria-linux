@@ -3,15 +3,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-source "$ROOT/out/dev-key.env"
+source "$ROOT/out/zankouria-dev-key.env"
 
 docker run --rm --network host -v "$ROOT":/work archlinux:latest bash -lc "
 set -euo pipefail
 pacman-key --init >/dev/null 2>&1
 pacman-key --populate archlinux >/dev/null 2>&1
 pacman -Sy --noconfirm base >/dev/null 2>&1
-pacman-key --add /work/out/dev-key.gpg >/dev/null 2>&1
-pacman-key --lsign-key $Zankouria_DEV_KEY >/dev/null 2>&1
+pacman-key --add /work/out/zankouria-dev-key.gpg >/dev/null 2>&1
+pacman-key --lsign-key $ZANKOURIA_DEV_KEY >/dev/null 2>&1
 
 pacman -U --noconfirm /work/out/packages/zankouria-base-*.pkg.tar.zst >/dev/null
 pacman -U --noconfirm /work/out/packages/zankouria-cli-*.pkg.tar.zst >/dev/null

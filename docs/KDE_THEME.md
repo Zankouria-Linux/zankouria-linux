@@ -1,0 +1,77 @@
+# Tema KDE Plasma
+
+## Base técnica
+
+Plasma 6 en Arch Linux. El tema no forkëa Breeze: reutiliza el estilo Plasma `default`
+(Breeze), las decoraciones Breeze, los iconos `breeze-dark` y el splash de Breeze. Zankouria
+aporta esquema de color, tema global, wallpaper y branding de login.
+
+## Componentes
+
+| Componente | Ruta instalada | Paquete |
+|---|---|---|
+| Esquema oscuro | `/usr/share/color-schemes/ZankouriaDark.colors` | `zankouria-kde-theme` |
+| Esquema claro | `/usr/share/color-schemes/ZankouriaLight.colors` | `zankouria-kde-theme` |
+| Tema global | `/usr/share/plasma/look-and-feel/org.zankouria.desktop/` | `zankouria-kde-theme` |
+| Plasma Style | `/usr/share/plasma/desktoptheme/Zankouria/` (Breeze por enlaces) | `zankouria-kde-theme` |
+| Wallpapers | `/usr/share/wallpapers/Zankouria/` | `zankouria-wallpapers` |
+| Logos e iconos | `/usr/share/zankouria/branding/`, hicolor | `zankouria-branding` |
+| Tema SDDM | `/usr/share/sddm/themes/zankouria/` | `zankouria-branding` |
+
+## Tema global
+
+`contents/defaults` define:
+
+- `ColorScheme=ZankouriaDark`.
+- `PlasmaStyle=Zankouria` (Breeze reutilizado por enlaces, sin fork).
+- `Icons=breeze-dark`.
+- `Wallpaper=Zankouria`.
+- Decoración Breeze y cursor Breeze.
+
+El tema claro está disponible como `ZankouriaLight`; no es el valor por defecto.
+
+## Aplicación en el live
+
+`customize_airootfs.sh` ejecuta, como usuario `zankouria`:
+
+```bash
+plasma-apply-colorscheme ZankouriaDark
+plasma-apply-lookandfeel -a org.zankouria.desktop
+plasma-apply-desktoptheme Zankouria
+plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png
+```
+
+Los archivos resultantes se copian a `/etc/skel/.config` para nuevos usuarios. Si alguna
+herramienta falla en el chroot, el arranque conserva Breeze y se documenta como pendiente; no
+se fuerza una configuración rota.
+
+## SDDM
+
+El tema `zankouria` reutiliza los QML de Breeze mediante enlaces simbólicos y define en
+`theme.conf` el fondo, el logo, el color y el reloj. No se copia código de Breeze.
+
+## Instalación y reversión
+
+```bash
+sudo pacman -S zankouria-kde-theme zankouria-wallpapers zankouria-branding
+plasma-apply-lookandfeel -a org.zankouria.desktop
+plasma-apply-desktoptheme Zankouria
+```
+
+Para volver a Breeze:
+
+```bash
+plasma-apply-lookandfeel -a org.kde.breezedark.desktop
+```
+
+## Estado de pruebas
+
+| Prueba | Estado |
+|---|---|
+| Instalación de paquetes | Pendiente de ISO |
+| Renderizado en Plasma 6 | Pendiente de captura |
+| Esquema oscuro/claro | Pendiente |
+| SDDM | Pendiente |
+| HiDPI y multimonitor | No probado |
+
+No se declara el tema verificado hasta ejecutar la ISO y capturar la sesión.

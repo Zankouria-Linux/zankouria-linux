@@ -11,11 +11,11 @@ NVIDIA no está autorizada hasta verificar la licencia aplicable; ver
 
 | Paquete | Tipo | Depende | Optdepends | Conflictos |
 |---|---|---|---|---|
-| `zankouria-nvidia-detect` | código MIT | `pciutils` | — | — |
+| `zankouria-nvidia-detect` | código MIT | `pciutils` | N/A |: |
 | `zankouria-nvidia-driver-open` | meta | `nvidia-open-dkms`, `nvidia-utils`, `dkms` | `nvidia-settings`, `opencl-nvidia`, `lib32-nvidia-utils`, `xorg-server` | `zankouria-nvidia-driver-580` |
 | `zankouria-nvidia-driver-580` | meta | `nvidia-580xx-dkms`, `nvidia-580xx-utils`, `dkms` | ídem | `zankouria-nvidia-driver-open`, `nvidia-utils` |
-| `zankouria-nvidia-cuda` | meta | `cuda`, `cudnn`, `nccl` | `nvidia-container-toolkit`, `tensorrt` | — |
-| `zankouria-nvidia-container` | meta | `nvidia-container-toolkit` | — | — |
+| `zankouria-nvidia-cuda` | meta | `cuda`, `cudnn`, `nccl` | `nvidia-container-toolkit`, `tensorrt` | N/A |
+| `zankouria-nvidia-container` | meta | `nvidia-container-toolkit` | N/A |: |
 
 Reglas:
 

@@ -5,7 +5,7 @@ ConditionPathExists=/usr/share/zankouria/keys/zankouria-dev.gpg
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'pacman-key --init >/dev/null 2>&1 || true; pacman-key --populate archlinux >/dev/null 2>&1 || true; pacman-key --add /usr/share/zankouria/keys/zankouria-dev.gpg; pacman-key --lsign-key @Zankouria_DEV_FPR@'
+ExecStart=/bin/sh -c 'pacman-key --init >/dev/null 2>&1 || true; pacman-key --populate archlinux >/dev/null 2>&1 || true; pacman-key --add /usr/share/zankouria/keys/zankouria-dev.gpg; pacman-key --lsign-key @ZANKOURIA_DEV_FPR@'
 RemainAfterExit=yes
 
 [Install]
