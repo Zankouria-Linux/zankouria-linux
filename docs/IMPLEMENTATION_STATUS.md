@@ -51,6 +51,8 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 
 | Chroot de `pacstrap` fallaba con `Invalid argument` | Workspace en NTFS: pacman crea rutas con `:` (epoch) | Build en `/tmp` del contenedor; solo la ISO se copia al workspace |
 
+| Initramfs sin hook `archiso` (shell de emergencia) | Faltaba `mkinitcpio-archiso` en la lista de paquetes | Se añade el paquete y `mkinitcpio -P` en customize |
+
 ## Bloqueos conocidos
 
 1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se
