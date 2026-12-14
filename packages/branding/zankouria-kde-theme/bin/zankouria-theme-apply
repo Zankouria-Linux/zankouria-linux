@@ -7,10 +7,28 @@ if [ -f "$marker" ]; then
     exit 0
 fi
 
-plasma-apply-colorscheme ZankouriaDark >/dev/null 2>&1 || true
-plasma-apply-lookandfeel -a org.zankouria.desktop >/dev/null 2>&1 || true
-plasma-apply-desktoptheme Zankouria >/dev/null 2>&1 || true
-plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png >/dev/null 2>&1 || true
-
+log="${HOME}/.config/zankouria-theme.log"
 mkdir -p "${HOME}/.config"
-touch "$marker"
+: > "$log"
+
+# Esperar a que Plasma exponga su bus; en autostart puede tardar.
+i=0
+while [ "$i" -lt 30 ]; do
+    if gdbus introspect --session --dest org.kde.plasmashell \
+        --object-path /PlasmaShell >/dev/null 2>&1; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+
+plasma-apply-colorscheme ZankouriaDark >>"$log" 2>&1 || true
+plasma-apply-lookandfeel -a org.zankouria.desktop >>"$log" 2>&1 || true
+plasma-apply-desktoptheme Zankouria >>"$log" 2>&1 || true
+plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png >>"$log" 2>&1 || true
+
+# Reintentar en el próximo inicio si el wallpaper no quedó configurado.
+if grep -q 'Image=file:///usr/share/wallpapers/Zankouria' \
+    "${HOME}/.config/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null; then
+    touch "$marker"
+fi
