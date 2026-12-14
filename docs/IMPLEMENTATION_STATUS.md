@@ -1,6 +1,6 @@
 # Estado de implementación
 
-Actualizado: 2026-12-14. Rama: `feature/zankouria-0.1-alpha`.
+Actualizado: 2026-12-14. Rama: `feature/zankouria-rebrand`.
 
 ## Estado general
 
@@ -11,12 +11,12 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 |---|---|
 | Documentación fundacional | Completada |
 | Estructura del proyecto | Completada |
-| `zankouria-base` | En construcción |
-| `zankouria-cli` | En construcción |
-| Branding | En construcción |
-| Repositorio local y firmas dev | En construcción |
-| Perfil mkarchiso | En construcción |
-| ISO y pruebas QEMU | Rebuild con Zankouria; UEFI Blocked |
+| `zankouria-base` | Implementado |
+| `zankouria-cli` | Implementado; 27 pruebas |
+| Branding y tema KDE | Paquetes implementados; render pendiente |
+| Repositorio local y firmas dev | Implementado |
+| Perfil mkarchiso | Implementado |
+| ISO y pruebas QEMU | BIOS 7/7 Passed; UEFI Blocked |
 | Calamares | Bloqueado: no está en los repos de Arch |
 | Firmware propietario | Excluido por política FOSS; limitación documentada |
 
@@ -55,6 +55,15 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 
 | Login de root fallaba con `no shell` | Releng usa `/usr/bin/zsh`, no instalado en el perfil | `usermod -s /usr/bin/bash root` en customize |
 
+## Artefactos
+
+| Artefacto | Valor |
+|---|---|
+| ISO | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB) |
+| SHA-256 | `c665176574a813fb61c148fdc8bb99b25e14648224678d83f35fc3b8f48fb3d2` |
+| Paquetes | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
+| Repositorio | `out/repo/x86_64/zankouria.db.tar.zst` firmado |
+
 ## Resultados de pruebas (2026-12-14)
 
 | Prueba | Estado | Evidencia |
@@ -63,7 +72,7 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | Construcción de paquetes | Passed | `out/logs/build-packages.log` |
 | Firma de paquetes y repo | Passed | `out/repo/x86_64/*.sig` |
 | Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
-| Arranque BIOS en QEMU | Pendiente de ISO final | `out/logs/boot-test-bios.md` |
+| Arranque BIOS en QEMU | Passed | `out/logs/boot-test-bios.md` |
 | Live + CLI + doctor + sddm + KWin | Passed | `out/logs/boot-test-bios.md` |
 | pacman + repo Zankouria en live | Passed | `out/logs/boot-test-bios.md` |
 | Arranque UEFI en QEMU | Blocked | OVMF no carga la ESP híbrida de mkarchiso 92 (CD ni USB) |

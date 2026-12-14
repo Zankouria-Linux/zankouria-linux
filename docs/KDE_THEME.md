@@ -32,7 +32,8 @@ El tema claro está disponible como `ZankouriaLight`; no es el valor por defecto
 
 ## Aplicación en el live
 
-`customize_airootfs.sh` ejecuta, como usuario `zankouria`:
+El primer inicio aplica el tema con `/etc/xdg/autostart/zankouria-theme.desktop`,
+que ejecuta `zankouria-theme-apply` en la sesión del usuario. El script aplica:
 
 ```bash
 plasma-apply-colorscheme ZankouriaDark
@@ -41,9 +42,9 @@ plasma-apply-desktoptheme Zankouria
 plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png
 ```
 
-Los archivos resultantes se copian a `/etc/skel/.config` para nuevos usuarios. Si alguna
-herramienta falla en el chroot, el arranque conserva Breeze y se documenta como pendiente; no
-se fuerza una configuración rota.
+`/etc/skel/.config` incluye `kdeglobals` y `plasmarc` como base, de modo que un fallo del
+autostart deja Breeze y no una sesión rota. El marcador `~/.config/zankouria-theme.applied`
+evita reaplicar en cada inicio.
 
 ## SDDM
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Zankouria Theme
+Comment=Apply Zankouria color scheme, Plasma style and wallpaper
+Exec=/usr/bin/zankouria-theme-apply
+OnlyShowIn=KDE;
+X-KDE-autostart-after=panel
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

@@ -1,0 +1,8 @@
+[General]
+ColorScheme=ZankouriaDark
+
+[KDE]
+widgetStyle=Breeze
+
+[Icons]
+Theme=breeze-dark
