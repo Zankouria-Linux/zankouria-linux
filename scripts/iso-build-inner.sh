@@ -24,20 +24,23 @@ cp -f "$ROOT"/out/repo/x86_64/*.pkg.tar.zst \
       "$PROFILE/airootfs/opt/aion/repo/x86_64/" 2>/dev/null || true
 
 echo "== Repositorio de build sin firmas (solo para pacstrap) =="
-BUILD_REPO="$ROOT/work/repo-build/x86_64"
-rm -rf "$ROOT/work/repo-build"
+BUILD_REPO="$PROFILE/airootfs/opt/aion/buildrepo/x86_64"
+rm -rf "$PROFILE/airootfs/opt/aion/buildrepo"
 mkdir -p "$BUILD_REPO"
 cp -f "$ROOT"/out/packages/*.pkg.tar.zst "$BUILD_REPO/"
 repo-add "$BUILD_REPO/aion.db.tar.zst" "$BUILD_REPO"/*.pkg.tar.zst >/dev/null
+# Copia también en el root del contenedor: pacman resuelve file:// en el host.
+mkdir -p /opt/aion/buildrepo/x86_64
+cp -f "$BUILD_REPO"/* /opt/aion/buildrepo/x86_64/
 
 echo "== Clave de desarrollo dentro de la ISO =="
 mkdir -p "$PROFILE/airootfs/usr/share/aion/keys"
 cp -f "$ROOT/out/dev-key.gpg" "$PROFILE/airootfs/usr/share/aion/keys/aion-dev.gpg"
 
-echo "== Configuración de build contra el repo por HTTP local =="
+echo "== Configuración de build contra el repo por file:// local =="
 # shellcheck disable=SC1091
 source "$ROOT/out/dev-key.env"
-sed -i "s|@AION_REPO_SERVER@|http://127.0.0.1:8765/\$arch|" "$PROFILE/pacman.conf"
+sed -i "s|@AION_REPO_SERVER@|file:///opt/aion/buildrepo/\$arch|" "$PROFILE/pacman.conf"
 
 sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
     "$PROFILE/airootfs/root/customize_airootfs.sh.in" \
@@ -45,10 +48,6 @@ sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
 chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
 rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 
-python3 -m http.server 8765 --directory "$ROOT/work/repo-build" >/dev/null 2>&1 &
-HTTP_PID=$!
-trap 'kill $HTTP_PID 2>/dev/null || true' EXIT
-sleep 1
 
 echo "== mkarchiso =="
 mkarchiso -v -o "$ISO_OUT" "$PROFILE"

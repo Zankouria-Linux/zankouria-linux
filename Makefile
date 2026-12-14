@@ -1,7 +1,7 @@
 ROOT := $(shell pwd)
 SHELL := /bin/bash
 
-.PHONY: help validate build-packages build-repository build-iso test test-unit clean status
+.PHONY: help validate build-packages build-repository build-iso test test-unit test-integration clean status
 
 help:
 	@echo "AION Linux 0.1 — objetivos disponibles:"
@@ -9,7 +9,8 @@ help:
 	@echo "  make build-packages    Construye los paquetes AION (sin firmar)"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
-	@echo "  make test              Pruebas unitarias y de configuración"
+	@echo "  make test              Pruebas unitarias"
+	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
 
@@ -29,6 +30,9 @@ test: test-unit
 
 test-unit:
 	python3 -m unittest discover -s tests/unit -v
+
+test-integration:
+	bash tests/integration/run.sh
 
 status:
 	@echo "== Git =="; git status --short | head -20

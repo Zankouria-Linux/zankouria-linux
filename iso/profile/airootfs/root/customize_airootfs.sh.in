@@ -17,3 +17,5 @@ systemctl enable NetworkManager.service
 systemctl enable sddm.service
 systemctl enable serial-getty@ttyS0.service
 systemctl set-default graphical.target
+
+rm -rf /opt/aion/buildrepo
