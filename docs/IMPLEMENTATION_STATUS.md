@@ -55,6 +55,7 @@ los hitos en [MILESTONES.md](MILESTONES.md).
 4. **Claves de producción:** ZK-030. Sin esto no hay repo público confiable.
 5. **Hardware GPU:** ZK-155. Sin esto NVIDIA/AMD/Intel quedan en `NEEDS VALIDATION`.
 6. **Revisión legal NVIDIA:** ZK-118. Sin esto no se publican binarios.
+7. **Separación de repositorios:** ZK-001, ZK-006 y ZK-007. Coordinación externa; el estado debe reverificarse.
 
 ## Repositorios
 

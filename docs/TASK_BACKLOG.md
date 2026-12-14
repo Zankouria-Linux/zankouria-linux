@@ -71,6 +71,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Clonar cada repositorio y ejecutar `make validate` donde aplique.
 **Acceptance criteria:** Los tres repositorios son coherentes, no hay referencias al identificador anterior y la CI puede ejecutarse.
 **Riesgos:** Pérdida de commits; historiales divergentes.
+
 ### ZK-007: Contrato de artefactos entre repositorios
 
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
@@ -84,6 +85,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Release de prueba con snapshot fijado.
 **Acceptance criteria:** La ISO declara exactamente qué snapshot y qué branding usó.
 **Riesgos:** Versiones inconsistentes.
+
 ### ZK-002: Gobernanza y plantillas comunitarias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
@@ -97,6 +99,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Revisión de enlaces y coherencia con ADR-0015.
 **Acceptance criteria:** Un colaborador externo entiende cómo contribuir sin preguntar.
 **Riesgos:** Gobernanza copiada sin adaptación; conflicto con la política FOSS.
+
 ### ZK-003: Auditoría de licencias de documentación y recursos
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -110,6 +113,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Script que recorre activos y comprueba que cada uno tiene licencia declarada.
 **Acceptance criteria:** Cero activos sin licencia; licencias compatibles con la política FOSS.
 **Riesgos:** Uso accidental de una fuente o icono de terceros sin atribución.
+
 ### ZK-004: Consistencia documental con el estado real
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -123,6 +127,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Enlaces internos y revisión contra `PROJECT_STATUS.md`.
 **Acceptance criteria:** Ningún documento declara implementado algo que no tiene evidencia.
 **Riesgos:** Perder detalle técnico al simplificar.
+
 ### ZK-005: Lint, formato y política de versiones
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 6-12 h
@@ -153,6 +158,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU con disco virtio, comprobar login, `zankouria doctor`, `pacman -Syu` y apagado.
 **Acceptance criteria:** Sistema instalado arranca y pasa las mismas comprobaciones que el live.
 **Riesgos:** `archinstall` cambia su esquema JSON; falta de red en el live.
+
 ### ZK-011: Ciclo de vida completo de paquetes base
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -166,6 +172,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Contenedor Arch limpio por caso.
 **Acceptance criteria:** Todos los casos pasan y no quedan archivos huérfanos.
 **Riesgos:** Dependencias de Plasma en el contenedor.
+
 ### ZK-012: Defaults de sistema, locale y red
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -179,6 +186,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Arranque live e instalado con teclado y red correctos.
 **Acceptance criteria:** Configuración idéntica en live e instalado.
 **Riesgos:** Diferencias de hardware en red y audio.
+
 ### ZK-013: Filesystem, swap y zram
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-16 h
@@ -192,6 +200,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Instalación en ext4 y Btrfs; rollback con snapshot.
 **Acceptance criteria:** Ambos esquemas arrancan y permiten revertir una actualización.
 **Riesgos:** Btrfs y snapshots añaden complejidad de recuperación.
+
 ### ZK-014: Usuario, sudo y política de sesión
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Baja | **Estimación:** 4-8 h
@@ -205,6 +214,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU live e instalado.
 **Acceptance criteria:** No hay autologin ni password vacío en el sistema instalado.
 **Riesgos:** Romper el autologin del live.
+
 ### ZK-015: Kernel, initramfs y bootloader
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Base | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -235,6 +245,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Construir dos veces y comparar checksums.
 **Acceptance criteria:** Build funciona sin depender del host.
 **Riesgos:** `devtools` no instalado; el workspace NTFS requiere `/tmp`.
+
 ### ZK-021: CI de construcción de paquetes
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -248,6 +259,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Ejecución real en el remoto.
 **Acceptance criteria:** Build y tests pasan en CI desde un clon limpio.
 **Riesgos:** Falta de remoto; límites de GitHub Actions.
+
 ### ZK-022: Lint, SBOM y auditoría de licencias por paquete
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -261,6 +273,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Paquete con licencia Unknown debe fallar.
 **Acceptance criteria:** No se publica un paquete sin SBOM.
 **Riesgos:** Falsos positivos de scanners.
+
 ### ZK-023: Builds reproducibles
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -274,6 +287,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Dos builds en entornos distintos.
 **Acceptance criteria:** Al menos un paquete propio es reproducible.
 **Riesgos:** Fuentes no fijadas y metadatos variables.
+
 ### ZK-024: Promoción y pinning de versiones
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -287,6 +301,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Simular bump de Arch.
 **Acceptance criteria:** Ningún pin escrito a mano en documentación.
 **Riesgos:** API de Arch cambia.
+
 ### ZK-025: Matriz de pruebas de paquetes
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -317,6 +332,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Importar en chroot limpio y verificar paquete y DB.
 **Acceptance criteria:** Instalación verifica firmas sin `TrustAll`.
 **Riesgos:** Pérdida de clave; filtración.
+
 ### ZK-031: Hosting y mirrors del repositorio
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -330,6 +346,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** `pacman -Sy` desde una ISO limpia.
 **Acceptance criteria:** Instalación y actualización desde red.
 **Riesgos:** Coste de ancho de banda; disponibilidad.
+
 ### ZK-032: Infraestructura de snapshots
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 24-40 h
@@ -343,6 +360,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Dos snapshots y rollback.
 **Acceptance criteria:** Tamaño, retención y rollback medidos.
 **Riesgos:** Espacio y licencias de binarios.
+
 ### ZK-033: Canales stable/testing y soak
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -356,6 +374,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Promover un snapshot y revertirlo.
 **Acceptance criteria:** Un snapshot fallido no llega a stable.
 **Riesgos:** Retrasos de seguridad.
+
 ### ZK-034: Verificación de firmas en CI
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Repositorios | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -369,6 +388,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Alterar un byte de un paquete.
 **Acceptance criteria:** CI detecta firma inválida.
 **Riesgos:** Claves en CI; usar clave de test.
+
 ### ZK-035: Rollback de paquetes, kernel y driver
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -399,6 +419,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU OVMF y hardware real.
 **Acceptance criteria:** Prompt de Zankouria en UEFI y captura de evidencia.
 **Riesgos:** Cambios de archiso; hardware UEFI variado.
+
 ### ZK-041: Reproducibilidad de la ISO
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -412,6 +433,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Dos builds en contenedores limpios.
 **Acceptance criteria:** SHA-256 reproducible.
 **Riesgos:** `mksquashfs` y timestamps.
+
 ### ZK-042: Firma y metadatos de la ISO
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -425,6 +447,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Verificar firma desde un clon limpio.
 **Acceptance criteria:** Descarga verificable.
 **Riesgos:** Clave de release.
+
 ### ZK-043: Empaquetar Calamares
 
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 24-40 h
@@ -438,6 +461,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Instalar en chroot y lanzar en live.
 **Acceptance criteria:** Calamares arranca desde la ISO.
 **Riesgos:** Complejidad de KF6 y módulos Arch.
+
 ### ZK-044: Configuración y branding de Calamares
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -451,6 +475,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Instalación en QEMU.
 **Acceptance criteria:** Flujo completo sin bloqueos.
 **Riesgos:** Módulos upstream cambian.
+
 ### ZK-045: Instalación offline con unpackfs
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -464,6 +489,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU sin NIC.
 **Acceptance criteria:** Sistema instalado arranca sin red.
 **Riesgos:** Tamaño del squashfs y UEFI.
+
 ### ZK-046: Perfiles de instalación
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 12-20 h
@@ -477,6 +503,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Instalación por perfil en QEMU.
 **Acceptance criteria:** Sin duplicación ni dependencias no deseadas.
 **Riesgos:** Crecimiento de la ISO.
+
 ### ZK-047: Configuración de primer arranque
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Media | **Estimación:** 8-16 h
@@ -490,6 +517,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU instalado.
 **Acceptance criteria:** Servicios activos y doctor sin errores.
 **Riesgos:** Diferencias live/instalado.
+
 ### ZK-048: Prueba automatizada de instalación
 
 **Estado:** NOT STARTED | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -503,6 +531,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Ejecución repetible.
 **Acceptance criteria:** Pasa en dos ejecuciones limpias.
 **Riesgos:** QEMU y KVM en CI.
+
 ### ZK-049: Matriz de arranque BIOS/UEFI y filesystems
 
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 12-20 h
@@ -516,6 +545,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU OVMF/SeaBIOS.
 **Acceptance criteria:** UEFI y BIOS verdes.
 **Riesgos:** Firmware y disco.
+
 ### ZK-050: Secure Boot en ISO e instalado
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** ISO | **Complejidad:** Muy alta | **Estimación:** 40-80 h
@@ -546,6 +576,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Aplicar y reiniciar sesión.
 **Acceptance criteria:** Ajustes muestra Zankouria Dark; apps oscuras.
 **Riesgos:** Formato de look-and-feel de Plasma 6.
+
 ### ZK-061: Validar tema SDDM
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 4-8 h
@@ -559,6 +590,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU y captura.
 **Acceptance criteria:** Login usable y branding correcto.
 **Riesgos:** Dependencia de Breeze.
+
 ### ZK-062: Icono y tema de iconos
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 12-20 h
@@ -572,6 +604,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Capturas de menú y task manager.
 **Acceptance criteria:** Icono visible y sin fallbacks.
 **Riesgos:** Licencias de iconos.
+
 ### ZK-063: Integración GTK
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -585,6 +618,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Captura de una app GTK.
 **Acceptance criteria:** Sin ventanas blancas.
 **Riesgos:** Diferencias GTK3/GTK4.
+
 ### ZK-064: Decoraciones, panel, splash y bloqueo
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 12-20 h
@@ -598,6 +632,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Capturas de cada superficie.
 **Acceptance criteria:** Branding consistente.
 **Riesgos:** Fragilidad de configs de Plasma.
+
 ### ZK-065: Wallpapers en todas las resoluciones
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Baja | **Estimación:** 4-8 h
@@ -611,6 +646,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Capturas en tres aspect ratios.
 **Acceptance criteria:** Sin deformación.
 **Riesgos:** Metadata de wallpaper.
+
 ### ZK-066: Validar tema claro
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P3 | **Subsistema:** KDE | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -624,6 +660,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Capturas y contraste.
 **Acceptance criteria:** AA en texto.
 **Riesgos:** Contraste insuficiente.
+
 ### ZK-067: HiDPI, multimonitor y accesibilidad
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** KDE | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -637,6 +674,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU con escalado y hardware.
 **Acceptance criteria:** Sin recortes ni pérdida de foco.
 **Riesgos:** Hardware no disponible.
+
 ### ZK-068: Branding de instalador y arranque
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE/Branding | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -667,6 +705,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Crear entorno y ejecutar una prueba.
 **Acceptance criteria:** Entorno reproducible sin tocar Python del sistema.
 **Riesgos:** Wheels y red.
+
 ### ZK-081: Comando `zankouria gpu detect`
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -680,6 +719,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Fixtures de GPU.
 **Acceptance criteria:** Detecta NVIDIA/AMD/Intel sin driver.
 **Riesgos:** Base de datos incompleta.
+
 ### ZK-082: Estado de repositorio real
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -693,6 +733,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Mock de repo y repo real.
 **Acceptance criteria:** Sin falsos positivos.
 **Riesgos:** Formato de pacman.
+
 ### ZK-083: Errores, logging y JSON
 
 **Estado:** PARTIAL | **Prioridad:** P3 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -706,6 +747,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Casos de error.
 **Acceptance criteria:** Documentado y probado.
 **Riesgos:** Cambios de interfaz.
+
 ### ZK-084: Completions y documentación de CLI
 
 **Estado:** NEEDS VALIDATION | **Prioridad:** P3 | **Subsistema:** CLI | **Complejidad:** Baja | **Estimación:** 4-8 h
@@ -719,6 +761,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Shell interactivo.
 **Acceptance criteria:** Sin errores de sintaxis.
 **Riesgos:** Bajo.
+
 ### ZK-085: Pruebas de CLI en sistema instalado
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** CLI | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -749,6 +792,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Chroot limpio.
 **Acceptance criteria:** Toolchain básica disponible.
 **Riesgos:** Tamaño y duplicación.
+
 ### ZK-091: Toolchain y runtimes
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 12-20 h
@@ -762,6 +806,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Compilar un proyecto de prueba.
 **Acceptance criteria:** Toolchains funcionales.
 **Riesgos:** ABI de Python.
+
 ### ZK-092: Contenedores y bases de datos
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -775,6 +820,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Contenedor y conexión a DB.
 **Acceptance criteria:** Sin conflictos con el sistema.
 **Riesgos:** Permisos y cgroups.
+
 ### ZK-093: Pruebas del perfil de desarrollo
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Desarrollo | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -805,6 +851,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Importar y ejecutar un notebook.
 **Acceptance criteria:** Stack funciona sin GPU.
 **Riesgos:** Tamaño y ABI.
+
 ### ZK-101: Plantillas `uv` reproducibles
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 12-20 h
@@ -818,6 +865,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Crear y reinstalar entorno.
 **Acceptance criteria:** Reproducible en otra máquina.
 **Riesgos:** Índices de wheels.
+
 ### ZK-102: PyTorch CPU
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -831,6 +879,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** CI CPU.
 **Acceptance criteria:** `torch` importa y ejecuta.
 **Riesgos:** Wheels y glibc.
+
 ### ZK-103: JAX y TensorFlow CPU
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -844,6 +893,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** CI.
 **Acceptance criteria:** Ejecutan un cálculo.
 **Riesgos:** ABI y versiones.
+
 ### ZK-104: JupyterLab y Hugging Face
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Media | **Estimación:** 6-10 h
@@ -857,6 +907,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** CI.
 **Acceptance criteria:** Descarga y ejecución controlada.
 **Riesgos:** Licencias de modelos.
+
 ### ZK-105: llama.cpp y Ollama
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** AI/ML | **Complejidad:** Alta | **Estimación:** 12-24 h
@@ -870,6 +921,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Modelo pequeño.
 **Acceptance criteria:** Funciona en CPU.
 **Riesgos:** Tamaño y licencias de pesos.
+
 ### ZK-106: CI de entornos AI y catálogo de licencias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** AI/ML | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -900,6 +952,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Fixtures.
 **Acceptance criteria:** Detecta familia y rama.
 **Riesgos:** Formato del README.
+
 ### ZK-111: Stack AMD ROCm
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 24-40 h
@@ -913,6 +966,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** GPU AMD física.
 **Acceptance criteria:** PyTorch ROCm ve el dispositivo.
 **Riesgos:** gfx targets y kernels.
+
 ### ZK-112: Stack Intel oneAPI
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -926,6 +980,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** GPU Intel física.
 **Acceptance criteria:** Nodo Level Zero visible.
 **Riesgos:** Sin hardware.
+
 ### ZK-113: NVIDIA open driver
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -939,6 +994,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** GPU NVIDIA física.
 **Acceptance criteria:** Driver y Vulkan/OpenGL funcionan.
 **Riesgos:** Hardware ausente.
+
 ### ZK-114: NVIDIA legacy 580
 
 **Estado:** BLOCKED | **Prioridad:** P4 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 40-80 h
@@ -952,6 +1008,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** GPU legacy física.
 **Acceptance criteria:** Driver funcional y legal.
 **Riesgos:** Redistribución y EOL.
+
 ### ZK-115: CUDA y frameworks GPU
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** GPU | **Complejidad:** Muy alta | **Estimación:** 40-80 h
@@ -965,6 +1022,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** GPU física.
 **Acceptance criteria:** Framework ve CUDA.
 **Riesgos:** Licencias y matrices.
+
 ### ZK-116: DKMS y Secure Boot de módulos
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -978,6 +1036,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** VM con Secure Boot.
 **Acceptance criteria:** Sin fallo de firma.
 **Riesgos:** Claves MOK.
+
 ### ZK-117: Selección multi-GPU
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -991,6 +1050,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Fixtures mixtas.
 **Acceptance criteria:** Bloquea combinaciones inválidas.
 **Riesgos:** Datos de producto.
+
 ### ZK-118: Revisión legal NVIDIA
 
 **Estado:** BLOCKED | **Prioridad:** P3 | **Subsistema:** GPU | **Complejidad:** Alta | **Estimación:** 16-40 h
@@ -1021,6 +1081,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Juego FOSS de referencia.
 **Acceptance criteria:** Sesión Wayland estable.
 **Riesgos:** Drivers.
+
 ### ZK-131: Wine, DXVK y VKD3D-Proton
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Alta | **Estimación:** 12-20 h
@@ -1034,6 +1095,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** QEMU no certifica GPU.
 **Acceptance criteria:** Ejecuta un juego de prueba.
 **Riesgos:** Versiones upstream.
+
 ### ZK-132: Gamescope, MangoHud y GameMode
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1047,6 +1109,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Captura y métricas.
 **Acceptance criteria:** Funcionan en Wayland.
 **Riesgos:** NVIDIA.
+
 ### ZK-133: Launchers FOSS
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Gaming | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1060,6 +1123,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Lanzar un juego.
 **Acceptance criteria:** Sin componentes propietarios.
 **Riesgos:** Dependencias.
+
 ### ZK-134: Pruebas de gaming y controladores
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** Gaming | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -1090,6 +1154,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** CVE conocido.
 **Acceptance criteria:** Bloquea críticos sin parche.
 **Riesgos:** Falsos positivos.
+
 ### ZK-141: Avisos de seguridad y proceso CVE
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1103,6 +1168,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Simulación de aviso.
 **Acceptance criteria:** Aviso en 72 h.
 **Riesgos:** Carga de trabajo.
+
 ### ZK-142: Secretos y hardening
 
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1116,6 +1182,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Escaneo.
 **Acceptance criteria:** Pipeline falla con secreto.
 **Riesgos:** Falsos positivos.
+
 ### ZK-143: Backup y rollback probados
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Alta | **Estimación:** 12-20 h
@@ -1129,6 +1196,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Restauración.
 **Acceptance criteria:** Recuperación completa.
 **Riesgos:** Datos del usuario.
+
 ### ZK-144: Respuesta a incidentes y privacidad
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Seguridad | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1142,6 +1210,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Revisión.
 **Acceptance criteria:** Contacto y plazos.
 **Riesgos:** Legal.
+
 ### ZK-145: Rotación y revocación de claves
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Seguridad | **Complejidad:** Alta | **Estimación:** 12-20 h
@@ -1172,6 +1241,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Push real.
 **Acceptance criteria:** Build y tests verdes.
 **Riesgos:** Sin remoto.
+
 ### ZK-151: Workers y almacenamiento de artefactos
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -1185,6 +1255,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Descarga.
 **Acceptance criteria:** Build reproducible desde artefacto.
 **Riesgos:** Coste.
+
 ### ZK-152: CI de ISO y arranque
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -1198,6 +1269,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Ejecución.
 **Acceptance criteria:** ISO y boot verdes.
 **Riesgos:** KVM en CI.
+
 ### ZK-153: CI de licencias
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
@@ -1211,6 +1283,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Paquete inválido.
 **Acceptance criteria:** No publica.
 **Riesgos:** Scanners.
+
 ### ZK-154: Automatización de release
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
@@ -1224,6 +1297,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Release de prueba.
 **Acceptance criteria:** Artefactos y firmas correctos.
 **Riesgos:** Claves.
+
 ### ZK-155: Runners de hardware
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** CI | **Complejidad:** Muy alta | **Estimación:** 40-80 h
@@ -1254,6 +1328,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Enlaces.
 **Acceptance criteria:** Sin enlaces rotos.
 **Riesgos:** Hosting.
+
 ### ZK-161: Canales de soporte
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Comunidad | **Complejidad:** Baja | **Estimación:** 4-8 h
@@ -1267,6 +1342,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Prueba de publicación.
 **Acceptance criteria:** Un usuario puede reportar.
 **Riesgos:** Moderación.
+
 ### ZK-162: Verificación de marca y nombre
 
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** Comunidad | **Complejidad:** Alta | **Estimación:** 8-40 h
@@ -1280,6 +1356,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Revisión externa.
 **Acceptance criteria:** Decisión documentada.
 **Riesgos:** Coste y conflicto.
+
 ### ZK-163: Notas de release y changelog
 
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** Comunidad | **Complejidad:** Baja | **Estimación:** 4-8 h
@@ -1293,6 +1370,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Testing:** Revisión.
 **Acceptance criteria:** Cada release tiene notas.
 **Riesgos:** Bajo.
+
 ### ZK-164: Sucesión y continuidad
 
 **Estado:** NOT STARTED | **Prioridad:** P4 | **Subsistema:** Comunidad | **Complejidad:** Media | **Estimación:** 8-16 h

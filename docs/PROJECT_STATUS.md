@@ -13,7 +13,7 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 
 | Indicador | Valor |
 |---|---|
-| Commits | 42 |
+| Commits | 43 |
 | Archivos versionados | 149 |
 | Paquetes propios | 6 |
 | ADRs | 17: 12 Approved, 5 Pending |
@@ -53,6 +53,9 @@ siendo un monorepo; no se crearon remotos ni ramas. La planificación asume el d
 Contrato: branding publica paquetes de marca en el feed de packages; packages publica un
 snapshot firmado con manifiesto; linux fija el snapshot y construye la ISO. ZK-006 verificará
 el estado después de la separación y ZK-007 definirá el manifiesto.
+
+El workspace tiene 43 commits. La auditoría añadió commits y la separación puede reescribir
+historia o rutas; por eso el estado no se considera válido hasta ejecutar ZK-006.
 
 
 ## Cobertura real de las pruebas
