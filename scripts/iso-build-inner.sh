@@ -18,11 +18,9 @@ mkdir -p "$PROFILE" "$ISO_OUT"
 cp -a /usr/share/archiso/configs/releng/. "$PROFILE/"
 cp -a "$ROOT/iso/profile/." "$PROFILE/"
 
-echo "== Consola serie en las entradas de arranque =="
+echo "== Entradas de arranque Zankouria (placeholders Archiso) =="
 find "$PROFILE/syslinux" "$PROFILE/efiboot/loader/entries" -type f \( -name '*.cfg' -o -name '*.conf' \) \
-    -exec sed -i -e 's/archisosearchuuid=[^ ]*//g' \
-        -e 's/\(archisobasedir=[^ ]*\)/\1 console=ttyS0,115200 archisolabel=ZANKOURIA_0_1/' \
-        -e 's/Arch Linux/Zankouria Linux/g' {} +
+    -exec sed -i -e 's/Arch Linux/Zankouria Linux/g' {} +
 
 echo "== Repositorio firmado dentro de la ISO (para el sistema live) =="
 mkdir -p "$PROFILE/airootfs/opt/zankouria/repo/x86_64"
