@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <title>AION Linux wallpaper</title>
+  <desc>Fondo abstracto con retícula y nodos; original, licencia CC BY-SA 4.0.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b16"/>
+      <stop offset="1" stop-color="#101a33"/>
+    </linearGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0H0V48" fill="none" stroke="#1e2a4a" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.1"/>
+      <stop offset="0.5" stop-color="#22d3ee" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect width="1920" height="1080" fill="url(#grid)" opacity="0.5"/>
+  <g stroke="url(#line)" stroke-width="2" opacity="0.6">
+    <path d="M240 760 560 520 900 640 1240 380 1560 540 1720 420"/>
+    <path d="M300 300 600 360 820 240 1120 320 1380 200"/>
+  </g>
+  <g fill="#22d3ee" opacity="0.8">
+    <circle cx="560" cy="520" r="5"/>
+    <circle cx="900" cy="640" r="5"/>
+    <circle cx="1240" cy="380" r="5"/>
+    <circle cx="1560" cy="540" r="5"/>
+    <circle cx="820" cy="240" r="5"/>
+    <circle cx="1380" cy="200" r="5"/>
+  </g>
+</svg>
