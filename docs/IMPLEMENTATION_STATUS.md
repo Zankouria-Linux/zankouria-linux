@@ -1,125 +1,67 @@
 # Estado de implementación
 
-Actualizado: 2026-12-14. Rama: `feature/zankouria-rebrand`.
+Última auditoría: 2026-12-14. Rama: `feature/zankouria-rebrand`.
 
-## Estado general
+Este documento es el tablero operativo. El estado detallado por componente está en
+[PROJECT_STATUS.md](PROJECT_STATUS.md); las tareas en [TASK_BACKLOG.md](TASK_BACKLOG.md);
+los hitos en [MILESTONES.md](MILESTONES.md).
 
-Fase de implementación de Zankouria 0.1 (alfa interno). La documentación fundacional está cerrada;
-este documento registra qué se construyó, qué se probó y qué está bloqueado.
-
-| Área | Estado |
-|---|---|
-| Documentación fundacional | Completada |
-| Estructura del proyecto | Completada |
-| `zankouria-base` | Implementado |
-| `zankouria-cli` | Implementado; 27 pruebas |
-| Branding y tema KDE | Paquetes implementados; render verificado |
-| Repositorio local y firmas dev | Implementado |
-| Perfil mkarchiso | Implementado |
-| ISO y pruebas QEMU | BIOS 7/7 Passed; UEFI Blocked |
-| Calamares | Bloqueado: no está en los repos de Arch |
-| Firmware propietario | Excluido por política FOSS; limitación documentada |
-
-## Entorno de build
-
-- Host: CachyOS, sin permisos elevados usados.
-- Construcción de paquetes: `makepkg` como usuario, sin instalar dependencias en el host.
-- Construcción de ISO: contenedor Docker `archlinux:latest` con `--network host` y
-  `--privileged` (necesario para loop devices y mounts de `mkarchiso`).
-- Claves de desarrollo: fuera del repositorio, en `~/.zankouria-dev-keys`.
-
-## Política de firmas
-
-| Tipo | Clave | Uso |
-|---|---|---|
-| Desarrollo | Generada localmente, descartable | Testing de 0.1 |
-| Testing | Pendiente de definir | Pre-beta |
-| Producción | Pendiente de proceso independiente | Beta y posteriores |
-
-La clave de desarrollo **no** es un ancla de confianza de producción. Se importa localmente en
-la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
-
-## Incidencias resueltas durante el build
-
-| Incidencia | Causa | Solución |
-|---|---|---|
-| `zankouria-base` no instalaba | `/etc/os-release` existía sin dueño y pacman aborta por conflicto | Se escribe desde `post_install`; el paquete provee `/usr/share/zankouria/os-release` |
-| `mkarchiso` rechazaba bootmodes | `uefi.grub` y `uefi.systemd-boot` son incompatibles; `bios.syslinux.mbr` obsoleto | `uefi.systemd-boot` + `bios.syslinux`, con `syslinux` en la lista |
-| `pacman` no sincronizaba `[zankouria]` | DB firmada con clave dev ausente en el chroot de build | Repo de build sin firmas; la ISO embebe el repo firmado y verifica en live |
-| `makepkg` fallaba en `zankouria-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
-| `mkarchiso` usaba un `pacman.conf` anterior | Cachea `work/iso.pacman.conf` entre ejecuciones | Se limpia `work/` al inicio de cada build |
-
-| Chroot de `pacstrap` fallaba con `Invalid argument` | Workspace en NTFS: pacman crea rutas con `:` (epoch) | Build en `/tmp` del contenedor; solo la ISO se copia al workspace |
-
-| Initramfs sin hook `archiso` (shell de emergencia) | Faltaba `mkinitcpio-archiso` en la lista de paquetes | Se añade el paquete y `mkinitcpio -P` en customize |
-
-| Login de root fallaba con `no shell` | Releng usa `/usr/bin/zsh`, no instalado en el perfil | `usermod -s /usr/bin/bash root` en customize |
-
-## Artefactos
+## Artefactos verificados
 
 | Artefacto | Valor |
 |---|---|
 | ISO | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB) |
 | SHA-256 | `8e3f80f6df6e8a5483ff8e64377aabe9d3de79f3a5138e78556ecde75f11085a` |
 | Paquetes | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
-| Repositorio | `out/repo/x86_64/zankouria.db.tar.zst` firmado |
+| Repositorio | `out/repo/x86_64/zankouria.db.tar.zst`, firmado con clave dev |
+| Capturas | `docs/screenshots/` desktop, dolphin, konsole, settings, notification |
 
-## Resultados de pruebas (2026-12-14)
+## Evidencia
 
-| Prueba | Estado | Evidencia |
+| Prueba | Estado | Archivo |
 |---|---|---|
-| Validación de PKGBUILDs y Python | Passed | `make validate` |
-| Construcción de paquetes | Passed | `out/logs/build-packages.log` |
-| Firma de paquetes y repo | Passed | `out/repo/x86_64/*.sig` |
+| 27 pruebas unitarias | Passed | `tests/unit/test_cli.py` |
 | Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
-| Arranque BIOS en QEMU | Passed | `out/logs/boot-test-bios.md` |
-| Live + CLI + doctor + sddm + KWin | Passed | `out/logs/boot-test-bios.md` |
-| pacman + repo Zankouria en live | Passed | `out/logs/boot-test-bios.md` |
-| Arranque UEFI en QEMU | Blocked | OVMF no carga la ESP híbrida de mkarchiso 92 (CD ni USB) |
-| Instalación con archinstall | Not Tested | Requiere flujo interactivo en disco virtual |
-| Calamares | Blocked | No existe paquete en los repos de Arch |
+| BIOS QEMU 7/7 | Passed | `out/logs/boot-test-bios.md` |
+| UEFI QEMU | Blocked | OVMF no carga la ESP híbrida |
+| Instalación a disco | Not Tested | Sin flujo automatizado |
+| Tema oscuro en apps Qt | Passed | `docs/screenshots/` |
+| SDDM | Not Tested | Sin captura |
+| CI remota | Needs validation | Workflow escrito, nunca ejecutado |
+| Reproducibilidad | Not Tested | Sin `makerepropkg` |
 
-## Limitaciones conocidas
+## Milestones
 
-- El ISO no incluye `linux-firmware` por política FOSS-only; WiFi/Bluetooth/GPU físicas pueden no funcionar.
-- La ISO usa archinstall; Calamares queda para 0.2.
-- El arranque UEFI requiere investigar la ESP híbrida de archiso 92 o probar en hardware real.
-- La clave de desarrollo no es un ancla de confianza de producción.
+| Hito | Estado |
+|---|---|
+| M0 Fundación | PARTIAL: falta gobernanza, remoto y consistencia final |
+| M1 Base instalable | NOT STARTED |
+| M2 Repos y firmas | PARTIAL: repo local con clave dev |
+| M3 ISO pública | PARTIAL: BIOS verde, UEFI bloqueado |
+| M4 Instalador y escritorio | NOT STARTED |
+| M5 Developer | NOT STARTED |
+| M6 AI/ML CPU | NOT STARTED |
+| M7 GPU AMD/Intel | NOT STARTED |
+| M8 NVIDIA | NOT STARTED |
+| M9 Gaming | NOT STARTED |
+| M10 Beta | NOT STARTED |
+| M11 Estable | NOT STARTED |
 
-## Bloqueos conocidos
+## Bloqueadores activos
 
-1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se
-   incluye `archinstall` como instalador funcional y la configuración de Calamares queda en
-   `iso/calamares/` lista para empaquetar en 0.2.
-2. **Firmware**: el perfil FOSS-only excluye `linux-firmware`; WiFi/Bluetooth/GPU físicas
-   pueden no funcionar en hardware real. En QEMU no aplica.
-3. **QEMU gráfico**: las pruebas validan arranque e instalación, no rendimiento gráfico ni GPU.
+1. **UEFI:** ZK-040. Sin esto no hay ISO pública.
+2. **Calamares:** ZK-043. Sin esto no hay instalador gráfico.
+3. **Instalación:** ZK-048. Sin esto no se puede declarar 0.1 instalable.
+4. **Claves de producción:** ZK-030. Sin esto no hay repo público confiable.
+5. **Hardware GPU:** ZK-155. Sin esto NVIDIA/AMD/Intel quedan en `NEEDS VALIDATION`.
+6. **Revisión legal NVIDIA:** ZK-118. Sin esto no se publican binarios.
 
-## Estructura implementada
+## Próximo milestone
 
-```text
-packages/core/zankouria-base/       identidad y branding
-packages/tools/zankouria-cli/       CLI en Python (stdlib)
-packages/keyring/zankouria-keyring/ keyring de desarrollo (no producción)
-repositories/scripts/          generación de clave dev
-scripts/                       build, validación, ISO, QEMU
-iso/profile/                   perfil mkarchiso
-iso/calamares/                 configuración de Calamares (no empaquetado)
-branding/                      logo, wallpaper, paleta, licencia
-tests/unit/                    pruebas de la CLI
-tests/integration/, tests/boot/ documentación de pruebas pendientes
-```
+**M1** y **M2** en paralelo: repo firmado con clave de producción y sistema instalado que
+arranca. M3 depende de ambos. El detalle está en [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
 
-## Construcción
+## Nota sobre el identificador anterior
 
-```bash
-make validate            # scripts, Python, PKGBUILDs, claves privadas
-make build-packages      # makepkg, sin instalar nada
-bash repositories/scripts/make-dev-key.sh
-make build-repository    # repo-add --sign
-make build-iso           # contenedor archlinux, mkarchiso
-```
-
-Registro de pruebas: se completa tras cada build. Estados: `Passed`, `Failed`, `Blocked`,
-`Not Tested`.
-
+La búsqueda del identificador provisional en el árbol versionado devuelve 0 resultados. El directorio antiguo
+vacío fuera del workspace no forma parte del proyecto.

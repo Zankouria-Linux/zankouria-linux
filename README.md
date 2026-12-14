@@ -126,6 +126,12 @@ Detalle en [ROADMAP.md](docs/ROADMAP.md).
 | [BRAND_ASSET_LICENSES.md](docs/BRAND_ASSET_LICENSES.md) | Licencias de recursos |
 | [MIGRATION.md](docs/MIGRATION.md) | Migración de identidad |
 | [AUDIT.md](docs/AUDIT.md) | Auditoría de calidad y accesibilidad |
+| [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | Estado real y evidencia |
+| [TASK_BACKLOG.md](docs/TASK_BACKLOG.md) | Backlog con IDs y criterios |
+| [MILESTONES.md](docs/MILESTONES.md) | Hitos y aceptación |
+| [DEPENDENCY_GRAPH.md](docs/DEPENDENCY_GRAPH.md) | Dependencias y camino crítico |
+| [RISK_REGISTER.md](docs/RISK_REGISTER.md) | Riesgos y mitigaciones |
+| [IMPLEMENTATION_GUIDE.md](docs/IMPLEMENTATION_GUIDE.md) | Orden de ejecución y DoD |
 
 ## Cómo contribuir
 
