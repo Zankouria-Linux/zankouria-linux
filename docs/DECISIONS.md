@@ -3,7 +3,7 @@
 Estados permitidos: `Approved`, `Pending`, `Proposed`, `Deprecated`, `Rejected`.
 Una ADR solo pasa a `Approved` cuando sus criterios de aceptación se cumplen.
 
-Resumen: **12 Approved** (0001-0007, 0011, 0012, 0015, 0016, 0017), **5 Pending** (0008, 0009, 0010, 0013, 0014).
+Resumen: **13 Approved** (0001-0007, 0011, 0012, 0015, 0016, 0017, 0018), **5 Pending** (0008, 0009, 0010, 0013, 0014).
 
 ---
 
@@ -251,28 +251,92 @@ rutas migrados; ISO reconstruida; tema instalado y capturado en Plasma.
 
 ## ADR-0016: Separación en tres repositorios
 
-**Contexto.** El proyecto vive en un monorepo. El propietario encargó a otro agente separar y publicar `zankouria-linux`, `zankouria-packages` y `zankouria-branding`. La auditoría añadió commits y el estado deberá verificarse después de la separación.
-**Decisión.** Adoptar tres repositorios con contratos explícitos. `zankouria-linux` posee integración del sistema, perfil ISO, instalador, arranque, release, documentación de arquitectura y pruebas de sistema. `zankouria-packages` posee PKGBUILDs, fuentes de paquetes, repositorio, firmas, snapshots, CI de paquetes y pruebas de empaquetado. `zankouria-branding` posee activos originales, tema KDE, wallpapers, SDDM, recetas de paquetes de marca y documentación visual. Branding publica paquetes firmados en el feed de packages; linux consume un snapshot firmado y un manifiesto de release. No hay importación directa de fuentes entre repositorios.
-**Alternativas.** Monorepo; dos repositorios (linux y packages); un repositorio por paquete.
-**Consecuencias.** Más coordinación de versiones y CI, menos acoplamiento. Las rutas y los commits actuales cambiarán; ZK-006 verificará la separación y ZK-007 definirá el contrato.
-**Implicaciones de licencia.** Cada repositorio conserva LICENSE, SPDX y atribución. Activos de marca bajo CC BY-SA 4.0. Código bajo GPL-3.0-or-later.
-**Riesgos.** Deriva de versiones, duplicación de CI, pérdida de historia, rutas rotas.
-**Referencias.** [PROJECT_STATUS.md](PROJECT_STATUS.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
-**Criterios de aceptación.** Los tres repositorios existen con historial; ZK-001 no lo ejecuta este agente; ZK-006 comprueba árbol, remotos, CI y ausencia del identificador anterior; ZK-007 publica un manifiesto que fija snapshot de paquetes, versión de branding y checksums.
+**Contexto.** El proyecto vivía en un monorepo. El propietario encargó a otro agente separar y publicar `zankouria-linux`, `zankouria-packages` y `zankouria-branding`. La separación externa ya dejó remoto `origin`, rama `main`, `dependencies.lock` con SHA de packages y branding, y clones en `deps/`. Los inventarios de commits reportados difieren: 42, 43 y 49 observados. No se reconcilian con operaciones Git; Gates 1-3 lo verificarán. Quedan restos locales en `packages/` y un `.asc` ignorado.
+**Decisión.** Adoptar tres repositorios con responsabilidades y contratos explícitos. `packages/keyring` y `packages/tools` pertenecen a `zankouria-packages`; el agente de repositorios los transfiere y no se duplican en linux. linux conserva solo integración y construcción de ISO:
+
+| Repositorio | Produce | Consume |
+|---|---|---|
+| `zankouria-branding` | Paquetes de marca firmados, activos, tema, wallpapers, SDDM | Nada del árbol de linux |
+| `zankouria-packages` | PKGBUILDs, paquetes, DB firmada, snapshots inmutables y manifiesto firmado | Paquetes de marca publicados por branding |
+| `zankouria-linux` | ISO, instalador, arranque, release y pruebas de sistema | Snapshot firmado de packages y paquetes de branding |
+
+**Contrato de artefactos.**
+1. Branding construye `zankouria-branding`, `zankouria-wallpapers` y `zankouria-kde-theme`, los firma con `release-branding` y los publica en el feed de packages. No se copian SVG ni PNG a linux.
+2. Packages indexa esos paquetes, resuelve dependencias y publica un snapshot inmutable en `snapshots/YYYY-MM-DD/`. Un snapshot no se sobrescribe; una corrección crea otro snapshot.
+3. Cada snapshot incluye `snapshot-<id>.json`, su firma `.sig`, la base de datos firmada y los paquetes. El manifiesto contiene, por paquete: nombre, versión, arquitectura, SHA-256 del artefacto, repositorio fuente, commit Git de procedencia, licencia y clasificación FOSS. Incluye además la versión de Arch usada, la fecha, el responsable y el hash del propio manifiesto.
+4. Linux fija el snapshot por ID y hash, no por fecha ni por rama. La ISO registra el ID del snapshot y el hash del manifiesto. Si el manifiesto o una firma no verifican, el build falla.
+
+**Residuo de clave de desarrollo.** El archivo `.asc` en `packages/keyring` es una clave pública de desarrollo de la etapa anterior, huella `967386063EEDA65EE59FE65C3DC1B8292B68E75F`, ignorada por Git. No es material privado ni se usa como ancla de confianza. No se elimina ni rota desde aquí; Gate 1 audita y Gate 2 decide su transferencia o retiro. Si en el futuro aparece material privado, se detiene la publicación y se documenta el incidente.
+
+**Reconciliación de historiales.** Gate 1 compara los inventarios 42, 43 y 49 por SHA completo, rutas, ramas y relaciones de ancestro; la reconciliación sigue pendiente y no se cierra por identificar el workspace canónico. Distingue ramas locales, remotos configurados y referencias realmente publicadas. Los cambios documentales pendientes se incluyen en el inventario; no se descartan ni se auto-commitean.
+
+**Versionado de fuentes frente a artefactos.** El SHA de un commit Git identifica la receta o el código fuente y no sustituye al SHA-256 del paquete, ni a la firma del snapshot, ni al hash del manifiesto. Un mismo commit puede producir artefactos distintos si cambia el entorno; un artefacto publicado no cambia aunque el commit avance. El manifiesto registra ambos: `source_commit` y `artifact_sha256`.
+
+**Confianza y firmas.** La clave raíz se custodia offline y se distribuye en `zankouria-keyring`. Las subclaves de release firman paquetes y manifiestos. linux importa el keyring desde una fuente autenticada, verifica la firma de la DB, la firma de cada paquete y la firma del manifiesto, y compara los SHA-256. La rotación y revocación se documentan y se prueban antes de publicar. No se usa `TrustAll`.
+
+
+**Subclaves y cadena de firma.** La raíz certifica únicamente las siguientes subclaves; no se admiten claves independientes:
+
+| Subclave | Firma | Verificación |
+|---|---|---|
+| `release-packages` | Paquetes `.pkg.tar.zst` y base de datos `zankouria.db` | Linux y pacman con keyring de producción |
+| `release-branding` | Paquetes de marca publicados por branding | Packages verifica contra la raíz antes de integrarlos |
+| `release-manifest` | Manifiesto de snapshot, checksums y metadatos de release | Linux verifica antes de construir la ISO |
+| `release-iso` | ISO y archivo de checksums | Verificación de descarga y release |
+
+El manifiesto incluye el hash y la firma de la DB, y la lista de paquetes de branding con su SHA-256. Packages no acepta un paquete de branding sin firma válida de `release-branding`. Linux no acepta un snapshot sin manifiesto firmado por `release-manifest` y sin DB firmada por `release-packages`.
+
+**Prueba de verificación obligatoria.** Debe fallar ante: paquete sin firma, firma inválida, clave desconocida, manifiesto modificado y base de datos sin firma. La prueba se ejecuta en CI con una clave de test y en el release con la clave de producción.
+
+**Convvivencia de firmas.** La firma del paquete es independiente de la firma de la DB. `repo-add` indexa el paquete y firma la DB con `release-packages`, pero no reemplaza el `.sig` del paquete firmado por `release-branding`. El keyring distribuye la raíz y ambas subclaves certificadas; pacman y las pruebas verifican paquete, DB y manifiesto sin `TrustAll`. Gate 2 comprueba en un chroot limpio que un paquete de branding se instala desde el snapshot final y que su firma sigue siendo válida. Si la firma no se conserva o no verifica, STOP.
+
+**Archivo `.asc` histórico.** La clave pública de desarrollo identificada no se incorpora al keyring activo ni se usa como ancla. Gate 1 comprueba si existen paquetes, DB o artefactos históricos firmados con ella. Si existen, se conserva en un archivo histórico marcado NO CONFIABLE y excluido de la verificación de producción. Si no existen, se conservan huella y procedencia en documentación y el archivo se excluye del contenido publicado. No se elimina localmente antes de Gate 1.
+
+**Transferencia de código.** Antes de extraer se comparan archivos e historia de `packages/keyring`, `packages/tools`, `packages/core` y `tests/unit`. La lectura actual muestra que `1970fc3` retiró esas rutas de linux, que los árboles coinciden entre commits equivalentes (`aa06a80`↔`341219f`, `b4d1115`↔`5796647`, `1cd1fe5`↔`a43403c`; `85719bf`/`9f81171` para el estado inicial) y que la transferencia es completa; solo quedan restos ignorados. `de681eb` añade el shebang a tres PKGBUILDs y debe conservarse sin sobrescribir. Gate 2 documenta el no-op y no ejecuta `git-filter-repo` ni reimporta contenido. Si hubiera que extraer, se hace exclusivamente en clones temporales, documentando los SHA nuevos y sin reescribir el original ni force-push. Ante cualquier divergencia o pérdida potencial de historia: STOP.
+
+**Selección de referencia Git.** Gate 1 elige rama remota y SHA de partida por SHA completo, rutas, ramas, tags y ancestro. Los conteos 42/43/49 no son criterio de selección. Distingue referencias locales, remotos configurados y commits publicados. Los ocho cambios documentales pendientes se incluyen en el inventario, pero el tip no se congela hasta que Garnica1999 los revise y apruebe y se cree el commit; después se repite el inventario sin asumir el SHA.
+
+**Transporte y publicación.** Los remotos definitivos usan SSH con alias `github-zankouria`: `git@github-zankouria:Zankouria-Linux/<repo>.git`. El remoto HTTPS actual debe corregirse antes de publicar; una razón técnica para HTTPS exige STOP y aprobación. Consérvase la identidad global de Garnica1999. Se distinguen autor, committer y pusher: los cambios de Garnica1999 pueden quedar atribuidos a Garnica1999 aunque el push se autentique por SSH como `Zankouria-Linux`; el ID `19987006` corresponde a Garnica1999 y no se exige que `.author.login` coincida con la cuenta SSH. `zankouria-linux` ya tiene `origin/main`; antes de publicar se verifica su SHA remoto, que el tip propuesto sea fast-forward y que no falten commits remotos. No se crea otro repositorio, no se sobrescribe `main` y no se usa force-push.
+
+**Gates de publicación.** Gate 0: autenticación y permisos. Gate 1: inventario, historial, SHA, referencias, working tree, comparación `keyring`/`tools`, SSH y fast-forward, congelación del tip solo tras el commit de los ocho documentos y aprobación del informe. Gate 2: no inicia sin aprobación de Gate 1; extracción solo si falta historia, validación local y publicación SSH de `zankouria-packages` y `zankouria-branding`, con prueba de dependencias públicas fijadas por SHA. Gate 3: no inicia sin aprobación de Gate 2; publicación fast-forward de `zankouria-linux` por SSH, ejecución real de GitHub Actions desde un clon limpio y validación final de los tres repositorios. La CI remota de linux no se exige antes de publicar ese repositorio; antes solo se inspecciona la configuración. El cierre de M0 requiere aprobación de los informes y ZK-006/ZK-007.
+
+**Alternativas.** Monorepo; dos repositorios; un repositorio por paquete.
+**Consecuencias.** Más coordinación de versiones y CI, menos acoplamiento. `dependencies.lock` fija repositorios, no artefactos: no sustituye checksums, firmas ni manifiesto. Las rutas y commits cambiaron.
+**Implicaciones de licencia.** Cada repositorio conserva LICENSE, SPDX y atribución. Activos CC BY-SA 4.0; código GPL-3.0-or-later.
+**Riesgos.** Deriva de versiones, duplicación de CI, pérdida de historia, rutas rotas, confianza mal configurada.
+**Referencias.** [PROJECT_STATUS.md](PROJECT_STATUS.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md), [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md).
+**Criterios de aceptación.** Gate 1 verifica identidad, HEAD, ramas, tags, historial, árbol de trabajo, remotos, restos locales y el `.asc`; Gate 2 valida la transferencia y las firmas; Gate 3 valida la publicación y CI remota; ZK-006 publica el informe con los inventarios 42/43/49 y la transferencia de keyring/tools; ZK-007 publica un manifiesto con paquetes, versiones, arquitecturas, SHA-256, repositorios fuente, commits, firmas y SBOM; linux construye una ISO usando un snapshot fijado y rechaza un manifiesto inválido.
 **Estado.** Approved.
 
 ---
 
 ## ADR-0017: Alcance de Zankouria 0.1
 
-**Contexto.** La ISO actual demuestra la base, pero AI/ML, GPU y gaming no tienen implementación. Presentarlos como parte de 0.1 sería falso.
-**Decisión.** Zankouria 0.1 comprende M0-M4: fundación, sistema base instalable, repositorios y claves, ISO BIOS/UEFI, instalador y escritorio KDE. AI/ML, GPU y gaming quedan en M6-M9 y no se anuncian como disponibles.
-**Alternativas.** Incluir AI/ML en 0.1; publicar solo live sin instalador; posponer UEFI.
-**Consecuencias.** 0.1 es una base honesta y verificable. El esfuerzo se concentra en instalación, claves y UEFI.
-**Implicaciones de licencia.** Sin componentes NVIDIA propietarios en 0.1; sin modelos ni datasets.
-**Riesgos.** Expectativa de una distro AI completa; comunicación debe ser explícita.
+**Contexto.** La ISO actual demuestra la base, pero AI/ML, GPU y gaming no tienen implementación. UEFI está bloqueado, Calamares no está empaquetado y la CI remota no se validó.
+**Decisión.** Zankouria 0.1 comprende M0-M4: fundación, sistema base instalable, repositorios y claves, ISO BIOS/UEFI, instalador y escritorio KDE. BIOS y UEFI son requisitos bloqueantes. Secure Boot queda fuera de 0.1. El único instalador de referencia es `archinstall`; Calamares queda fuera de la ISO de 0.1, continúa experimental y no tiene desarrollo activo hasta completar la base con `archinstall`. La instalación de referencia debe completarse en QCOW2 con la red realmente desconectada, primer arranque, KDE, SDDM, keyring y repositorio Zankouria. Usar la opción offline del instalador no sustituye esa prueba.
+**Alternativas.** Incluir AI/ML en 0.1; exigir Calamares; incluir Secure Boot; publicar solo live; posponer UEFI.
+**Consecuencias.** 0.1 es una base honesta y verificable. El esfuerzo se concentra en UEFI, instalación, claves y repo. Validar UEFI en QEMU/OVMF no certifica hardware físico. Si no hay pruebas físicas representativas, 0.1 se identifica como versión previa o experimental validada en máquinas virtuales, sin afirmaciones generales de compatibilidad. Una estable posterior exige pruebas físicas.
+**Implicaciones de licencia.** Sin componentes NVIDIA propietarios en 0.1; sin modelos ni datasets. Secure Boot fuera de alcance.
+**Riesgos.** Expectativa de una distro AI completa; UEFI bloqueado; Calamares fuera.
 **Referencias.** [MILESTONES.md](MILESTONES.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
-**Criterios de aceptación.** Se cumplen los criterios de 0.1 de MILESTONES.md y no hay tareas P0/P1 abiertas del alcance.
+**Criterios de aceptación.** BIOS y UEFI verdes en QEMU/OVMF; instalación offline con red desconectada; primer arranque con KDE, SDDM, keyring y repo; pruebas automatizadas; CI remota verde; recuperación documentada; sin P0/P1 del alcance. ZK-114 y ZK-118 no bloquean 0.1.
+**Estado.** Approved.
+
+---
+
+## ADR-0018: Custodia de claves y firma de producción
+
+**Contexto.** La firma actual usa una clave de desarrollo. Publicar un repo o ISO con esa clave sería un fallo de confianza. No debe haber claves privadas en Git, Codebase Memory, Graphiti ni runners.
+**Decisión.** Usar una clave raíz OpenPGP offline bajo responsabilidad inicial del mantenedor principal, con dos copias de seguridad cifradas en ubicaciones separadas. Documentar generación, huella, subclaves, expiración, recuperación, revocación y rotación. No se introduce un esquema de múltiples custodios en esta etapa. Las subclaves de publicación están separadas de la raíz. La firma de producción se ejecuta en un procedimiento independiente de los workflows ordinarios; GitHub Actions con runners hospedados se usa para pruebas, validaciones y builds sin claves privadas de producción. Los runners propios se reservan para pruebas que requieran hardware específico. Ninguna clave privada se almacena en Git, Codebase Memory, Graphiti o CI.
+**Cadena de firma.** La raíz certifica las subclaves y no se aceptan claves independientes: `release-packages` firma paquetes y la base de datos `zankouria.db`; `release-branding` firma los paquetes de marca; `release-manifest` firma el manifiesto de snapshot, checksums y metadatos; `release-iso` firma la ISO y su archivo de checksums. Packages solo integra paquetes de branding cuya firma verifique contra la raíz y registra su SHA-256 en el manifiesto. Linux solo construye desde un snapshot con manifiesto válido de `release-manifest` y DB válida de `release-packages`. La verificación debe fallar ante paquete sin firma, firma inválida, clave desconocida, manifiesto modificado y DB sin firma; se prueba con clave de test en CI y con la clave de producción fuera de CI. El detalle operativo está en ADR-0016 y en [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md).
+**Convvivencia de firmas.** La subclave `release-branding` firma cada paquete de marca; `release-packages` firma la DB que lo indexa. Ambas están certificadas por la raíz y el keyring confía en ambas. La firma del paquete no se sustituye al agregarlo a la DB. Gate 2 verifica en un chroot limpio que el paquete de branding conserva su firma y se instala desde el snapshot final, sin `TrustAll`. Si la firma se pierde o no verifica, se detiene la publicación.
+
+**Alternativas.** Una sola clave para todo; clave en CI; KMS externo; firma manual por release.
+**Consecuencias.** La firma es más lenta y manual, pero la raíz no toca runners. La rotación y revocación deben probarse.
+**Implicaciones de licencia.** Sin impacto en licencias de software; los artefactos firmados conservan su licencia.
+**Riesgos.** Pérdida de la raíz, backups incompletos, firma con clave equivocada, exposición en un runner.
+**Referencias.** [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md), [TASK_BACKLOG.md](TASK_BACKLOG.md), [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
+**Criterios de aceptación.** Ceremonia documentada con huella; raíz offline; dos backups cifrados en ubicaciones separadas; expiración y rotación definidas; restauración y revocación probadas; subclaves `release-packages`, `release-branding`, `release-manifest` y `release-iso` certificadas por la raíz; workflows sin secretos; primer snapshot firmado y verificado.
 **Estado.** Approved.
 
 ---
@@ -300,3 +364,4 @@ rutas migrados; ISO reconstruida; tema instalado y capturado en Plasma.
 | 0015 | Identidad Zankouria | Approved |
 | 0016 | Separación de repositorios | Approved |
 | 0017 | Alcance de 0.1 | Approved |
+| 0018 | Custodia de claves y firma | Approved |

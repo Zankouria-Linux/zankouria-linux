@@ -28,8 +28,9 @@ Cada tarea declara su repositorio primario.
 ## Alcance de Zankouria 0.1
 
 0.1 incluye M0-M4: fundación, sistema base instalable, repositorios y claves, ISO BIOS/UEFI,
-instalador y escritorio KDE. Excluye AI/ML, GPU, gaming y estación de desarrollo completa.
-Esas capacidades están en M5-M9 y no se anuncian como disponibles.
+instalador y escritorio KDE. El instalador de referencia es `archinstall`; Calamares es
+experimental. Excluye AI/ML, GPU, gaming y estación de desarrollo completa. Esas capacidades
+están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0.1.
 
 ## Coordinación entre repositorios
 
@@ -40,22 +41,33 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 - Un cambio de activo en branding se publica como paquete; linux no copia SVG ni PNG.
 - Las tareas de branding no bloquean la base salvo ZK-060/ZK-061 en M4.
 
+## Estado observado de la separación
+
+- `zankouria-linux` está en `main`, HEAD `26f2057`; `origin/main` coincide. El remoto está en HTTPS y debe pasar al alias SSH `github-zankouria` antes de publicar.
+- El lock fija `zankouria-packages` en `de681ebb...` y `zankouria-branding` en `c91df2d7...`; ambos remotos son accesibles por SSH.
+- `branding/` ya no está en este repo.
+- `packages/keyring`, `packages/tools`, `packages/core` y `tests/unit` ya no están trackeados en `HEAD`: `1970fc3` los retiró. La comparación de árboles confirma que la historia se transfirió completa a packages; no se reimporta. Solo quedan restos ignorados. Conservar `de681eb` (shebang en tres PKGBUILDs).
+- Ocho documentos están modificados y sin commit; el tip no se congela hasta la aprobación de Garnica1999 y el commit correspondiente. Después se repite el inventario.
+- El workflow de CI fue actualizado, pero no hay evidencia de ejecución remota. Se exige en Gate 3.
+- Inventarios 42/43 y 49 observados pendientes de reconciliación por SHA completo, ramas y ancestros; no se cierran por identificar el workspace.
+
+
 ---
 
 ## A. Fundación
 
 ### ZK-001: Publicación Git coordinada
 
-**Estado:** BLOCKED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Baja | **Estimación:** 3-6 h
+**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Baja | **Estimación:** 3-6 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** La separación y publicación de los tres repositorios la ejecuta el agente de coordinación. Este agente no crea remotos, ramas de publicación ni cambios de arquitectura Git.
-**Justificación:** Evitar dos agentes modificando la misma infraestructura y duplicar historia.
-**Dependencias:** Coordinación externa.
+**Descripción:** Coordinar Gate 0 y la publicación de Gates 2-3 solo tras aprobar Gate 1: autenticación y permisos, comparación de `keyring`/`tools` sin reimportar si la historia ya está transferida, publicación de `zankouria-packages` y `zankouria-branding`, y publicación fast-forward de `zankouria-linux` y tags. Los remotos definitivos usan SSH con alias `github-zankouria`; HTTPS requiere STOP y aprobación. No crear otro repositorio, no sobrescribir `main`, no usar force-push, no borrar automáticamente y no ejecutar Gate 2/3 sin aprobación del informe anterior. Este agente no ejecuta Git.
+**Justificación:** Evitar dos agentes modificando la misma infraestructura, duplicar contenido o perder historia.
+**Dependencias:** Coordinación externa, Gate 1 aprobado.
 **Archivos afectados:** Ninguno en este workspace hasta ZK-006.
-**Implementación esperada:** Tres repositorios publicados con historial y tags.
+**Implementación esperada:** Tres repositorios publicados con historial, tags y transporte SSH acordado.
 **Testing:** ZK-006 valida el resultado desde un clon limpio.
-**Acceptance criteria:** El agente de coordinación confirma la publicación y ZK-006 pasa.
+**Acceptance criteria:** Gate 0-3 reportados con evidencia; Gate 1 congela el tip tras el commit de los ocho documentos; publicación fast-forward verificada contra el SHA remoto; sin refs creadas en dry-run; Gate 3 ejecuta CI remota desde clon limpio.
 **Riesgos:** Divergencia de historiales; pérdida de commits de la auditoría.
 
 ### ZK-006: Verificación posterior a la separación de repositorios
@@ -63,27 +75,27 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** BLOCKED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 12-20 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Verificar los tres repositorios después de la separación: historial, ramas, remotos, rutas de paquetes, CI y ausencia del identificador anterior.
+**Descripción:** Dos fases. Gate 1: confirmar `pwd -P` y `git rev-parse --show-toplevel`; registrar HEAD completo, ramas locales/remotas, tags, remotos, `git status --porcelain=v2 --branch` y `git worktree list --porcelain`; reconciliar 42/43/49 por SHA, rutas, ramas y ancestro, sin usar conteos como criterio; incluir los cambios documentales pendientes y no congelar el tip hasta que Garnica1999 apruebe los ocho documentos y se cree el commit; repetir el inventario después sin asumir el SHA. Comparar archivos e historia de `keyring`, `tools`, `core` y `tests/unit`: si la transferencia es completa, Gate 2 documenta no-op y no reimporta; conservar `de681eb` sin sobrescribir PKGBUILDs; si hay divergencia o pérdida potencial de historia: STOP. Verificar alias SSH `github-zankouria`, clave efectiva e identidad global de Garnica1999; confirmar que el ID `19987006` es Garnica1999 y distinguir autor, committer y pusher sin exigir que `.author.login` coincida con la cuenta SSH `Zankouria-Linux`. Verificar SHA de `origin/main` y fast-forward, sin commits remotos ausentes. La reconciliación 42/43/49 sigue pendiente hasta relacionar SHA completos, ramas y ancestros; no se cierra por identificar el workspace canónico. Si los agentes están en repositorios físicos distintos: STOP. Gate 2/3 requieren aprobación del informe anterior. Gate 3: verificar publicación SSH de linux, CI remota desde clon limpio y los tres repositorios. Auditar `dependencies.lock`, el `.asc` y artefactos históricos firmados con él, y el identificador anterior.
 **Justificación:** La auditoría añadió commits y la separación puede cambiar rutas y commits; no se puede asumir que el estado sigue siendo válido.
 **Dependencias:** Coordinación externa, ZK-001.
 **Archivos afectados:** `docs/PROJECT_STATUS.md`, `README.md`, `.github/`, `scripts/`.
 **Implementación esperada:** Informe de reconciliación con hashes, ramas, rutas y diferencias.
 **Testing:** Clonar cada repositorio y ejecutar `make validate` donde aplique.
-**Acceptance criteria:** Los tres repositorios son coherentes, no hay referencias al identificador anterior y la CI puede ejecutarse.
+**Acceptance criteria:** Gate 1 identifica el workspace canónico, confirma la transferencia completa (`keyring`/`tools`/`core`/`tests/unit`), verifica autoría y SSH y fast-forward, reconcilia los inventarios históricos por SHA completo, ramas y ancestros y congela el tip solo tras el commit; Gate 2 no inicia sin aprobación; Gate 3 valida los tres repositorios y la CI remota desde clon limpio; rama/SHA elegidos por SHA y ancestro; sin reimportar historia ya transferida; `.asc` archivado o excluido según artefactos; sin referencias al identificador anterior.
 **Riesgos:** Pérdida de commits; historiales divergentes.
 
 ### ZK-007: Contrato de artefactos entre repositorios
 
-**Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
+**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 8-16 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Definir el manifiesto de release que fija snapshot de packages, versión de branding, checksums, firmas y SBOM.
+**Descripción:** `dependencies.lock` fija SHAs de repositorio, pero no es un manifiesto de artefactos. Falta el manifiesto firmado por `release-manifest` con paquetes, versiones, arquitecturas, SHA-256, repositorios fuente, commits de procedencia, firmas, SBOM y hash/signatura de la DB. Debe declarar la cadena de subclaves certificadas por la raíz.
 **Justificación:** Sin contrato, linux puede consumir paquetes no probados o versiones distintas de branding.
 **Dependencias:** ZK-006.
 **Archivos afectados:** `docs/ARCHITECTURE.md`, `docs/REPOSITORY_POLICY.md`, scripts de release.
 **Implementación esperada:** Manifiesto publicado por packages y consumido por linux.
 **Testing:** Release de prueba con snapshot fijado.
-**Acceptance criteria:** La ISO declara exactamente qué snapshot y qué branding usó.
+**Acceptance criteria:** La ISO declara snapshot, hash del manifiesto, firma de DB y paquetes de branding verificados contra la raíz; un manifiesto modificado o una DB sin firma abortan el build.
 **Riesgos:** Versiones inconsistentes.
 
 ### ZK-002: Gobernanza y plantillas comunitarias
@@ -324,13 +336,13 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Repositorios | **Complejidad:** Alta | **Estimación:** 12-20 h
 **Repositorio:** `zankouria-packages`
 
-**Descripción:** Diseñar generación, custodia, rotación y revocación de claves; crear `zankouria-keyring` de producción.
+**Descripción:** Clave raíz OpenPGP offline bajo el mantenedor principal, dos backups cifrados en ubicaciones separadas, generación, huella, subclaves, expiración, recuperación, revocación y rotación documentadas. Subclaves `release-packages`, `release-branding`, `release-manifest` y `release-iso` certificadas por la raíz. Crear `zankouria-keyring` de producción. Ninguna clave privada en Git, Codebase Memory, Graphiti ni runners; la firma de producción se ejecuta fuera de los workflows ordinarios.
 **Justificación:** Solo existe una clave dev, importada con `lsign`; no es un ancla de confianza.
 **Dependencias:** ZK-020.
 **Archivos afectados:** `packages/keyring/zankouria-keyring/`, `repositories/`.
 **Implementación esperada:** Clave offline, subclaves, paquete keyring y documentación.
 **Testing:** Importar en chroot limpio y verificar paquete y DB.
-**Acceptance criteria:** Instalación verifica firmas sin `TrustAll`.
+**Acceptance criteria:** Instalación verifica firmas sin `TrustAll`; keyring confía en `release-packages` y `release-branding` por certificación de la raíz; backup restaurado y revocación probados; workflows sin claves privadas.
 **Riesgos:** Pérdida de clave; filtración.
 
 ### ZK-031: Hosting y mirrors del repositorio
@@ -380,13 +392,13 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Repositorios | **Complejidad:** Media | **Estimación:** 6-10 h
 **Repositorio:** `zankouria-packages`
 
-**Descripción:** Automatizar importación de keyring, verificación de paquetes y DB.
+**Descripción:** Automatizar la cadena de firma: paquetes, DB y manifiesto; verificar subclaves certificadas por la raíz. Comprobar que un paquete de branding conserva su firma `release-branding` al incorporarse a la DB firmada por `release-packages`, y que el keyring confía en ambas por certificación de la raíz. Probar paquete sin firma, firma inválida, clave desconocida, manifiesto modificado y DB sin firma. Sin `TrustAll`.
 **Justificación:** La firma se verificó manualmente; no está en CI.
 **Dependencias:** ZK-030, ZK-021.
 **Archivos afectados:** `scripts/build-repository.sh`, CI.
-**Implementación esperada:** Firma inválida rompe el pipeline.
-**Testing:** Alterar un byte de un paquete.
-**Acceptance criteria:** CI detecta firma inválida.
+**Implementación esperada:** Cualquier fallo de firma rompe el pipeline; la convivencia de firmas se verifica en un chroot limpio.
+**Testing:** Los cinco casos negativos, un paquete de branding integrado y un caso positivo.
+**Acceptance criteria:** CI falla en los cinco casos; el paquete de branding verifica dentro de la DB; el keyring verifica sin `TrustAll`; pasa con la cadena completa.
 **Riesgos:** Claves en CI; usar clave de test.
 
 ### ZK-035: Rollback de paquetes, kernel y driver
@@ -450,11 +462,11 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 
 ### ZK-043: Empaquetar Calamares
 
-**Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 24-40 h
+**Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 24-40 h
 **Repositorio:** `zankouria-packages`
 
-**Descripción:** PKGBUILD propio de Calamares desde upstream, con dependencias Qt6/KF6.
-**Justificación:** No está en los repos de Arch; el ISO usa `archinstall`.
+**Descripción:** PKGBUILD propio de Calamares desde upstream, con dependencias Qt6/KF6. Fuera de la ISO de 0.1.
+**Justificación:** No está en los repos de Arch; la ISO 0.1 usa `archinstall` y Calamares sigue experimental.
 **Dependencias:** ZK-020, ZK-030, ZK-040, ZK-049. No iniciar hasta que BIOS y UEFI estén verdes y exista repo firmado.
 **Archivos afectados:** `packages/installer/calamares/` (crear), ISO packages.
 **Implementación esperada:** Paquete instalable y firmado.
@@ -464,7 +476,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 
 ### ZK-044: Configuración y branding de Calamares
 
-**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
 **Repositorio:** `zankouria-linux`
 
 **Descripción:** Completar `settings.conf`, branding, módulos, particionado y perfiles.
@@ -478,7 +490,7 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 
 ### ZK-045: Instalación offline con unpackfs
 
-**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
+**Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
 **Repositorio:** `zankouria-linux`
 
 **Descripción:** Validar `unpackfs` del squashfs y el arranque del sistema copiado.
@@ -523,13 +535,13 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** NOT STARTED | **Prioridad:** P0 | **Subsistema:** ISO | **Complejidad:** Alta | **Estimación:** 16-24 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Automatizar instalación y primer arranque en CI/QEMU.
-**Justificación:** Sin esto no se puede declarar 0.1 instalable.
-**Dependencias:** ZK-045, ZK-047.
+**Descripción:** Automatizar la instalación de referencia con `archinstall` en QCOW2 con la red realmente desconectada, primer arranque, KDE, SDDM, keyring y repositorio Zankouria. La opción offline del instalador no sustituye la prueba.
+**Justificación:** Sin esto no se puede declarar 0.1 instalable. Calamares no es el camino de referencia.
+**Dependencias:** ZK-047, ZK-049.
 **Archivos afectados:** `tests/boot/`, scripts QEMU.
-**Implementación esperada:** Test que instala, arranca y ejecuta doctor.
-**Testing:** Ejecución repetible.
-**Acceptance criteria:** Pasa en dos ejecuciones limpias.
+**Implementación esperada:** Test que instala sin red, arranca y ejecuta doctor.
+**Testing:** Ejecución repetible en dos discos limpios.
+**Acceptance criteria:** Instalación con NIC desconectada, primer arranque, KDE, SDDM, keyring y repo funcionan; pasa dos veces; Calamares no interviene.
 **Riesgos:** QEMU y KVM en CI.
 
 ### ZK-049: Matriz de arranque BIOS/UEFI y filesystems
@@ -551,8 +563,8 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** NOT STARTED | **Prioridad:** P3 | **Subsistema:** ISO | **Complejidad:** Muy alta | **Estimación:** 40-80 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Estrategia shim/MOK, firma de bootloader y módulos.
-**Justificación:** El usuario masivo no desactiva Secure Boot.
+**Descripción:** Estrategia shim/MOK, firma de bootloader y módulos. Fuera de 0.1.
+**Justificación:** El usuario masivo no desactiva Secure Boot; se pospone a una versión posterior.
 **Dependencias:** ZK-040, ZK-030.
 **Archivos afectados:** ISO profile, docs.
 **Implementación esperada:** Arranque con Secure Boot o MOK documentado.
@@ -1233,8 +1245,8 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** NEEDS VALIDATION | **Prioridad:** P1 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Ejecutar workflow en remoto y corregir fallos.
-**Justificación:** No hay evidencia de una ejecución.
+**Descripción:** Ejecutar workflow en GitHub Actions con runners hospedados en Gate 3, desde un clon limpio del remoto, y corregir fallos. Sin claves privadas de producción. No se exige antes de publicar linux; antes solo se inspecciona la configuración.
+**Justificación:** No hay evidencia de una ejecución remota.
 **Dependencias:** ZK-021.
 **Archivos afectados:** `.github/workflows/ci.yml`.
 **Implementación esperada:** CI verde.
@@ -1247,8 +1259,8 @@ Esas capacidades están en M5-M9 y no se anuncian como disponibles.
 **Estado:** NOT STARTED | **Prioridad:** P2 | **Subsistema:** CI | **Complejidad:** Alta | **Estimación:** 16-24 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Runner, caché y almacenamiento persistente.
-**Justificación:** CI pública necesita artefactos.
+**Descripción:** Almacenamiento de artefactos y runners propios solo para pruebas que requieran hardware específico.
+**Justificación:** CI pública necesita artefactos; el hardware no cabe en runners hospedados.
 **Dependencias:** ZK-150.
 **Archivos afectados:** CI, infra.
 **Implementación esperada:** Artefactos retenidos.

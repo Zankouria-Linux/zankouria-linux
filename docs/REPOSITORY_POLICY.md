@@ -80,10 +80,63 @@ ADR-0008 permanece `Pending` hasta ejecutar la medición.
 
 ## Firma
 
-- Repositorios Zankouria firmados con clave del proyecto; `zankouria-keyring` la distribuye.
-- Arch keyring se incluye para verificar paquetes upstream.
-- Rotación y revocación documentadas antes de la primera beta.
-- Secure Boot: módulos DKMS firmados con MOK; el flujo se prueba en VM.
+La raíz OpenPGP certifica subclaves; no se admiten claves independientes.
+
+| Subclave | Firma |
+|---|---|
+| `release-packages` | Paquetes y base de datos `zankouria.db` |
+| `release-branding` | Paquetes de marca |
+| `release-manifest` | Manifiesto de snapshot y checksums |
+| `release-iso` | ISO y archivo de checksums |
+
+`zankouria-keyring` distribuye la raíz y las subclaves certificadas. Arch keyring verifica
+paquetes upstream. Packages solo integra paquetes de branding con firma válida de
+`release-branding`; linux solo acepta snapshots con manifiesto de `release-manifest` y DB de
+`release-packages`.
+
+Pruebas negativas obligatorias: paquete sin firma, firma inválida, clave desconocida,
+manifiesto modificado y DB sin firma. Cualquiera debe romper la verificación. Se usan claves de
+test en CI y la clave de producción fuera de CI.
+
+El `.asc` de desarrollo no se incorpora al keyring activo. Gate 1 decide archivo histórico NO
+CONFIABLE o exclusión del contenido publicado según existan artefactos firmados con él.
+Secure Boot queda fuera de 0.1; si se implementa, módulos DKMS firmados con MOK y prueba en VM.
+
+
+## Contrato de artefactos y confianza
+
+- `zankouria-branding` publica paquetes de marca firmados.
+- `zankouria-packages` integra esos paquetes y publica snapshots inmutables.
+- `zankouria-linux` fija el snapshot y construye la ISO.
+
+Cada snapshot incluye manifiesto firmado con nombre, versión, arquitectura, SHA-256, repositorio
+fuente, commit de procedencia, licencia, SBOM y hash del manifiesto. El SHA de un commit no
+sustituye al checksum ni a la firma. `dependencies.lock` fija repositorios, no artefactos.
+
+## Gates y convivencia de firmas
+
+Gate 0 valida autenticación y permisos; Gate 1 inventario, identidad del workspace, reconciliación 42/43/49 por SHA completo, ramas y
+ancestros (pendiente), transferencia completa `keyring`/`tools`/`core`/`tests/unit`, autoría
+separada de pusher, SSH, fast-forward y congelación del tip solo tras el commit de los ocho
+documentos; Gate 2 no inicia sin aprobación de Gate 1, documenta no-op
+si la historia ya está transferida, conserva `de681eb` y publica packages/branding por SSH con prueba de SHA públicos;
+Gate 3 no inicia sin aprobación de Gate 2, publica linux fast-forward y ejecuta CI remota desde
+clon limpio. La CI remota de linux no se exige antes de publicar ese repositorio. HTTPS requiere
+STOP y aprobación; no se crea otro repositorio, no se sobrescribe `main` y no se usa force-push.
+
+La firma de un paquete de branding (`release-branding`) es independiente de la firma de la DB
+(`release-packages`). `repo-add` indexa el paquete y firma la DB sin reemplazar el `.sig` del
+paquete. El keyring contiene la raíz y ambas subclaves certificadas. Gate 2 prueba en un chroot
+limpio que el paquete de branding se instala desde el snapshot final con su firma válida y sin
+`TrustAll`. Cualquier discrepancia detiene la publicación; no hay force-push ni borrado
+automático.
+
+## Custodia de claves
+
+La raíz OpenPGP es offline, con backups cifrados y recuperación y revocación documentadas. Las
+subclaves de publicación están separadas. La firma de producción se ejecuta fuera de los
+workflows; CI no contiene claves privadas. Keyring de desarrollo y keyring de producción son
+anclas distintas. Ver ADR-0018.
 
 ## Redistribución
 

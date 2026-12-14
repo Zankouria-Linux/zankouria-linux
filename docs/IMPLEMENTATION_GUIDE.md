@@ -57,6 +57,36 @@ Las tareas paralelizables están en [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
 | GPU | hardware físico | No sustituible por QEMU |
 | Accesibilidad | contraste y teclado | WCAG 2.2 AA |
 
+## Gates de separación
+
+| Gate | Responsable | Evidencia |
+|---|---|---|
+| Gate 0 | Agente de repositorios | Cuenta activa, scopes, push dry-run en tres remotos, sin refs creadas |
+| Gate 1 | Agente de repositorios | `pwd -P`, toplevel, HEAD completo, ramas, tags, remotos, worktrees, estado; transferencia completa `keyring`/`tools`/`core`/`tests/unit`; autor/committer/pusher; reconciliación 42/43/49; SSH, fast-forward y tip congelado tras el commit de los ocho documentos |
+| Gate 2 | Agente de repositorios | Aprobación de Gate 1; extracción solo si falta historia (no-op si ya está transferida; conservar `de681eb`); validación local, publicación SSH de packages/branding, lock por SHA público y convivencia de firmas |
+| Gate 3 | Agente de repositorios | Aprobación de Gate 2; publicación fast-forward de linux por SSH y tags, GitHub Actions real desde clon limpio, validación de tres repositorios |
+| Cierre M0 | Propietario | Aprobación de informes y ZK-006/ZK-007 |
+
+Si `pwd -P` o `git rev-parse --show-toplevel` muestran repositorios físicos distintos entre
+agentes: STOP, identificar el canónico y reportar diferencias sin mezclar cambios. Gate 1 no
+congela el tip hasta que Garnica1999 apruebe los ocho documentos y se cree el commit; después
+repite el inventario completo. Gate 1 compara `keyring`, `tools`, `core` y `tests/unit`, verifica autor/committer/pusher (ID
+`19987006` = Garnica1999), el alias SSH `github-zankouria`, la identidad global y el
+fast-forward de `origin/main`; la reconciliación 42/43/49 sigue pendiente por SHA completo,
+ramas y ancestros. Gate 2 no inicia sin
+aprobación de Gate 1, no reimporta historia ya transferida, no reescribe el repositorio
+original, no crea otro repositorio, no sobrescribe `main`, no usa force-push y no borra
+automáticamente. HTTPS requiere STOP y aprobación. Gate 3 no inicia sin aprobación de Gate 2;
+la CI remota de linux pertenece a Gate 3.
+
+## Custodia de claves
+
+La raíz OpenPGP es offline, bajo el mantenedor principal, con dos backups cifrados en
+ubicaciones separadas. Se documentan generación, huella, subclaves, expiración, recuperación,
+revocación y rotación. Las subclaves `release-packages`, `release-branding`, `release-manifest`
+y `release-iso` están certificadas por la raíz. La firma de producción no corre en GitHub Actions. No se almacenan claves privadas en Git, Codebase Memory, Graphiti ni
+runners. Ver ADR-0018.
+
 ## Definition of Done
 
 Una tarea solo se marca completada si:
@@ -71,19 +101,23 @@ Una tarea solo se marca completada si:
 ## Gestión de bloqueos
 
 - **UEFI:** no publicar ISO como soportada hasta ZK-040 y ZK-049.
-- **Calamares:** no prometer instalador gráfico hasta ZK-043 y ZK-048.
+- **Secure Boot:** fuera de 0.1; no se promete.
+- **Calamares:** fuera de la ISO 0.1; `archinstall` es el único instalador de referencia.
 - **NVIDIA:** no publicar paquetes ni mirrors hasta ZK-118.
 - **Hardware:** sin GPU física, los estados quedan en `NEEDS VALIDATION`.
-- **Claves:** sin keyring de producción no hay repo público.
+- **Claves:** sin keyring de producción no hay repo público. Ver ADR-0018.
+- **Hardware:** QEMU/OVMF y SeaBIOS no certifican hardware; si no hay pruebas físicas, 0.1 se etiqueta como previa/experimental validada en VM.
 
 ## Criterio de release
 
 Una release solo se publica si:
 
-1. `make check-deps`, `make deps`, `make validate`, `make test`, `make build-packages`, `make build-repository`,
-   `make build-iso` pasan desde un clon limpio.
-2. La ISO arranca en BIOS y UEFI.
-3. La instalación y el primer arranque están automatizados.
-4. Las firmas se verifican con el keyring público.
-5. El SBOM y el manifiesto de licencias están adjuntos.
-6. No hay tareas P0 abiertas para ese release.
+1. Gates 0-3 aprobados; `make check-deps`, `make deps`, `make validate`, `make test`,
+   `make build-packages`, `make build-repository` y `make build-iso` pasan desde un clon limpio.
+2. La ISO arranca en BIOS y UEFI; QEMU/OVMF no se presenta como certificación física.
+3. Instalación con `archinstall` en QCOW2 con NIC desconectada, primer arranque, KDE, SDDM,
+   keyring y repo; paquete de branding verificado dentro de la DB firmada.
+4. Las firmas se verifican con el keyring de producción; la firma se ejecuta fuera de CI.
+5. El SBOM, el manifiesto de artefactos y el de licencias están adjuntos.
+6. Secure Boot no es requisito de 0.1; si se afirma, debe probarse.
+7. No hay tareas P0/P1 del alcance abiertas.
