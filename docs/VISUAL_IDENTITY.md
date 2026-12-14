@@ -8,7 +8,8 @@ como una ilustración decorativa.
 
 ## Tokens
 
-La fuente de verdad es `branding/palette.md`. Los tokens semánticos se aplican a KDE, web y
+La fuente de verdad es `branding/palette.md` del repositorio
+[zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding). Los tokens semánticos se aplican a KDE, web y
 documentación:
 
 - `bg.main`, `bg.secondary`, `surface`, `surface.elevated`.
@@ -29,7 +30,8 @@ documentación:
 
 ## Accesibilidad
 
-Objetivo WCAG 2.2 AA. Contrastes verificados en `branding/palette.md`:
+Objetivo WCAG 2.2 AA. Contrastes verificados en `branding/palette.md` del repositorio
+[zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding):
 
 - Texto principal: 12.93:1.
 - Texto secundario: 8.33:1.
@@ -53,7 +55,7 @@ Pendiente: revisión con usuarios y simuladores de daltonismo en la fase de prue
 | Instalador | `iso/calamares/branding/zankouria/` |
 | Login | Tema SDDM `zankouria` sobre componentes Breeze |
 | Arranque | Etiquetas de arranque de Zankouria en syslinux y systemd-boot |
-| Documentación | Este repositorio, SVG y PNG en `branding/` |
+| Documentación | Repositorio [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) |
 
 ## Validación pendiente
 

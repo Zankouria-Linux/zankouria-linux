@@ -54,6 +54,18 @@ flowchart TB
 
 Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Repositorios
+
+El código vive en tres repositorios públicos:
+
+| Repo | Contenido |
+|---|---|
+| [zankouria-linux](https://github.com/Zankouria-Linux/zankouria-linux) | Documentación, ISO, scripts de build y CI |
+| [zankouria-packages](https://github.com/Zankouria-Linux/zankouria-packages) | PKGBUILDs propios, CLI y pruebas unitarias |
+| [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) | Identidad visual, tema KDE y wallpapers |
+
+`dependencies.lock` fija el commit exacto de packages y branding que consume el build.
+
 ## Implementación (0.1-alpha)
 
 | Componente | Estado |
@@ -70,6 +82,8 @@ Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Comandos:
 
 ```bash
+make check-deps
+make deps
 make validate
 make build-packages
 make build-repository

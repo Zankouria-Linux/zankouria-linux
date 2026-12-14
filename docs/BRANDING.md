@@ -16,6 +16,10 @@ ornamentales. No contiene texto ni referencias a personajes.
 
 ## Variantes
 
+Los archivos fuente viven en el repositorio
+[zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding); las rutas de la
+tabla son relativas a ese repositorio.
+
 | Archivo | Uso |
 |---|---|
 | `branding/symbol.svg` | Símbolo independiente |
@@ -47,7 +51,8 @@ Exportaciones PNG en `branding/exports/` (16 a 1024 px para símbolo e icono; wo
 
 ## Paleta
 
-Ver [palette.md](../branding/palette.md) y [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md). Los
+Ver [palette.md](https://github.com/Zankouria-Linux/zankouria-branding/blob/main/branding/palette.md)
+y [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md). Los
 tokens semánticos son la fuente para temas y documentación.
 
 ## Licencia

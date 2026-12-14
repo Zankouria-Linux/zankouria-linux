@@ -80,7 +80,7 @@ Una tarea solo se marca completada si:
 
 Una release solo se publica si:
 
-1. `make validate`, `make test`, `make build-packages`, `make build-repository`,
+1. `make check-deps`, `make deps`, `make validate`, `make test`, `make build-packages`, `make build-repository`,
    `make build-iso` pasan desde un clon limpio.
 2. La ISO arranca en BIOS y UEFI.
 3. La instalación y el primer arranque están automatizados.

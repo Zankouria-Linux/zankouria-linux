@@ -20,7 +20,7 @@ los hitos en [MILESTONES.md](MILESTONES.md).
 
 | Prueba | Estado | Archivo |
 |---|---|---|
-| 27 pruebas unitarias | Passed | `tests/unit/test_cli.py` |
+| 27 pruebas unitarias | Passed | `zankouria-packages/tests/unit/test_cli.py` |
 | Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
 | BIOS QEMU 7/7 | Passed | `out/logs/boot-test-bios.md` |
 | UEFI QEMU | Blocked | OVMF no carga la ESP híbrida |
@@ -55,13 +55,16 @@ los hitos en [MILESTONES.md](MILESTONES.md).
 4. **Claves de producción:** ZK-030. Sin esto no hay repo público confiable.
 5. **Hardware GPU:** ZK-155. Sin esto NVIDIA/AMD/Intel quedan en `NEEDS VALIDATION`.
 6. **Revisión legal NVIDIA:** ZK-118. Sin esto no se publican binarios.
-7. **Separación de repositorios:** ZK-001, ZK-006 y ZK-007. Coordinación externa; el estado debe reverificarse.
+7. **Separación de repositorios:** ZK-001, ZK-006 y ZK-007. Implementada en tres repositorios públicos; ZK-006 verifica remotos, historiales y CI.
 
 ## Repositorios
 
-La arquitectura objetivo son tres repositorios: `zankouria-linux`, `zankouria-packages` y
-`zankouria-branding`. La separación la ejecuta otro agente. El estado de este workspace debe
-reverificarse con ZK-006. Ver [TASK_BACKLOG.md](TASK_BACKLOG.md) y [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
+El código vive en tres repositorios públicos: `zankouria-linux` (este repo), `zankouria-packages`
+y `zankouria-branding`. `dependencies.lock` fija los commits exactos de packages y branding;
+los builds y el CI usan esos SHA. Ver [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
+
+Los repositorios funcionales de pacman (`core`, `system`, `ai`, `gpu`, `dev`, `gaming`,
+`desktop`, `nvidia`) son destinos de paquetes y no repositorios git.
 
 ## Próximo milestone
 

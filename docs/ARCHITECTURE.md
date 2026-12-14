@@ -41,6 +41,17 @@ flowchart TB
 | Instalador | Calamares, perfiles, recuperación | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 | Herramientas | `zankouria`, diagnóstico, repair | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 
+## Repositorios de código
+
+| Repo | Contenido |
+|---|---|
+| `zankouria-linux` | Documentación, ISO, scripts de build y CI |
+| `zankouria-packages` | PKGBUILDs propios, CLI y pruebas unitarias |
+| `zankouria-branding` | Identidad visual, tema KDE y wallpapers |
+
+`dependencies.lock` en `zankouria-linux` fija los commits de packages y branding.
+Los repositorios funcionales de abajo son destinos de paquetes, no repositorios git.
+
 ## Repositorios funcionales
 
 `core`, `system`, `ai`, `gpu`, `dev`, `gaming`, `desktop`, `nvidia`. La organización es

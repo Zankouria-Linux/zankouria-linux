@@ -1,10 +1,14 @@
-ROOT := $(shell pwd)
+ROOT := $(CURDIR)
 SHELL := /bin/bash
+PKGS ?= $(ROOT)/deps/zankouria-packages
+BRANDING ?= $(ROOT)/deps/zankouria-branding
 
-.PHONY: help validate build-packages build-repository build-iso test test-unit test-coverage test-integration clean status
+.PHONY: help deps check-deps validate build-packages build-repository build-iso test test-unit test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
+	@echo "  make deps              Descarga packages y branding en los SHA de dependencies.lock"
+	@echo "  make check-deps        Valida dependencies.lock y los checkouts"
 	@echo "  make validate          Valida PKGBUILDs, scripts y pruebas unitarias"
 	@echo "  make build-packages    Construye los paquetes Zankouria (sin firmar)"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
@@ -14,11 +18,17 @@ help:
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
 
+deps:
+	bash scripts/fetch-dependencies.sh
+
+check-deps:
+	bash scripts/fetch-dependencies.sh --check
+
 validate:
-	bash scripts/validate-packages.sh
+	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" bash scripts/validate-packages.sh
 
 build-packages:
-	bash scripts/build-packages.sh
+	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" bash scripts/build-packages.sh
 
 build-repository:
 	bash scripts/build-repository.sh
@@ -29,17 +39,20 @@ build-iso:
 test: test-unit
 
 test-unit:
-	python3 -m unittest discover -s tests/unit -v
+	$(MAKE) -C "$(PKGS)" test
 
 test-coverage:
-	python3 -m coverage run --source=packages/tools/zankouria-cli/zankourialib -m unittest discover -s tests/unit
-	python3 -m coverage report -m
+	$(MAKE) -C "$(PKGS)" test-coverage
 
 test-integration:
 	bash tests/integration/run.sh
 
 status:
 	@echo "== Git =="; git status --short | head -20
+	@echo "== Dependencias =="; grep -E '^ZANKOURIA_.*_(URL|SHA)=' dependencies.lock 2>/dev/null; \
+	for d in deps/zankouria-packages deps/zankouria-branding; do \
+		[ -d "$$d/.git" ] && echo "$$d $$(git -C "$$d" rev-parse --short HEAD)"; \
+	done
 	@echo "== Paquetes =="; find out/packages -name '*.pkg.tar.zst' 2>/dev/null | sort
 	@echo "== Repositorio =="; ls -la out/repo/x86_64 2>/dev/null | head -10
 	@echo "== ISOs =="; ls -la out/iso 2>/dev/null

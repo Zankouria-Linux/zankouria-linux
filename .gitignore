@@ -2,6 +2,9 @@
 out/
 work/
 
+# Dependencias descargadas por make deps
+deps/
+
 # Paquetes y repositorios
 *.pkg.tar.zst
 *.pkg.tar.zst.sig

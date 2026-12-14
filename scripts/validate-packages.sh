@@ -3,7 +3,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PKGS="${ZANKOURIA_PACKAGES_DIR:-$ROOT/deps/zankouria-packages}"
+BRANDING="${ZANKOURIA_BRANDING_DIR:-$ROOT/deps/zankouria-branding}"
 cd "$ROOT"
+
+for tree in "$PKGS" "$BRANDING"; do
+    [ -d "$tree" ] || {
+        echo "Falta $tree. Ejecuta make deps o define ZANKOURIA_PACKAGES_DIR/ZANKOURIA_BRANDING_DIR" >&2
+        exit 1
+    }
+done
 
 fail=0
 
@@ -18,8 +27,8 @@ while IFS= read -r script; do
 done < <(find scripts repositories/scripts iso -name '*.sh' -type f | sort)
 
 echo "== Python =="
-python3 -m compileall -q packages/tools/zankouria-cli/zankourialib tests/unit scripts/test-iso.py
-python3 -m unittest discover -s tests/unit -q
+python3 -m compileall -q "$PKGS/packages/tools/zankouria-cli/zankourialib" "$PKGS/tests/unit" scripts/test-iso.py
+python3 -m unittest discover -s "$PKGS/tests/unit" -q
 
 echo "== PKGBUILDs =="
 while IFS= read -r pkgbuild; do
@@ -30,11 +39,11 @@ while IFS= read -r pkgbuild; do
         echo "FAIL $pkgbuild"
         fail=1
     fi
-done < <(find packages -name PKGBUILD | sort)
+done < <(find "$PKGS/packages" "$BRANDING/packages/branding" -name PKGBUILD | sort)
 
 echo "== Claves privadas en el repositorio =="
 if grep -rIl 'BEGIN PGP PRIVATE KEY' . --exclude-dir=.git --exclude-dir=out \
-        --exclude=validate-packages.sh 2>/dev/null; then
+        --exclude-dir=deps --exclude-dir=work --exclude=validate-packages.sh 2>/dev/null; then
     echo "FAIL: clave privada detectada"
     fail=1
 else

@@ -30,7 +30,7 @@ disco no se probó y no hay stack AI/ML, GPU ni gaming implementado.
 
 ## Evidencia ejecutada
 
-- `python3 -m unittest discover -s tests/unit`: 27 pruebas, exit 0.
+- `python3 -m unittest discover -s tests/unit` (en `zankouria-packages`): 27 pruebas, exit 0.
 - `tests/integration/run.sh`: instalación, ejecución, eliminación y reinstalación, exit 0.
 - `scripts/test-iso.sh`: 7/7 Passed en QEMU BIOS con KVM.
 - Capturas reales en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.

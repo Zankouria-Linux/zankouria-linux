@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Descarga los repositorios fijados en dependencies.lock.
+# Nunca borra, resetea ni limpia cambios locales: si deps/ está sucio, se detiene.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCK="$ROOT/dependencies.lock"
+DEPS="$ROOT/deps"
+MODE="${1:-fetch}"
+
+die() { echo "STOP: $*" >&2; exit 1; }
+
+[ -f "$LOCK" ] || die "falta $LOCK"
+
+get() {
+    local key="$1" value
+    value="$(sed -n "s/^${key}=//p" "$LOCK" | head -n1)"
+    [ -n "$value" ] || die "falta $key en dependencies.lock"
+    printf '%s\n' "$value"
+}
+
+validate_url() {
+    case "$1" in
+        https://github.com/*/*.git) ;;
+        *) die "URL no permitida: $1" ;;
+    esac
+}
+
+validate_sha() {
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]] || die "SHA inválido: $1"
+}
+
+check_repo() {
+    local name="$1" url="$2" sha="$3" dest="$DEPS/$1"
+    validate_url "$url"
+    validate_sha "$sha"
+
+    if [ -e "$dest" ]; then
+        [ -d "$dest/.git" ] || die "$dest existe y no es un repositorio git"
+        local origin
+        origin="$(git -C "$dest" remote get-url origin 2>/dev/null || true)"
+        [ "$origin" = "$url" ] || die "$dest tiene origin '$origin'; se esperaba '$url'"
+        [ -z "$(git -C "$dest" status --porcelain)" ] || \
+            die "$dest tiene cambios locales sin confirmar; commitéalos o guárdalos manualmente"
+    fi
+
+    if [ "$MODE" = "--check" ]; then
+        if [ -d "$dest/.git" ]; then
+            [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ] || die "$dest no está en el SHA fijado"
+            echo "OK check $name $sha"
+        else
+            echo "OK check $name (pendiente de descarga)"
+        fi
+        return 0
+    fi
+
+    if [ ! -d "$dest/.git" ]; then
+        mkdir -p "$DEPS"
+        git -c credential.helper= clone --quiet "$url" "$dest"
+    else
+        git -c credential.helper= -C "$dest" fetch --quiet origin
+    fi
+    git -C "$dest" checkout --detach --quiet "$sha"
+    [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ] || die "$dest no quedó en el SHA fijado"
+    [ -z "$(git -C "$dest" status --porcelain)" ] || die "$dest quedó con cambios tras el checkout"
+    echo "OK fetch $name $sha"
+}
+
+fetch_repo() {
+    local name="$1" url sha
+    url="$(get "ZANKOURIA_${name^^}_URL")"
+    sha="$(get "ZANKOURIA_${name^^}_SHA")"
+    check_repo "$name" "$url" "$sha"
+}
+
+case "$MODE" in
+    fetch|--check) ;;
+    *) die "uso: $0 [--check]" ;;
+esac
+
+fetch_repo packages
+fetch_repo branding
