@@ -20,7 +20,7 @@ cp -a "$ROOT/iso/profile/." "$PROFILE/"
 
 echo "== Consola serie en las entradas de arranque =="
 find "$PROFILE/syslinux" "$PROFILE/efiboot/loader/entries" -type f \( -name '*.cfg' -o -name '*.conf' \) \
-    -exec sed -i 's/\(archisobasedir=[^ ]*\)/\1 console=ttyS0,115200/' {} +
+    -exec sed -i 's/\(archisobasedir=[^ ]*\)/\1 console=ttyS0,115200 archisolabel=AION_0_1/' {} +
 
 echo "== Repositorio firmado dentro de la ISO (para el sistema live) =="
 mkdir -p "$PROFILE/airootfs/opt/aion/repo/x86_64"

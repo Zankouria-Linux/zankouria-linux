@@ -105,34 +105,34 @@ def main() -> int:
         booted = serial.wait_for("root@aion", 240) or serial.wait_for("login:", 10)
         results.append(("Arranque live y consola serie", "Passed" if booted else "Failed"))
         if not booted:
-            raise SystemExit(1)
+            serial.send("")  # no-op; se registra el log igualmente
+        else:
+            serial.send("echo AION_TEST_START")
+            serial.wait_for("AION_TEST_START", 15)
+            serial.send(
+                "aion --version; aion doctor; systemctl is-active sddm; "
+                "pgrep -a kwin_wayland || echo NO_KWIN; "
+                "pacman -Qi aion-base | head -3; "
+                "pacman -Sy --noconfirm >/dev/null 2>&1 || true; "
+                "pacman -Si aion-base | head -4; echo AION_TEST_END"
+            )
+            output = ""
+            deadline = time.time() + 90
+            while time.time() < deadline and "AION_TEST_END" not in output:
+                output += serial.read_for(2.0)
 
-        serial.send("echo AION_TEST_START")
-        serial.wait_for("AION_TEST_START", 15)
-        serial.send(
-            "aion --version; aion doctor; systemctl is-active sddm; "
-            "pgrep -a kwin_wayland || echo NO_KWIN; "
-            "pacman -Qi aion-base | head -3; "
-            "pacman -Sy --noconfirm >/dev/null 2>&1 || true; "
-            "pacman -Si aion-base | head -4; echo AION_TEST_END"
-        )
-        output = ""
-        deadline = time.time() + 90
-        while time.time() < deadline and "AION_TEST_END" not in output:
-            output += serial.read_for(2.0)
+            checks = [
+                ("CLI aion ejecuta", "aion 0.1.0" in output),
+                ("aion doctor reporta", "Estado:" in output),
+                ("sddm activo", "active" in output),
+                ("kwin_wayland presente", "NO_KWIN" not in output),
+                ("aion-base instalado por pacman", "aion-base" in output),
+                ("repositorio AION resuelve", "Repositorio" in output or "Repository" in output),
+            ]
+            results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
 
-        checks = [
-            ("CLI aion ejecuta", "aion 0.1.0" in output),
-            ("aion doctor reporta", "Estado:" in output),
-            ("sddm activo", "active" in output),
-            ("kwin_wayland presente", "NO_KWIN" not in output),
-            ("aion-base instalado por pacman", "aion-base" in output),
-            ("repositorio AION resuelve", "Repositorio" in output or "Repository" in output),
-        ]
-        results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
-
-        serial.send("poweroff -f")
-        time.sleep(3)
+            serial.send("poweroff -f")
+            time.sleep(3)
     finally:
         try:
             proc.terminate()
