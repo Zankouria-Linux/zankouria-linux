@@ -2,6 +2,8 @@ base
 linux
 mkinitcpio
 mkinitcpio-archiso
+nbd
+mkinitcpio-nfs-utils
 systemd
 pacman
 sudo
