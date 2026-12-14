@@ -1,6 +1,6 @@
 # Repositorios fijados para el build de Zankouria Linux.
 # Actualizar los SHA en un commit revisable; no clonar ramas móviles.
 ZANKOURIA_PACKAGES_URL=https://github.com/Zankouria-Linux/zankouria-packages.git
-ZANKOURIA_PACKAGES_SHA=92247b0b6e89b2053fb2c9ea49218e37bfa4c6b8
+ZANKOURIA_PACKAGES_SHA=de681ebb66205984c1d373472afc39f03efcb37a
 ZANKOURIA_BRANDING_URL=https://github.com/Zankouria-Linux/zankouria-branding.git
-ZANKOURIA_BRANDING_SHA=efab2ea9abd1702372a45a04a6f12c1d81575515
+ZANKOURIA_BRANDING_SHA=c91df2d7b231b699eb3c52b51ef6dfe25606f5e6
