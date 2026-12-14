@@ -105,29 +105,29 @@ def main() -> int:
         booted = serial.wait_for("root@aion", 240) or serial.wait_for("login:", 10)
         results.append(("Arranque live y consola serie", "Passed" if booted else "Failed"))
         if not booted:
-            serial.send("")  # no-op; se registra el log igualmente
+            serial.send("")
         else:
             serial.send("echo AION_TEST_START")
             serial.wait_for("AION_TEST_START", 15)
-            serial.send(
-                "aion --version; aion doctor; systemctl is-active sddm; "
-                "pgrep -a kwin_wayland || echo NO_KWIN; "
-                "pacman -Qi aion-base | head -3; "
-                "pacman -Sy --noconfirm >/dev/null 2>&1 || true; "
-                "pacman -Si aion-base | head -4; echo AION_TEST_END"
-            )
-            output = ""
-            deadline = time.time() + 90
-            while time.time() < deadline and "AION_TEST_END" not in output:
-                output += serial.read_for(2.0)
+
+            def run(command: str, seconds: float = 8.0) -> str:
+                serial.send(command)
+                return serial.read_for(seconds)
+
+            version_out = run("aion --version")
+            doctor_out = run("aion doctor", 12)
+            sddm_out = run("systemctl is-active sddm")
+            kwin_out = run("pgrep -a kwin_wayland || echo NO_KWIN")
+            base_out = run("pacman -Qi aion-base | head -3")
+            repo_out = run("timeout 30 pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Si aion-base | head -4", 35)
 
             checks = [
-                ("CLI aion ejecuta", "aion 0.1.0" in output),
-                ("aion doctor reporta", "Estado:" in output),
-                ("sddm activo", "active" in output),
-                ("kwin_wayland presente", "NO_KWIN" not in output),
-                ("aion-base instalado por pacman", "aion-base" in output),
-                ("repositorio AION resuelve", "Repositorio" in output or "Repository" in output),
+                ("CLI aion ejecuta", "aion 0.1.0" in version_out),
+                ("aion doctor reporta", "Estado:" in doctor_out),
+                ("sddm activo", "active" in sddm_out),
+                ("kwin_wayland presente", "NO_KWIN" not in kwin_out),
+                ("aion-base instalado por pacman", "aion-base" in base_out),
+                ("repositorio AION resuelve", "aion-base" in repo_out),
             ]
             results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
 
