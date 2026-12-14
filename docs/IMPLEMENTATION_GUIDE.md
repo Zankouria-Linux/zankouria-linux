@@ -103,6 +103,9 @@ Una tarea solo se marca completada si:
 - **UEFI:** no publicar ISO como soportada hasta ZK-040 y ZK-049.
 - **Secure Boot:** fuera de 0.1; no se promete.
 - **Calamares:** fuera de la ISO 0.1; `archinstall` es el único instalador de referencia.
+- **Entorno live:** la entrada «Zankouria Linux install medium» inicia el entorno live,
+  no un instalador gráfico. En 0.1 `archinstall` es un instalador CLI; Calamares no está
+  incluido en la ISO.
 - **NVIDIA:** no publicar paquetes ni mirrors hasta ZK-118.
 - **Hardware:** sin GPU física, los estados quedan en `NEEDS VALIDATION`.
 - **Claves:** sin keyring de producción no hay repo público. Ver ADR-0018.
