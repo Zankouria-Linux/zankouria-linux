@@ -54,7 +54,7 @@ Contrato: branding publica paquetes de marca en el feed de packages; packages pu
 snapshot firmado con manifiesto; linux fija el snapshot y construye la ISO. ZK-006 verificará
 el estado después de la separación y ZK-007 definirá el manifiesto.
 
-El workspace tiene 43 commits. La auditoría añadió commits y la separación puede reescribir
+El workspace tenía 43 commits en el momento de la auditoría. La separación puede reescribir
 historia o rutas; por eso el estado no se considera válido hasta ejecutar ZK-006.
 
 
