@@ -49,6 +49,8 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | `makepkg` fallaba en `aion-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
 | `mkarchiso` usaba un `pacman.conf` anterior | Cachea `work/iso.pacman.conf` entre ejecuciones | Se limpia `work/` al inicio de cada build |
 
+| Chroot de `pacstrap` fallaba con `Invalid argument` | Workspace en NTFS: pacman crea rutas con `:` (epoch) | Build en `/tmp` del contenedor; solo la ISO se copia al workspace |
+
 ## Bloqueos conocidos
 
 1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se
