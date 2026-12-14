@@ -3,6 +3,8 @@
 set -euo pipefail
 
 ROOT=/work
+# mkarchiso cachea work/iso.pacman.conf entre ejecuciones: limpiar siempre.
+rm -rf "$ROOT/work"
 PROFILE="$ROOT/work/iso-profile"
 ISO_OUT="$ROOT/out/iso"
 
