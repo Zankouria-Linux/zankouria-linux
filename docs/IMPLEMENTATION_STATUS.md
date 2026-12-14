@@ -1,0 +1,78 @@
+# Estado de implementación
+
+Actualizado: 2026-12-14. Rama: `feature/aion-0.1-alpha`.
+
+## Estado general
+
+Fase de implementación de AION 0.1 (alfa interno). La documentación fundacional está cerrada;
+este documento registra qué se construyó, qué se probó y qué está bloqueado.
+
+| Área | Estado |
+|---|---|
+| Documentación fundacional | Completada |
+| Estructura del proyecto | Completada |
+| `aion-base` | En construcción |
+| `aion-cli` | En construcción |
+| Branding | En construcción |
+| Repositorio local y firmas dev | En construcción |
+| Perfil mkarchiso | En construcción |
+| ISO y pruebas QEMU | Pendiente de build |
+| Calamares | Bloqueado: no está en los repos de Arch |
+| Firmware propietario | Excluido por política FOSS; limitación documentada |
+
+## Entorno de build
+
+- Host: CachyOS, sin permisos elevados usados.
+- Construcción de paquetes: `makepkg` como usuario, sin instalar dependencias en el host.
+- Construcción de ISO: contenedor Docker `archlinux:latest` con `--network host` y
+  `--privileged` (necesario para loop devices y mounts de `mkarchiso`).
+- Claves de desarrollo: fuera del repositorio, en `~/.aion-dev-keys`.
+
+## Política de firmas
+
+| Tipo | Clave | Uso |
+|---|---|---|
+| Desarrollo | Generada localmente, descartable | Testing de 0.1 |
+| Testing | Pendiente de definir | Pre-beta |
+| Producción | Pendiente de proceso independiente | Beta y posteriores |
+
+La clave de desarrollo **no** es un ancla de confianza de producción. Se importa localmente en
+la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
+
+## Bloqueos conocidos
+
+1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se
+   incluye `archinstall` como instalador funcional y la configuración de Calamares queda en
+   `iso/calamares/` lista para empaquetar en 0.2.
+2. **Firmware**: el perfil FOSS-only excluye `linux-firmware`; WiFi/Bluetooth/GPU físicas
+   pueden no funcionar en hardware real. En QEMU no aplica.
+3. **QEMU gráfico**: las pruebas validan arranque e instalación, no rendimiento gráfico ni GPU.
+
+## Estructura implementada
+
+```text
+packages/core/aion-base/       identidad y branding
+packages/tools/aion-cli/       CLI en Python (stdlib)
+packages/keyring/aion-keyring/ keyring de desarrollo (no producción)
+repositories/scripts/          generación de clave dev
+scripts/                       build, validación, ISO, QEMU
+iso/profile/                   perfil mkarchiso
+iso/calamares/                 configuración de Calamares (no empaquetado)
+branding/                      logo, wallpaper, paleta, licencia
+tests/unit/                    pruebas de la CLI
+tests/integration/, tests/boot/ documentación de pruebas pendientes
+```
+
+## Construcción
+
+```bash
+make validate            # scripts, Python, PKGBUILDs, claves privadas
+make build-packages      # makepkg, sin instalar nada
+bash repositories/scripts/make-dev-key.sh
+make build-repository    # repo-add --sign
+make build-iso           # contenedor archlinux, mkarchiso
+```
+
+Registro de pruebas: se completa tras cada build. Estados: `Passed`, `Failed`, `Blocked`,
+`Not Tested`.
+

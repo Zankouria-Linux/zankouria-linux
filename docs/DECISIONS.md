@@ -1,0 +1,246 @@
+# Registro de decisiones de arquitectura (ADR)
+
+Estados permitidos: `Approved`, `Pending`, `Proposed`, `Deprecated`, `Rejected`.
+Una ADR solo pasa a `Approved` cuando sus criterios de aceptación se cumplen.
+
+Resumen: **9 Approved** (0001-0007, 0011, 0012), **5 Pending** (0008, 0009, 0010, 0013, 0014).
+
+---
+
+## ADR-0001 — Arch Linux como upstream
+
+**Contexto.** El proyecto necesita base, gestor de paquetes y herramientas de build maduras.
+**Decisión.** Arch Linux como upstream; AION mantiene identidad, repos y procesos propios.
+**Alternativas.** Debian/Ubuntu (más estable, menos DIY), Fedora (mejor ROCm, menos control del
+paquete), LFS (control total, mantenimiento inviable).
+**Consecuencias.** Rolling release, AUR disponible como referencia, obligación de gestionar
+snapshots y estabilidad propia.
+**Licencias.** Los paquetes Arch conservan sus licencias; AION audita el cierre que consume.
+**Riesgos.** Cambios upstream rompen el conjunto; ciclo rápido de Python.
+**Referencias.** https://wiki.archlinux.org/title/Arch_Build_System
+**Aceptación.** Base reproducible en chroot; repos propios firmados; documentación de derivación.
+**Estado.** Approved.
+
+---
+
+## ADR-0002 — Repositorios por función
+
+**Contexto.** Un único repo mezcla responsabilidades y dificulta el soporte selectivo.
+**Decisión.** Repos `core`, `system`, `ai`, `gpu`, `dev`, `gaming`, `desktop`, `nvidia`.
+**Alternativas.** Un repo con namespaces; repos por licencia.
+**Consecuencias.** Instalación modular; más metadatos que mantener; la licencia no se deduce del
+repo.
+**Licencias.** La clasificación es por paquete y cierre, no por repositorio.
+**Riesgos.** Duplicación de paquetes entre repos; dependencias cruzadas.
+**Referencias.** [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md)
+**Aceptación.** `pacman.conf` con los ocho repos; instalación selectiva verificada.
+**Estado.** Approved.
+
+---
+
+## ADR-0003 — Clasificación de licencias por cierre
+
+**Contexto.** La licencia declarada de un metapaquete no describe sus dependencias.
+**Decisión.** Clasificación recursiva: FOSS, Proprietary, Mixed, Unknown, Rejected.
+**Alternativas.** Clasificar solo por licencia propia; confiar en el campo `license`.
+**Consecuencias.** `nvidia-open-dkms` es Mixed por depender de `nvidia-utils`; el perfil FOSS-only
+bloquea Mixed y Unknown.
+**Licencias.** Ver [FOSS_POLICY.md](FOSS_POLICY.md) y [LICENSE_POLICY.md](LICENSE_POLICY.md).
+**Riesgos.** Grafo de dependencias cambiante; falsos negativos si falta metadata.
+**Referencias.** SPDX, OSI, REUSE.
+**Aceptación.** `aion-inventory` calcula el cierre en CI y publica el SBOM.
+**Estado.** Approved.
+
+---
+
+## ADR-0004 — Integración NVIDIA sobre paquetes de Arch
+
+**Contexto.** Reempaquetar el driver añade carga legal y de mantenimiento.
+**Decisión.** Metapaquetes que dependen de paquetes oficiales de Arch; AION aporta detección,
+configuración, hooks y recuperación. No se redistribuyen binarios sin permiso verificado.
+**Alternativas.** Repositorio NVIDIA propio; instalar desde `.run`; solo Nouveau.
+**Consecuencias.** Menos mantenimiento; dependencia de la cadencia de Arch; versión de userspace
+fijada por CI.
+**Licencias.** Driver y compute propietarios, declarados; módulos abiertos MIT/GPL.
+**Riesgos.** Arch retira o cambia paquetes; flags upstream; EULA.
+**Referencias.** [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md), [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
+**Aceptación.** Instalación, desinstalación y transición en chroot; verificación de versión.
+**Estado.** Approved.
+
+---
+
+## ADR-0005 — Un stack NVIDIA por máquina
+
+**Contexto.** Los flavors son mutuamente excluyentes y el userspace es único.
+**Decisión.** Calcular la intersección de ramas y flavors sobre todas las GPU. Blackwell exige
+abierto; pre-Turing exige propietario; mixtas pre-Turing + Turing/Ada usan 580 propietario;
+Blackwell + pre-Turing no tiene stack.
+**Alternativas.** Rechazar todas las configuraciones mixtas; instalar dos ramas.
+**Consecuencias.** El detector bloquea combinaciones inválidas y explica el motivo.
+**Licencias.** Sin cambio: el stack elegido mantiene su clasificación.
+**Riesgos.** Matriz depende de documentación por producto, no solo arquitectura.
+**Referencias.** README R580 `kernel_open.html`; [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
+**Aceptación.** Fixtures de PCI IDs con los diez casos de la matriz.
+**Estado.** Approved.
+
+---
+
+## ADR-0006 — CUDA separado y Python en venv
+
+**Contexto.** El driver no habilita frameworks; los wheels traen bibliotecas NVIDIA.
+**Decisión.** Driver, CUDA y frameworks son capas separadas. `cuda`/`cudnn` por pacman; frameworks
+en venv con `uv` y plantillas por arquitectura. CUDA 13 no compila Maxwell/Pascal/Volta; usar 12.9.
+**Alternativas.** PyTorch del sistema; conda como base; wheels empaquetados por AION.
+**Consecuencias.** Dos toolkits pueden coexistir; el usuario elige backend; `aion env doctor`
+reporta build tag y clasifica el entorno como `mixed-vendor`.
+**Licencias.** Wheels redistribuidos por terceros, no por AION; se declaran en el inventario.
+**Riesgos.** MVC/backward compatibility se confunde con soporte completo.
+**Referencias.** CUDA release notes y compatibility matrix; [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
+**Aceptación.** Plantilla por arco con entrenamiento, inferencia y extensión propia verificados.
+**Estado.** Approved.
+
+---
+
+## ADR-0007 — DKMS y doble kernel
+
+**Contexto.** Una actualización puede dejar sin módulo o sin arranque.
+**Decisión.** `nvidia-open-dkms` por defecto; `linux` y `linux-lts` con headers; firma MOK;
+initramfs validado; retención de kernel anterior; snapshot antes de actualizar.
+**Alternativas.** Solo módulo precompilado (no cubre LTS); kernel único.
+**Consecuencias.** Rebuild en cada kernel; ~200 MB extra; recuperación más simple.
+**Licencias.** Sin impacto.
+**Riesgos.** DKMS puede fallar; el doble kernel no cubre todos los fallos.
+**Referencias.** [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md)
+**Aceptación.** Prueba de compilación en ambos kernels y arranque tras fallo simulado.
+**Estado.** Approved.
+
+---
+
+## ADR-0008 — Snapshots propios y canales
+
+**Contexto.** Arch rolling no es estable por sí solo; ALA no es permanente.
+**Decisión.** `stable` y `testing` con snapshots fechados, soak de 7 días y gate de CI; retención
+propia; ALA solo fallback. Medición con `%CSIZE%`, `%ISIZE%`, `%SIZE%`, `du` y SHA-256 para
+deduplicación; base y perfil medidos por separado.
+**Alternativas.** Rolling puro; snapshot completo de Arch; solo ALA.
+**Consecuencias.** Coste de almacenamiento y ancho de banda; rollback limitado si un binario no
+es redistribuible.
+**Licencias.** Snapshot FOSS completo; vendor solo con permiso verificado.
+**Riesgos.** Tamaño no medido; retención insuficiente; licencia de mirrors.
+**Referencias.** [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md)
+**Aceptación.** Informe `snapshot-report.json` con tamaño real, deduplicación y retención, más
+dos snapshots promovidos y un rollback probado. **No ejecutado.**
+**Estado.** Pending.
+
+---
+
+## ADR-0009 — Base de datos de detección de GPU
+
+**Contexto.** No se debe depender de un JSON no documentado del `.run`.
+**Decisión.** Generar DB desde `pci.ids`, lista de productos soportados del README del driver y
+tabla de compute capability; registrar URL, versión, fecha y hash; fallar cerrado si el parseo
+cambia; revisión humana.
+**Alternativas.** Parsear solo `pci.ids`; hardcodear por nombre comercial.
+**Consecuencias.** Actualización por release de driver; necesita fixtures de prueba.
+**Licencias.** Datos de NVIDIA citados, no redistribuidos como binario.
+**Riesgos.** Cambios de formato; cobertura incompleta de SKU.
+**Referencias.** https://download.nvidia.com/XFree86/Linux-x86_64/
+**Aceptación.** DB generada para la rama 620 con hash y revisión; fixtures de 10 GPUs representativas.
+**Estado.** Pending.
+
+---
+
+## ADR-0010 — Divulgación y consentimiento de componentes propietarios
+
+**Contexto.** El driver NVIDIA completo no es FOSS; la instalación debe ser informada.
+**Decisión.** Dos perfiles (`foss-only`, `nvidia-official`), inventario previo, aviso de licencias y
+registro en `/var/lib/aion/consent/`; el perfil NVIDIA muestra el cierre Mixed.
+**Alternativas.** Aceptación implícita al instalar; instalar sin aviso.
+**Consecuencias.** Un paso extra en el instalador; trazabilidad.
+**Licencias.** Textos de NVIDIA se incluyen sin modificar; no se inventan EULAs.
+**Riesgos.** El texto legal de la Driver License no está verificado.
+**Referencias.** [FOSS_POLICY.md](FOSS_POLICY.md)
+**Aceptación.** Revisión legal del texto y flujo del instalador probado en VM.
+**Estado.** Pending.
+
+---
+
+## ADR-0011 — Frameworks AI/ML con límites por arquitectura
+
+**Contexto.** La disponibilidad de wheel no implica soporte.
+**Decisión.** Matriz generada por CI con versión, Python, CUDA, SASS, PTX, runtime y licencia;
+aceptación solo tras entrenamiento, inferencia y extensión propia.
+**Alternativas.** Declarar soporte por existencia de wheel; usar solo `get_arch_list()`.
+**Consecuencias.** Menos combinaciones certificadas y más honestas.
+**Licencias.** Wheels de terceros con bibliotecas NVIDIA; inventariados, no redistribuidos.
+**Riesgos.** Ritmo de releases; regresiones silenciosas.
+**Referencias.** [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md)
+**Aceptación.** Matriz publicada para un release con las pruebas ejecutadas.
+**Estado.** Approved.
+
+---
+
+## ADR-0012 — Certificación comunitaria de hardware
+
+**Contexto.** Sin laboratorio propio, el soporte físico solo puede validarse con la comunidad.
+**Decisión.** Informes con `aion report --hardware`, JSON con datos personales eliminados, dos
+informes independientes y revisión de mantenedor para `Community Tested`.
+**Alternativas.** Certificar por disponibilidad de paquete; no publicar niveles.
+**Consecuencias.** Trazabilidad y confianza; carga de revisión.
+**Licencias.** Los informes son datos del proyecto; se publican con permiso del autor.
+**Riesgos.** Informes falsos o incompletos; sesgo de hardware.
+**Referencias.** [GPU_SUPPORT.md](GPU_SUPPORT.md)
+**Aceptación.** Esquema JSON, repositorio de informes y primera GPU `Community Tested`.
+**Estado.** Approved.
+
+---
+
+## ADR-0013 — Recuperación de driver y arranque
+
+**Contexto.** Una actualización puede dejar sin GUI o sin arranque.
+**Decisión.** `aion-nvidia-repair` con diagnóstico, dry-run y `--apply`; funciona desde TTY, chroot
+e ISO, sin red; acciones: reinstalar stack, regenerar initramfs, cambiar a LTS, volver a Nouveau,
+restaurar snapshot.
+**Alternativas.** Depender de reinstalación manual; solo documentación.
+**Consecuencias.** Requiere pruebas E2E de ocho escenarios.
+**Licencias.** Sin impacto.
+**Riesgos.** Falsos positivos del diagnóstico; snapshot dañado.
+**Referencias.** [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md)
+**Aceptación.** Ocho escenarios probados y registrados. **No ejecutado.**
+**Estado.** Pending.
+
+---
+
+## ADR-0014 — Ciclo de vida de ramas NVIDIA
+
+**Contexto.** La rama 580 soporta Maxwell/Pascal/Volta; 470 está EOL.
+**Decisión.** Soportar 580 mientras haya actualizaciones de seguridad; 470 y anteriores no
+soportadas; deprecación con aviso de seis meses; retirada de `stable` tras EOL.
+**Alternativas.** Soportar todas las ramas; ignorar el ciclo de vida.
+**Consecuencias.** Usuarios de Kepler quedan fuera; menos carga.
+**Licencias.** Depende del permiso de redistribución de 580, aún no verificado.
+**Riesgos.** Fechas por categoría de producto no confirmadas; redistribución no autorizada.
+**Referencias.** Matriz de ciclo de vida de NVIDIA; [NVIDIA_SUPPORT.md](NVIDIA_SUPPORT.md)
+**Aceptación.** Fechas oficiales por categoría archivadas y licencia de 580 verificada.
+**Estado.** Pending.
+
+---
+
+## Tabla resumen
+
+| ADR | Decisión | Estado |
+|---|---|---|
+| 0001 | Base Arch | Approved |
+| 0002 | Repositorios por función | Approved |
+| 0003 | Clasificación por cierre | Approved |
+| 0004 | Integración NVIDIA | Approved |
+| 0005 | Stack único por máquina | Approved |
+| 0006 | CUDA y Python | Approved |
+| 0007 | DKMS y doble kernel | Approved |
+| 0008 | Snapshots y canales | Pending |
+| 0009 | Detección GPU | Pending |
+| 0010 | Divulgación y consentimiento | Pending |
+| 0011 | Frameworks AI/ML | Approved |
+| 0012 | Certificación de hardware | Approved |
+| 0013 | Recuperación | Pending |
+| 0014 | Ciclo de vida legacy | Pending |

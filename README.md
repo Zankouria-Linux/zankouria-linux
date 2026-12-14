@@ -1,0 +1,140 @@
+# AION Linux
+
+Distribución Linux en desarrollo, basada en Arch Linux, especializada en desarrollo de
+Inteligencia Artificial y Machine Learning, con entorno profesional de ingeniería de
+software, productividad y gaming.
+
+**Estado: fase de documentación fundacional. No existe todavía ISO, repositorio público ni
+versión instalable. No hay hardware certificado.**
+
+## Qué es AION
+
+AION Linux es un proyecto independiente que utiliza Arch Linux como upstream. No está
+afiliado, patrocinado ni aprobado por el proyecto Arch Linux. Se identifica siempre como
+"basada en Arch Linux" y no utiliza sus marcas ni logotipos.
+
+La propuesta no es "Arch con paquetes de IA instalados". Es una capa mantenida encima del
+upstream: repositorios propios, snapshots fechados, integración de GPU transparente en
+licencias, instalador, herramientas de diagnóstico y una política FOSS auditable.
+
+## Especialización
+
+1. AI/ML: Python, PyTorch, JAX, frameworks de LLM, inferencia y serving.
+2. Desarrollo: C/C++, Rust, Go, Java, contenedores, bases de datos, depuración.
+3. Productividad: KDE Plasma en Wayland, aplicaciones de escritorio.
+4. Gaming: Mesa, Vulkan, Wine, DXVK, VKD3D-Proton, Gamescope, MangoHud, GameMode.
+
+El soporte de hardware es por niveles de evidencia. "Disponible en un repositorio" no
+significa "soportado": ver [PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md).
+
+## Política FOSS
+
+El núcleo de AION es software libre. La integración oficial de NVIDIA incluye componentes
+propietarios y se declara como tal, con inventario y consentimiento explícito. Existen dos
+perfiles de instalación:
+
+- `foss-only`: solo componentes con licencia libre verificada.
+- `nvidia-official`: añade driver, userspace y compute de NVIDIA, con divulgación previa.
+
+No se presenta el driver NVIDIA como software libre por usar módulos de kernel abiertos.
+Ver [FOSS_POLICY.md](docs/FOSS_POLICY.md) y [LICENSE_POLICY.md](docs/LICENSE_POLICY.md).
+
+## Arquitectura
+
+```mermaid
+flowchart TB
+    A["Arch Linux upstream"] --> B["Snapshots AION"]
+    B --> C["Repositorios AION"]
+    C --> D["Metapaquetes y perfiles"]
+    D --> E["ISO e instalador"]
+    C --> F["CLI aion"]
+    E --> G["Sistema instalado"]
+    G --> F
+```
+
+Detalle en [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Implementación (0.1-alpha)
+
+| Componente | Estado |
+|---|---|
+| Estructura, Makefile y validación | Implementado |
+| `aion-base` (identidad, branding) | Paquete construido |
+| `aion-cli` (doctor, gpu, repo) | Paquete construido y probado |
+| Repositorio local firmado (clave dev) | Implementado |
+| Perfil mkarchiso + KDE + archinstall | En construcción |
+| Calamares | Configuración lista, paquete bloqueado |
+| ISO y pruebas QEMU | Pendiente |
+
+Comandos:
+
+```bash
+make validate
+make build-packages
+make build-repository
+make build-iso
+make test
+```
+
+Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+
+## Estado actual
+
+- Documentación fundacional: completada (13 documentos, 14 ADRs).
+- ADRs: 14, con 9 aprobadas y 5 pendientes de pruebas o revisión legal.
+- Paquetes, repositorios e ISO: no iniciados.
+- Soporte NVIDIA: arquitectura definida, sin validación física.
+
+No se afirma compatibilidad de hardware ni estabilidad. Las funcionalidades descritas son
+planificadas, no implementadas.
+
+## Roadmap
+
+| Versión | Alcance |
+|---|---|
+| 0.1 | Base Arch, branding, repo firmado, CLI, KDE, Calamares, ISO en QEMU |
+| 0.2 | Workstation de desarrollo |
+| 0.3 | AI/ML en CPU |
+| 0.4 | GPU: AMD, Intel y NVIDIA oficial (open + legacy 580) |
+| 0.5 | Gaming y productividad |
+| 0.6 | Aceleración AI/ML y serving |
+| 1.0 | Estable, documentado y con gobernanza |
+
+Detalle en [ROADMAP.md](docs/ROADMAP.md).
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [VISION.md](docs/VISION.md) | Audiencia, principios, no-objetivos |
+| [PROJECT_GOALS.md](docs/PROJECT_GOALS.md) | Objetivos medibles |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Capas, repositorios, flujos |
+| [FOSS_POLICY.md](docs/FOSS_POLICY.md) | Clases de licencia y perfiles |
+| [LICENSE_POLICY.md](docs/LICENSE_POLICY.md) | Auditoría y evidencias |
+| [PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md) | Matrices GPU, CUDA y frameworks |
+| [NVIDIA_SUPPORT.md](docs/NVIDIA_SUPPORT.md) | Flavors, limitaciones, Nouveau |
+| [NVIDIA_DRIVER_ARCHITECTURE.md](docs/NVIDIA_DRIVER_ARCHITECTURE.md) | Paquetes, hooks, recuperación |
+| [GPU_SUPPORT.md](docs/GPU_SUPPORT.md) | Estrategia AMD, Intel y CPU |
+| [PACKAGE_POLICY.md](docs/PACKAGE_POLICY.md) | Admisión y mantenimiento |
+| [REPOSITORY_POLICY.md](docs/REPOSITORY_POLICY.md) | Repos, snapshots, redistribución |
+| [DECISIONS.md](docs/DECISIONS.md) | 14 ADRs |
+| [ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
+
+## Cómo contribuir
+
+El proyecto está en fase temprana. Las contribuciones útiles hoy son revisión de
+documentación, pruebas de hardware y propuestas de política. Antes de abrir cambios:
+
+1. Lee [DECISIONS.md](docs/DECISIONS.md) y respeta las ADRs aprobadas.
+2. Toda afirmación técnica debe indicar su nivel de evidencia.
+3. No se aceptan binarios propietarios en repositorios de AION.
+
+La guía de contribución y el código de conducta se publicarán antes de la primera beta.
+
+## Licencias del proyecto
+
+- Código de AION: GPL-3.0-or-later (propuesto).
+- Documentación: CC BY-SA 4.0 (propuesto).
+- Recursos gráficos: licencia propia por recurso, documentada en el repositorio.
+
+Las licencias anteriores están sujetas a aprobación en la fase de gobernanza.

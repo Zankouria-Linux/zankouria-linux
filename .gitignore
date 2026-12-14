@@ -1,0 +1,29 @@
+# Artefactos de build
+out/
+work/
+
+# Paquetes y repositorios
+*.pkg.tar.zst
+*.pkg.tar.zst.sig
+*.db
+*.db.sig
+*.files
+*.files.sig
+*.iso
+*.iso.sha256
+
+# Claves privadas (nunca en el repositorio)
+repositories/keys/*
+!repositories/keys/.gitkeep
+*.gpg
+*.asc
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editores
+*.swp
+.vscode/
+.idea/
