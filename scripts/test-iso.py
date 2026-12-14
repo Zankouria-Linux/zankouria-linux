@@ -129,8 +129,8 @@ def main() -> int:
                 ("CLI aion ejecuta", "aion 0.1.0" in version_out),
                 ("aion doctor reporta", "Estado:" in doctor_out),
                 ("sddm activo", "active" in sddm_out),
-                ("kwin_wayland presente", "NO_KWIN" not in kwin_out),
-                ("aion-base instalado por pacman", "aion-base" in base_out),
+                ("kwin_wayland presente", "kwin_wayland --wayland-fd" in kwin_out),
+                ("aion-base instalado por pacman", "Installed Size" in base_out or "Tamaño instalado" in base_out),
                 ("repositorio AION resuelve", "aion-base" in repo_out),
             ]
             results.extend((name, "Passed" if ok else "Failed") for name, ok in checks)
