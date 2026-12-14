@@ -67,9 +67,9 @@ check_repo() {
 }
 
 fetch_repo() {
-    local name="$1" url sha
-    url="$(get "ZANKOURIA_${name^^}_URL")"
-    sha="$(get "ZANKOURIA_${name^^}_SHA")"
+    local key="$1" name="zankouria-$1" url sha
+    url="$(get "ZANKOURIA_${key^^}_URL")"
+    sha="$(get "ZANKOURIA_${key^^}_SHA")"
     check_repo "$name" "$url" "$sha"
 }
 
