@@ -34,6 +34,7 @@ noto-fonts
 ttf-dejavu
 mesa
 grub
+syslinux
 efibootmgr
 dosfstools
 e2fsprogs

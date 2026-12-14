@@ -39,6 +39,15 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 La clave de desarrollo **no** es un ancla de confianza de producción. Se importa localmente en
 la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 
+## Incidencias resueltas durante el build
+
+| Incidencia | Causa | Solución |
+|---|---|---|
+| `aion-base` no instalaba | `/etc/os-release` existía sin dueño y pacman aborta por conflicto | Se escribe desde `post_install`; el paquete provee `/usr/share/aion/os-release` |
+| `mkarchiso` rechazaba bootmodes | `uefi.grub` y `uefi.systemd-boot` son incompatibles; `bios.syslinux.mbr` obsoleto | `uefi.systemd-boot` + `bios.syslinux`, con `syslinux` en la lista |
+| `pacman` no sincronizaba `[aion]` | DB firmada con clave dev ausente en el chroot de build | Repo de build sin firmas; la ISO embebe el repo firmado y verifica en live |
+| `makepkg` fallaba en `aion-keyring` | `.asc` interpretado como firma de fuente | Clave exportada en binario `.gpg` |
+
 ## Bloqueos conocidos
 
 1. **Calamares**: no existe paquete en los repos oficiales de Arch (verificado). Para 0.1 se

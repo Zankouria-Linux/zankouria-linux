@@ -15,14 +15,20 @@ mkdir -p "$PROFILE"
 cp -a /usr/share/archiso/configs/releng/. "$PROFILE/"
 cp -a "$ROOT/iso/profile/." "$PROFILE/"
 
-echo "== Repositorio local dentro de la ISO =="
+echo "== Repositorio firmado dentro de la ISO (para el sistema live) =="
 mkdir -p "$PROFILE/airootfs/opt/aion/repo/x86_64"
 cp -f "$ROOT"/out/repo/x86_64/*.pkg.tar.zst \
       "$ROOT"/out/repo/x86_64/*.sig \
       "$ROOT"/out/repo/x86_64/aion.db* \
       "$ROOT"/out/repo/x86_64/aion.files* \
       "$PROFILE/airootfs/opt/aion/repo/x86_64/" 2>/dev/null || true
-cp -f "$ROOT"/out/repo/x86_64/aion.db.tar.zst "$PROFILE/airootfs/opt/aion/repo/x86_64/"
+
+echo "== Repositorio de build sin firmas (solo para pacstrap) =="
+BUILD_REPO="$ROOT/work/repo-build/x86_64"
+rm -rf "$ROOT/work/repo-build"
+mkdir -p "$BUILD_REPO"
+cp -f "$ROOT"/out/packages/*.pkg.tar.zst "$BUILD_REPO/"
+repo-add "$BUILD_REPO/aion.db.tar.zst" "$BUILD_REPO"/*.pkg.tar.zst >/dev/null
 
 echo "== Clave de desarrollo dentro de la ISO =="
 mkdir -p "$PROFILE/airootfs/usr/share/aion/keys"
@@ -39,7 +45,7 @@ sed "s|@AION_DEV_FPR@|$AION_DEV_KEY|" \
 chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
 rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 
-python3 -m http.server 8765 --directory "$ROOT/out/repo" >/dev/null 2>&1 &
+python3 -m http.server 8765 --directory "$ROOT/work/repo-build" >/dev/null 2>&1 &
 HTTP_PID=$!
 trap 'kill $HTTP_PID 2>/dev/null || true' EXIT
 sleep 1
