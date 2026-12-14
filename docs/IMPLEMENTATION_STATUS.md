@@ -16,7 +16,7 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 | Branding | En construcción |
 | Repositorio local y firmas dev | En construcción |
 | Perfil mkarchiso | En construcción |
-| ISO y pruebas QEMU | ISO construida; pruebas en curso |
+| ISO y pruebas QEMU | BIOS 7/7 Passed; UEFI Blocked |
 | Calamares | Bloqueado: no está en los repos de Arch |
 | Firmware propietario | Excluido por política FOSS; limitación documentada |
 
@@ -54,6 +54,28 @@ la ISO de desarrollo con `pacman-key --lsign-key` y se documenta como tal.
 | Initramfs sin hook `archiso` (shell de emergencia) | Faltaba `mkinitcpio-archiso` en la lista de paquetes | Se añade el paquete y `mkinitcpio -P` en customize |
 
 | Login de root fallaba con `no shell` | Releng usa `/usr/bin/zsh`, no instalado en el perfil | `usermod -s /usr/bin/bash root` en customize |
+
+## Resultados de pruebas (2026-12-14)
+
+| Prueba | Estado | Evidencia |
+|---|---|---|
+| Validación de PKGBUILDs y Python | Passed | `make validate` |
+| Construcción de paquetes | Passed | `out/logs/build-packages.log` |
+| Firma de paquetes y repo | Passed | `out/repo/x86_64/*.sig` |
+| Instalación/eliminación/reinstalación | Passed | `tests/integration/run.sh` |
+| Arranque BIOS en QEMU | Passed | `out/logs/boot-test-bios.md` |
+| Live + CLI + doctor + sddm + KWin | Passed | `out/logs/boot-test-bios.md` |
+| pacman + repo AION en live | Passed | `out/logs/boot-test-bios.md` |
+| Arranque UEFI en QEMU | Blocked | OVMF no carga la ESP híbrida de mkarchiso 92 (CD ni USB) |
+| Instalación con archinstall | Not Tested | Requiere flujo interactivo en disco virtual |
+| Calamares | Blocked | No existe paquete en los repos de Arch |
+
+## Limitaciones conocidas
+
+- El ISO no incluye `linux-firmware` por política FOSS-only; WiFi/Bluetooth/GPU físicas pueden no funcionar.
+- La ISO usa archinstall; Calamares queda para 0.2.
+- El arranque UEFI requiere investigar la ESP híbrida de archiso 92 o probar en hardware real.
+- La clave de desarrollo no es un ancla de confianza de producción.
 
 ## Bloqueos conocidos
 
