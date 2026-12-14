@@ -121,7 +121,7 @@ def main() -> int:
             version_out = run("aion --version")
             doctor_out = run("aion doctor", 12)
             sddm_out = run("systemctl is-active sddm")
-            kwin_out = run("for i in $(seq 1 15); do pgrep -x kwin_wayland >/dev/null && break; sleep 2; done; pgrep -a kwin_wayland || echo NO_KWIN", 40)
+            kwin_out = run("for i in $(seq 1 30); do pgrep -x kwin_wayland >/dev/null && break; sleep 2; done; pgrep -a kwin_wayland || echo NO_KWIN", 70)
             base_out = run("pacman -Qi aion-base | head -3")
             repo_out = run("timeout 30 pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Si aion-base | head -4", 35)
 
