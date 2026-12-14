@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar herramientas de build
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm base-devel python git
+      - name: Validar
+        run: make validate
+      - name: Construir paquetes
+        run: make build-packages
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: aion-packages
+          path: out/packages/*.pkg.tar.zst
