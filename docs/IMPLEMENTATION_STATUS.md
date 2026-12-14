@@ -16,7 +16,7 @@ este documento registra qué se construyó, qué se probó y qué está bloquead
 | Branding | En construcción |
 | Repositorio local y firmas dev | En construcción |
 | Perfil mkarchiso | En construcción |
-| ISO y pruebas QEMU | Pendiente de build |
+| ISO y pruebas QEMU | ISO construida; pruebas en curso |
 | Calamares | Bloqueado: no está en los repos de Arch |
 | Firmware propietario | Excluido por política FOSS; limitación documentada |
 

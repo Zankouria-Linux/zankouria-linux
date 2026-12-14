@@ -24,6 +24,7 @@ docker run --rm \
     --network host \
     --privileged \
     -v "$ROOT":/work \
+    -v aion-pacman-cache:/var/cache/pacman/pkg \
     -e HOST_UID="$(id -u)" \
     -e HOST_GID="$(id -g)" \
     -w /work \
