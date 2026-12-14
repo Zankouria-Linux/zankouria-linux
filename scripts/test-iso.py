@@ -79,6 +79,7 @@ def main() -> int:
         "-m", "4096",
         "-smp", "2",
         "-machine", f"q35,accel={accel}",
+        "-device", "virtio-vga",
         "-drive", f"file={disk},if=virtio,format=qcow2",
         "-cdrom", str(iso),
         "-boot", "d",
