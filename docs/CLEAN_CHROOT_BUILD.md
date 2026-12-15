@@ -237,6 +237,15 @@ Otras limitaciones:
 - El CI actual de Linux invoca `make build-packages` en un contenedor sin
   Docker ni snapshot; C debe actualizar el job (runner privilegiado con
   snapshot D o marcar el build CI como no-release) sin ocultar el fallo
-  cerrado por defecto. Los workflows endurecidos de C en packages/branding usan
-  variables `ZANKOURIA_ARCH_SNAPSHOT_*` y deben alinearse a la interfaz
-  canónica ID/DIR/LOCK anterior.
+  cerrado por defecto.
+- C ya está alineado con la interfaz canónica ID/DIR/LOCK en los workflows
+  endurecidos de packages/branding (commits
+  `b32f00bc41ad8c9df3b01679c88987944c8f9b36` y
+  `f1350991c03ad73c7ac88ef0f610246e2dc7c3f0`), usando
+  `ZANKOURIA_ARCH_SNAPSHOT_ID`, `ZANKOURIA_ARCH_SNAPSHOT_DIR`,
+  `ZANKOURIA_ARCH_SNAPSHOT_LOCK` y `ZANKOURIA_TRUST_DOMAIN`. Mantiene el guard
+  de devtools y su limitación de alcance: el workflow de clean-chroot vive en
+  packages/branding pero construye el lock de Linux (no valida el commit del
+  PR/rama de packages/branding), exige runner self-hosted y no publica
+  artifacts/releases; no debe presentarse como release ni como paridad CI
+  hosted.

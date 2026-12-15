@@ -42,12 +42,12 @@ check_repo() {
     validate_url "$url"
     validate_sha "$sha"
 
-    if [ "$MODE" = "--verify" ] && [ ! -d "$dest/.git" ]; then
+    if [ "$MODE" = "--verify" ] && [ ! -e "$dest/.git" ]; then
         die "$dest no existe o no es un repositorio git; ejecuta make deps o revisa ZANKOURIA_*_DIR"
     fi
 
     if [ -e "$dest" ]; then
-        [ -d "$dest/.git" ] || die "$dest existe y no es un repositorio git"
+        [ -e "$dest/.git" ] || die "$dest existe y no es un repositorio git"
         local origin
         origin="$(git -C "$dest" remote get-url origin 2>/dev/null || true)"
         [ "$origin" = "$url" ] || die "$dest tiene origin '$origin'; se esperaba '$url'"
@@ -56,7 +56,7 @@ check_repo() {
     fi
 
     if [ "$MODE" = "--check" ]; then
-        if [ -d "$dest/.git" ]; then
+        if [ -e "$dest/.git" ]; then
             [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ] || die "$dest no está en el SHA fijado"
             echo "OK check $name $sha"
         else
@@ -71,7 +71,7 @@ check_repo() {
         return 0
     fi
 
-    if [ ! -d "$dest/.git" ]; then
+    if [ ! -e "$dest/.git" ]; then
         mkdir -p "$(dirname "$dest")"
         git -c credential.helper= clone --quiet "$url" "$dest"
     else
