@@ -123,7 +123,7 @@ locales de `packages/` y un `.asc` ignorado que deben auditarse.
 | Bloqueo | 0.1 | Futuro |
 |---|---|---|
 | Separación de repositorios y Gates 0-3 | Sí | No |
-| UEFI ZK-040 | Sí | No |
+| Compatibilidad en hardware distinto del T480s validado (ZK-049) | Sí | No |
 | Instalación ZK-048/ZK-010 | Sí | No |
 | Claves de producción ZK-030 | Sí | No |
 | Repo remoto y snapshot ZK-031/ZK-032 | Sí | No |
@@ -182,7 +182,7 @@ puede inspeccionarse antes de publicar; la evidencia de ejecución remota corres
 ## M3: Primera ISO pública
 
 **Objetivo:** ISO que arranca en BIOS y UEFI y se puede verificar.
-**Estado:** PARTIAL. BIOS 7/7; UEFI bloqueado.
+**Estado:** PARTIAL. BIOS/UEFI validados en QEMU y ThinkPad T480s físico (USB directa y Ventoy, KDE Plasma); faltan publicación, firma y reproducibilidad de la ISO.
 
 **Tareas:** ZK-040, ZK-041, ZK-042, ZK-049.
 **Repositorios:** linux, con claves de packages.

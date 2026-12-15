@@ -5,4 +5,6 @@ Diagnóstico:   zankouria doctor
 Repositorios:  zankouria repo status
 
 Esta imagen es FOSS-only: no incluye drivers NVIDIA, CUDA ni firmware propietario.
-El instalador disponible es archinstall. Calamares está en preparación.
+La entrada «install medium» del menú de arranque inicia el entorno live.
+El instalador disponible es archinstall (CLI), no una interfaz gráfica.
+Calamares no está incluido en esta ISO.

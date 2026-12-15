@@ -5,7 +5,10 @@ iso_application="Zankouria Linux 0.1 Live"
 iso_version="0.1.0"
 install_dir="zankouria"
 buildmodes=('iso')
-bootmodes=('uefi.systemd-boot' 'bios.syslinux')
+# El orden es deliberado: mkarchiso 92-1 compone los argumentos de xorriso
+# recorriendo este array; BIOS debe definirse antes de -eltorito-alt-boot
+# para generar la entrada El Torito UEFI.
+bootmodes=('bios.syslinux' 'uefi.systemd-boot')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"

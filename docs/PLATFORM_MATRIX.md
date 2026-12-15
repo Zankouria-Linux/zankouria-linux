@@ -146,6 +146,38 @@ Notas verificadas:
 - Los frameworks deben validar arquitecturas por wheel; la matriz se regenera, no se asume.
 - Ninguna combinación NVIDIA está `Hardware Tested` en el proyecto.
 
+## 8. Matriz de hardware físico
+
+| ID | Equipo | BIOS/UEFI | GPU Intel UHD 620 | GPU NVIDIA MX150 | Kernel probado | Arranque | Escritorio live | Instalador | Instalación | Estado |
+|---|---|---|---|---|---|---|---|---|---|---|
+| HW-001 | Lenovo ThinkPad T480s | PASS físico (USB directa y Ventoy); modo de firmware no documentado | Pendiente de confirmar con `lspci -nnk` | Pendiente de confirmar; no asumir presencia | 7.3.8-arch1-1 (ISO corregida) | PASS — initramfs cargado; USB directa y Ventoy | PASS — KDE Plasma con tema Zankouria; idioma inglés | No probado | No probada | VALIDATED (física, 2026-12-14) |
+
+Validación física registrada el **2026-12-14** con la ISO corregida
+`zankouria-linux-0.1.0-x86_64.iso` (SHA-256
+`0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, UUID
+`2026-12-14-20-10-28-00`, archiso `92-1`, commit de referencia
+`e3d06472601ccbe6f137d732809233c63dd74667`):
+
+- ThinkPad T480s, USB grabada directamente: **PASS**.
+- ThinkPad T480s, Ventoy: **PASS**.
+- Carga de initramfs y entrada al escritorio KDE Plasma: **PASS**.
+- Tema visual de Zankouria aplicado correctamente.
+- Idioma predeterminado observado: inglés; se mantiene así.
+
+La validación aplica exclusivamente a la unidad ThinkPad T480s probada; no afirma
+compatibilidad universal con equipos UEFI ni con otros ThinkPad. No están documentados la
+versión exacta de Ventoy, el modo de firmware utilizado ni el estado de Secure Boot, ni la GPU
+mediante `lspci -nnk`.
+
+El estado no implica compatibilidad universal. La GPU Intel y la MX150 se registran por
+separado; cualquier declaración de soporte exige evidencia física del equipo. QEMU no
+certifica hardware y la prueba física no sustituye las pruebas virtualizadas.
+
+Estado de validación en QEMU (2026-12-14): **BIOS QEMU PASS** (normal y serial-debug),
+**UEFI QEMU CD-ROM PASS** y **UEFI QEMU USB emulado PASS**, todos hasta el entorno live con
+SDDM/KWin activos. La captura del escritorio KDE de la ISO corregida en QEMU/OVMF está en
+`docs/assets/screenshots/zk040-qemu-kde-desktop.png`.
+
 ## Relación con otros documentos
 
 - Estrategia y limitaciones por fabricante: [GPU_SUPPORT.md](GPU_SUPPORT.md)
