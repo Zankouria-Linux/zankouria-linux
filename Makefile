@@ -19,7 +19,8 @@ help:
 	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
-	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_DIR (snapshot D) o, solo para prueba,"
+	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR y"
+	@echo "         ZANKOURIA_ARCH_SNAPSHOT_LOCK (snapshot D) o, solo para prueba,"
 	@echo "         ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE)."
 
 deps:
