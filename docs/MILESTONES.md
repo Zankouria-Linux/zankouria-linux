@@ -27,6 +27,8 @@ del instalador no sustituye la prueba con la red desconectada.
 
 ## Gates de separación y publicación
 
+### Criterios y procedimiento normativo
+
 La separación se ejecuta por gates. Ningún gate se declara verde por documentación: cada uno
 requiere evidencia ejecutada por el agente de repositorios.
 
@@ -88,12 +90,35 @@ publicar solo se inspecciona la configuración.
 **Cierre de M0.** El propietario aprueba los informes de Gate 0-3. ZK-006 y ZK-007 quedan
 completados. Hasta entonces M0 sigue PARTIAL.
 
+### Estado y evidencia histórica (reconciliación post-PR #2)
+
+Los procedimientos anteriores siguen siendo los criterios normativos. La aprobación histórica de
+un Gate no modifica su definición ni demuestra por sí sola el cumplimiento de todos los
+criterios de ZK-006.
+
+| Gate | Estado histórico | Evidencia disponible | Evidencia o criterio pendiente |
+|---|---|---|---|
+| Gate 0 | Verificado | Cuenta activa, scopes `repo`/`workflow`, push dry-run en tres remotos sin refs | Sin re-ejecución necesaria |
+| Gate 1 | Aprobado históricamente | Auditoría de solo lectura aprobada; inventarios 42/43/49/50 reconciliados según resultado histórico; transferencia completa; workspace, autoría, SSH y fast-forward verificados | Informe detallado con mapeo SHA/ramas/rutas/ancestros y diferencias sin versionar en el repo; conservar/versionar la evidencia |
+| Gate 2 | Aprobado históricamente | `make check-deps`/`make deps`/`make validate`; build en copia aislada; 27 tests; cobertura 96% en `zankourialib` | El resumen no demuestra publicación SSH de packages/branding, prueba de `dependencies.lock` desde clon limpio, firma `release-branding` dentro de DB `release-packages`, keyring certificado por raíz ni ausencia de `TrustAll`; conservar/verificar acta formal sin redefinir el Gate |
+| Gate 3 | Aprobado técnicamente con observaciones | Merge de PR #1 en main `e3d0647` (run `49343980322`, evento push, SUCCESS); PR #2 fusionado en `7091227` con runs `49406146301`/`49406186640`/`49463806331` SUCCESS | No hay tags de release publicados; validación de tres repositorios, artefactos, firmas y manifiesto no consta completa; conservar/versionar observaciones |
+| Cierre M0 | Pendiente | Propietario no ha aprobado el cierre formal; ZK-006 y ZK-007 no están completados | ZK-006 PARTIAL, ZK-007 PARTIAL, tareas de fundación y aprobación del propietario |
+
+`ZK-001` está PARTIAL (tags de release o excepción formal pendientes; transporte observado:
+fetch HTTPS + push SSH en Linux, clones HTTPS en `deps/`). `ZK-006` está PARTIAL por la evidencia
+formal pendiente; no se revocan las aprobaciones históricas de Gate 1/2/3.
+
 ## M0: Fundación, identidad y separación de repositorios
 
 **Objetivo:** proyecto coherente, con tres repositorios coordinados.
-**Estado:** PARTIAL. Rebranding, assets, documentación y paquetes completados. La separación
-externa ya publicó repositorios y `dependencies.lock`; Gates 1-3 siguen pendientes. Quedan restos
-locales de `packages/` y un `.asc` ignorado que deben auditarse.
+**Estado:** PARTIAL. Rebranding, assets, documentación, paquetes y separación publicados;
+Gates 0-3 aprobados históricamente (Gate 3 técnicamente con observaciones), pero con evidencia
+formal pendiente de conservar/verificar (ver tabla de Gates). ZK-001 está PARTIAL por tags de
+release/excepción formal; ZK-006 está PARTIAL por informe detallado y criterios formales de
+Gate 2 sin evidencia suficiente; ZK-007 sigue PARTIAL por el manifiesto/contrato de artefactos.
+La documentación post-PR #2 se reconcilió en esta rama. Quedan restos locales ignorados de
+`packages/` y un `.asc` de desarrollo auditado y excluido del contenido publicado. El cierre
+formal de M0 requiere ZK-006/ZK-007, las tareas de fundación restantes y aprobación del propietario.
 
 **Tareas:** ZK-001, ZK-002, ZK-003, ZK-004, ZK-005, ZK-006, ZK-007.
 **Repositorios:** linux, branding y coordinación externa.
@@ -118,16 +143,33 @@ locales de `packages/` y un `.asc` ignorado que deben auditarse.
 7. La documentación no contiene afirmaciones no verificadas ni identificador anterior.
 8. El propietario aprueba los informes y cierra M0.
 
+### Estado actual frente a las condiciones de cierre de M0
+
+- Condiciones 1-4: aprobaciones históricas conservadas (Gate 0 verificado; Gate 1/2 aprobados;
+  Gate 3 aprobado técnicamente con observaciones), pero con evidencia formal pendiente de
+  conservar/verificar según la tabla de Gates (especialmente Gate 2 y el informe detallado de
+  Gate 1).
+- Condición 5: ZK-006 permanece PARTIAL; no se cumple el reporte formal versionado de
+  inventarios/SHA, `.asc`/convivencia de firmas y la dependencia ZK-001 está PARTIAL.
+- Condición 6: ZK-007 permanece PARTIAL; manifiesto, feed y verificación de firmas pendientes.
+- Condición 7: reconciliación documental en curso en esta rama; ZK-004 sigue PARTIAL.
+- Condición 8: aprobación y cierre formal del propietario pendientes.
+
 ## Bloqueos de 0.1 frente a bloqueos futuros
 
 | Bloqueo | 0.1 | Futuro |
 |---|---|---|
-| Separación de repositorios y Gates 0-3 | Sí | No |
-| Compatibilidad en hardware distinto del T480s validado (ZK-049) | Sí | No |
+| Separación de repositorios y Gates 0-3 | No (aprobados históricamente; evidencia formal pendiente de conservar/verificar) | No |
+| Evidencia formal de ZK-006 y tags/transporte de ZK-001 | Sí | No |
+| Contrato de artefactos ZK-007 | Sí | No |
+| Build chroot limpio ZK-020 (orquestación Linux + colaboración packages/branding) y reproducibilidad ZK-023/ZK-041 | Sí | No |
+| Compatibilidad en hardware distinto del T480s validado (ZK-049, M4) | Sí | No |
 | Instalación ZK-048/ZK-010 | Sí | No |
 | Claves de producción ZK-030 | Sí | No |
 | Repo remoto y snapshot ZK-031/ZK-032 | Sí | No |
-| CI remota ZK-150 | Sí para publicar | No |
+| Firma de ISO ZK-042 | Sí | No |
+| CI de paquetes ZK-150 | No (completado para el workflow actual) | No |
+| CI de ISO/arranque ZK-152 | Sí para release verificada | No |
 | Calamares ZK-043 | No si archinstall pasa | Sí como alternativa |
 | NVIDIA 580 ZK-114 | No | Sí |
 | Revisión legal NVIDIA ZK-118 | No | Sí |
@@ -141,18 +183,28 @@ ZK-114 y ZK-118 no bloquean M0-M4; su alcance está fuera de 0.1.
 | Nivel | Estado |
 |---|---|
 | Workflow configurado | Sí, `.github/workflows/ci.yml` |
-| Equivalente local | `make validate`, 27 unitarias, integración, BIOS 7/7 y capturas |
-| Ejecución remota GitHub Actions | Nunca ejecutada; se exige en Gate 3, no antes de publicar linux |
-| CI validada | No; Gate 3 ejecuta desde un clon limpio |
-| Bloqueo | Gates 2-3 y ejecución remota |
+| Merge de PR #1 en main `e3d0647` (evento push) | Run `49343980322`, SUCCESS |
+| PR #2 push `a89b5e1` | Run `49406146301`, SUCCESS |
+| PR #2 pull_request `a89b5e1` | Run `49406186640`, SUCCESS |
+| Merge PR #2 en main `7091227` (evento push) | Run `49463806331`, SUCCESS |
+| Alcance del workflow | Validación de paquetes, 27 unitarias, cobertura, build de paquetes y artefactos en contenedor Arch |
+| Cobertura ausente | No construye ISO, no arranca QEMU, no ejecuta tests estáticos de ISO, no firma artefactos y no ejecuta pruebas físicas ni reproducibilidad |
+| Evidencia local/física separada | `make validate`, 27 unitarias, integración, BIOS 7/7, capturas, QEMU BIOS/UEFI y validación física T480s documentada; no forma parte del workflow remoto |
 
-No se declara CI validada por tener el archivo YAML ni por pruebas locales. La configuración
-puede inspeccionarse antes de publicar; la evidencia de ejecución remota corresponde a Gate 3.
+La CI remota de validación/paquetes está verde. No sustituye las pruebas estáticas de ISO
+(`tests/static/test_iso_boot_entries.py`, 10 casos aún no enlazados en `Makefile`/CI; requieren
+`SOURCE_DATE_EPOCH=1797279028` y `ZANKOURIA_ISO` para ejecutar los 3 casos de ISO, sin esas
+variables son 7 ejecutados y 3 omitidos), las pruebas QEMU BIOS/UEFI ni la validación física
+del T480s. `ZK-150` está COMPLETED para el workflow actual; `ZK-152` (CI de ISO y arranque)
+sigue NOT STARTED.
 
 ## M1: Sistema base instalable
 
 **Objetivo:** sistema instalado que arranca, configura red, usuario y servicios.
-**Estado:** NOT STARTED. Solo existe el live.
+**Estado:** PARTIAL. Existen avances parciales en tareas base (ZK-011, ZK-012, ZK-014, ZK-015)
+y el live es funcional, pero la instalación automatizada en `qcow2`, el primer arranque
+instalado y los criterios del hito siguen sin validar; el hito no está cumplido. Se usa PARTIAL
+en lugar de NOT STARTED para no ocultar el trabajo parcial existente.
 
 **Tareas:** ZK-010, ZK-011, ZK-012, ZK-013, ZK-014, ZK-015.
 **Repositorios:** linux (integración), packages (base).
@@ -162,52 +214,68 @@ puede inspeccionarse antes de publicar; la evidencia de ejecución remota corres
 - `zankouria doctor` sin errores en instalado.
 - Kernel y LTS con entradas de arranque.
 - Usuario instalado sin autologin ni contraseña vacía.
-**Riesgo:** archinstall/Calamares y UEFI.
+**Riesgo:** `archinstall` y UEFI; Calamares fuera de 0.1.
 
 ## M2: Repositorios, firmas y snapshots
 
 **Objetivo:** paquetes de Zankouria verificables y reproducibles desde red.
-**Estado:** PARTIAL. Repo local con clave de desarrollo.
+**Estado:** PARTIAL. Repo local con clave de desarrollo. Exploración de ZK-020 validada en
+contenedor Arch con `devtools 1.5.3-1`, `mkarchroot` y `makechrootpkg --syncdeps`: seis
+paquetes, dos ejecuciones y pruebas, sin integración versionada ni repositorios Arch fijados a
+snapshots. ZK-020 tiene orquestación primaria en `zankouria-linux` con colaboración de
+`zankouria-packages` (PKGBUILDs/dependencias) y `zankouria-branding` (paquetes de marca).
+ZK-021 tiene CI de packages verde para tests/validación (y validación de branding separada),
+sin build de paquetes ni publicación de artefactos. Faltan claves, keyring, repositorio remoto,
+snapshots y verificación de firmas de producción (ZK-007/ZK-030/ZK-031/ZK-032/ZK-034).
 
 **Tareas:** ZK-020, ZK-021, ZK-030, ZK-031, ZK-032, ZK-033, ZK-034, ZK-035.
-**Repositorios:** packages.
+**Repositorios:** linux (orquestación de ZK-020), packages (PKGBUILDs, repo, claves, snapshots), branding (paquetes de marca).
 **Dependencias:** M0.
 **Criterios de aceptación:**
 - Clave de producción y keyring.
 - `pacman -S` desde repo remoto en chroot limpio.
 - Firma inválida rompe CI.
 - Snapshot medido y rollback probado.
-**Riesgo:** custodia de claves y coste de almacenamiento.
+**Riesgo:** custodia de claves y coste de almacenamiento; reproducibilidad binaria no demostrada.
 
 ## M3: Primera ISO pública
 
 **Objetivo:** ISO que arranca en BIOS y UEFI y se puede verificar.
-**Estado:** PARTIAL. BIOS/UEFI validados en QEMU y ThinkPad T480s físico (USB directa y Ventoy, KDE Plasma); faltan publicación, firma y reproducibilidad de la ISO.
+**Estado:** PARTIAL. ZK-040 COMPLETED: BIOS/UEFI live validados en QEMU (CD-ROM y USB) y
+ThinkPad T480s físico HW-001 (USB directa y Ventoy, KDE Plasma); captura versionada. Faltan
+publicación, firma criptográfica de la ISO (ZK-042), reproducibilidad (ZK-041) y compatibilidad
+en hardware distinto del T480s. ZK-049 se traslada íntegramente a M4 para la matriz del sistema
+instalado y filesystems; así se elimina el ciclo M3↔M4 sin eliminar sus criterios. La ISO 0.1 no
+está lista para release.
 
-**Tareas:** ZK-040, ZK-041, ZK-042, ZK-049.
+**Tareas:** ZK-040, ZK-041, ZK-042.
 **Repositorios:** linux, con claves de packages.
 **Dependencias:** M2.
 **Criterios de aceptación:**
-- BIOS y UEFI verdes en QEMU.
+- BIOS y UEFI verdes en QEMU (evidencia live de ZK-040; la matriz instalada queda en ZK-049/M4).
 - Checksum y firma publicados.
 - Build reproducible al menos una vez.
-**Riesgo:** compatibilidad OVMF/archiso y hardware.
+**Riesgo:** compatibilidad OVMF/archiso y hardware; QEMU no certifica hardware.
 
 ## M4: Instalador y escritorio
 
 **Objetivo:** instalación completa con `archinstall`, primer arranque y escritorio operativo. Calamares queda fuera de 0.1.
-**Estado:** NOT STARTED. `archinstall` sin prueba; Calamares experimental.
+**Estado:** PARTIAL. Existen avances parciales (ZK-047, ZK-060, ZK-068, ZK-085; ZK-061
+NEEDS VALIDATION; ZK-049 PARTIAL), pero `archinstall` está incluido en la ISO sin prueba de
+instalación y el primer arranque instalado sigue sin validar; los criterios del hito no se
+cumplen. Se usa PARTIAL en lugar de NOT STARTED para no ocultar el trabajo parcial.
 
-**Tareas:** ZK-046, ZK-047, ZK-048, ZK-060, ZK-061, ZK-068, ZK-085.
-**Fuera de 0.1:** ZK-043, ZK-044, ZK-045 (Calamares experimental).
+**Tareas:** ZK-047, ZK-048, ZK-049, ZK-060, ZK-061, ZK-068, ZK-085.
+**Fuera de 0.1:** ZK-043, ZK-044, ZK-045 (Calamares experimental) y ZK-046 (perfiles AI/ML, Developer, Gaming y Full, fases posteriores M5-M9).
 **Repositorios:** linux (instalador), packages (metas), branding (tema y SDDM).
 **Dependencias:** M1, M3.
 **Criterios de aceptación:**
 - Instalación en QCOW2 con NIC desconectada usando `archinstall`.
 - Primer arranque, KDE, SDDM, keyring, repo y `zankouria doctor`.
 - Test automatizado de instalación.
+- Matriz ZK-049 de arranque BIOS/UEFI y filesystems ext4/Btrfs del sistema instalado.
 - Calamares no está en la ISO de 0.1.
-**Riesgo:** archinstall y módulos Arch; Calamares fuera de alcance.
+**Riesgo:** archinstall y módulos Arch; Calamares y perfiles futuros fuera de alcance 0.1.
 
 ## M5: Estación de desarrollo
 
@@ -256,7 +324,9 @@ No forma parte de 0.1.
 
 ## Matriz de tareas por repositorio y hito
 
-Cada tarea aparece una sola vez. La suma coincide con el backlog de 93 tareas.
+Cada tarea aparece una sola vez. La suma coincide con el backlog de 93 tareas. La matriz asigna
+ZK-020 a Linux por su orquestación primaria (con colaboración de packages/branding), ZK-049 a M4
+para la matriz del sistema instalado y mantiene ZK-046 en M4 como tarea futura fuera de 0.1.
 
 | Tarea | Repositorio | Hito | Estimación |
 |---|---|---|---|
@@ -273,7 +343,7 @@ Cada tarea aparece una sola vez. La suma coincide con el backlog de 93 tareas.
 | ZK-013 | linux | M1 | 8-16 h |
 | ZK-014 | linux | M1 | 4-8 h |
 | ZK-015 | linux | M1 | 8-12 h |
-| ZK-020 | packages | M2 | 8-12 h |
+| ZK-020 | linux | M2 | 8-12 h |
 | ZK-021 | packages | M2 | 6-10 h |
 | ZK-022 | packages | M2 | 16-24 h |
 | ZK-023 | packages | M2 | 16-24 h |
@@ -289,7 +359,7 @@ Cada tarea aparece una sola vez. La suma coincide con el backlog de 93 tareas.
 | ZK-040 | linux | M3 | 16-32 h |
 | ZK-041 | linux | M3 | 16-24 h |
 | ZK-042 | linux | M3 | 6-10 h |
-| ZK-049 | linux | M3 | 12-20 h |
+| ZK-049 | linux | M4 | 12-20 h |
 | ZK-043 | packages | M4 | 24-40 h |
 | ZK-044 | linux | M4 | 16-24 h |
 | ZK-045 | linux | M4 | 16-24 h |
@@ -363,12 +433,12 @@ envolvente de planificación de M0-M4, que incluye pruebas, revisión e incertid
 |---|---|---|---|---|
 | M0 | 43-80 h | 0 | 8-12 h | 51-92 h |
 | M1 | 36-60 h | 16-24 h | 0 | 52-84 h |
-| M2 | 0 | 158-246 h | 0 | 158-246 h |
-| M3 | 50-86 h | 0 | 0 | 50-86 h |
-| M4 total (incluye Calamares experimental) | 70-110 h | 36-60 h | 12-24 h | 118-194 h |
-| M4 0.1 (archinstall, sin Calamares) | 38-62 h | 12-20 h | 12-24 h | 62-106 h |
-| **M0-M4 puntual (incluye experimental)** | **199-336 h** | **210-330 h** | **20-36 h** | **429-702 h** |
-| **M0-M4 0.1 (sin Calamares)** | **167-288 h** | **186-290 h** | **20-36 h** | **373-614 h** |
+| M2 | 8-12 h | 150-234 h | 0 | 158-246 h |
+| M3 | 38-66 h | 0 | 0 | 38-66 h |
+| M4 total (incluye Calamares experimental y perfiles futuros ZK-046) | 82-130 h | 36-60 h | 12-24 h | 130-214 h |
+| M4 0.1 (archinstall, sin Calamares ni perfiles futuros) | 50-82 h | 0 | 12-24 h | 62-106 h |
+| **M0-M4 puntual (incluye experimental)** | **207-348 h** | **202-318 h** | **20-36 h** | **429-702 h** |
+| **M0-M4 0.1 (sin Calamares ni perfiles futuros)** | **179-308 h** | **174-270 h** | **20-36 h** | **373-614 h** |
 | **Envolvente** |  |  |  | **637-1106 h** |
 
 M0 incluye ZK-006 y ZK-007. El trabajo puntual de 0.1, con `archinstall` y sin Calamares, es

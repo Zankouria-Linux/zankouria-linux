@@ -5,6 +5,12 @@ Una ADR solo pasa a `Approved` cuando sus criterios de aceptación se cumplen.
 
 Resumen: **13 Approved** (0001-0007, 0011, 0012, 0015, 0016, 0017, 0018), **5 Pending** (0008, 0009, 0010, 0013, 0014).
 
+> Nota de estado posterior (2026-12-15): estas ADRs conservan el contexto y las decisiones de su
+> aprobación. Los Gates 0-3 fueron aprobados históricamente (Gate 3 técnicamente, con
+> observaciones documentadas); PR #1 y PR #2 están fusionados en `main` (`7091227`). El estado
+> operativo reconciliado está en [PROJECT_STATUS.md](PROJECT_STATUS.md) y
+> [MILESTONES.md](MILESTONES.md). Esta nota no modifica ninguna decisión ADR.
+
 ---
 
 ## ADR-0001: Arch Linux como upstream

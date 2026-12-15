@@ -1,8 +1,16 @@
 # Estado de implementación
 
-Actualizado: 2026-12-14. Workspace: `/mnt/PERSONAL/DOCUMENTOS/Linux/Zankouria Linux`.
-Rama de trabajo `zk-020/devtools-chroot`, HEAD `e3d06472601ccbe6f137d732809233c63dd74667`;
-`main` no se modificó. Cambios locales sin commit; este documento no reconcilia Git.
+Actualizado: 2026-12-15, tras el merge del PR #2.
+
+- Workspace: local del propietario (ruta del equipo omitida).
+- Rama canónica: `main`.
+- HEAD: `709122771ec2adbfb889e0056e06b7f69470766f`.
+- `origin/main`: `709122771ec2adbfb889e0056e06b7f69470766f`.
+- Working tree de `main`: limpio.
+- PR #1 fusionado en `e3d06472601ccbe6f137d732809233c63dd74667`.
+- PR #2 fusionado en `709122771ec2adbfb889e0056e06b7f69470766f`.
+- La rama `zk-020/devtools-chroot` (`a89b5e1`) fue integrada; su nombre no implica que ZK-020
+  esté completada.
 
 El estado detallado está en [PROJECT_STATUS.md](PROJECT_STATUS.md); las tareas en
 [TASK_BACKLOG.md](TASK_BACKLOG.md); los hitos en [MILESTONES.md](MILESTONES.md).
@@ -11,91 +19,120 @@ El estado detallado está en [PROJECT_STATUS.md](PROJECT_STATUS.md); las tareas 
 
 | Artefacto | Valor |
 |---|---|
-| ISO | `/home/carlos/.cache/zk040-iso-build.4O8tgV/out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB; no publicada) |
+| ISO | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB; conservada localmente; no publicada) |
 | SHA-256 | `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122` |
 | UUID Archiso | `2026-12-14-20-10-28-00` |
-| Commit de referencia | `e3d06472601ccbe6f137d732809233c63dd74667` |
+| Commit de referencia de construcción | `e3d06472601ccbe6f137d732809233c63dd74667` (correcciones y validación integradas después por PR #2, `7091227`) |
 | Archiso | `92-1` |
 | Paquetes | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
 | Repositorio | `out/repo/x86_64/zankouria.db.tar.zst`, firmado con clave dev |
 | Capturas | `docs/screenshots/`; `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
 
-Los paquetes base y de marca ahora se construyen desde `deps/zankouria-packages` y
-`deps/zankouria-branding`, fijados por `dependencies.lock`. Las ISO antiguas
-`8e3f80f6...` y `1407d25b...` se conservan como evidencia histórica y no son la referencia
-de las pruebas nuevas de ZK-040.
+Los paquetes base y de marca se construyen desde `deps/zankouria-packages` y
+`deps/zankouria-branding`, fijados por `dependencies.lock`. Las ISO antiguas `8e3f80f6...` y
+`1407d25b...` se conservan como evidencia histórica y no son la referencia de las pruebas
+nuevas de ZK-040. Los logs y artefactos temporales de construcción/pruebas fueron eliminados
+en la limpieza posterior al merge; no se afirma que sigan disponibles.
 
 ## Evidencia
 
-| Prueba | Estado | Archivo |
+| Prueba | Estado | Evidencia persistente/documentada |
 |---|---|---|
-| 27 pruebas unitarias | Passed en local | `tests/unit/test_cli.py` |
+| 27 pruebas unitarias | Passed en local y Gate 2 | `tests/unit/test_cli.py` |
+| Cobertura | 96% en `zankourialib` (Gate 2) | Ejecución histórica de Gate 2; CI ejecuta `make test-coverage` |
 | Instalación/eliminación/reinstalación | Passed en local | `tests/integration/run.sh` |
 | BIOS QEMU 7/7 | Passed antes de la separación | `out/logs/boot-test-bios.md` |
-| BIOS/UEFI QEMU | Passed en QEMU (normal, serial-debug, CD-ROM y USB; live con SDDM/KWin) | `/home/carlos/.cache/zk040-iso-tests/` |
-| ThinkPad T480s HW-001 | Passed físico (USB directa y Ventoy; initramfs y KDE Plasma con tema Zankouria) | Validación del propietario, 2026-12-14; ISO `0c1f2724...` |
+| BIOS/UEFI QEMU ISO corregida | Passed (normal, serial-debug, CD-ROM y USB; live con SDDM/KWin) | Resultado documentado; logs temporales eliminados en la limpieza; captura PNG versionada |
+| ThinkPad T480s HW-001 | VALIDATED físico (USB directa y Ventoy; initramfs y KDE Plasma con tema Zankouria) | Validación del propietario, 2026-12-14; ISO `0c1f2724...`; aplica solo a la unidad probada |
 | Instalación a disco | Not Tested | Sin flujo automatizado |
+| Primer arranque instalado | Not Tested | Sin flujo automatizado |
 | Tema oscuro en apps Qt | Passed | `docs/screenshots/` |
 | SDDM | Not Tested | Sin captura |
 | KDE Plasma en QEMU | Passed; captura del escritorio principal | `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
-| CI remota | No validada | Workflow actualizado, sin evidencia de ejecución |
-| Reproducibilidad | Not Tested | Sin `makerepropkg` |
+| CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main` | Runs `49343980322`, `49406146301`, `49406186640`, `49463806331` |
+| Pruebas estáticas ISO | 10 casos requieren `SOURCE_DATE_EPOCH=1797279028` y `ZANKOURIA_ISO=out/iso/zankouria-linux-0.1.0-x86_64.iso`; sin variables 7 OK + 3 omitidos; no integrados en `Makefile`/CI | `tests/static/test_iso_boot_entries.py` |
+| Reproducibilidad | Not Tested | Sin `makerepropkg` ni build reproducible; ZK-023/ZK-041 pendientes |
+
+Comando exacto de las pruebas estáticas ISO (10 tests sin omisiones):
+
+```bash
+SOURCE_DATE_EPOCH=1797279028 \
+ZANKOURIA_ISO="out/iso/zankouria-linux-0.1.0-x86_64.iso" \
+python3 -m unittest discover -s tests/static -p 'test_*.py' -v
+```
+
+Sin esas variables el resultado no es equivalente: se ejecutan 7 tests y se omiten 3 por no
+disponer de la ISO/UUID esperados.
 
 ## CI
 
 | Nivel | Estado |
 |---|---|
 | Workflow configurado | Sí, `.github/workflows/ci.yml` |
-| Equivalente local | Validación, 27 unitarias, integración, BIOS 7/7 y capturas |
-| Ejecución remota | Sin evidencia; se exige en Gate 3 |
-| CI validada | No; Gate 3 desde clon limpio |
+| Merge de PR #1 en main `e3d0647` (evento push) | Run `49343980322`, SUCCESS |
+| PR #2 push `a89b5e1` (evento push) | Run `49406146301`, SUCCESS |
+| PR #2 pull_request `a89b5e1` | Run `49406186640`, SUCCESS |
+| Merge PR #2 en main `7091227` (evento push) | Run `49463806331`, SUCCESS |
+| Alcance | Validación, 27 unitarias, cobertura, build de paquetes y artefactos en contenedor Arch |
+| Cobertura de la CI | No construye ISO, no arranca QEMU, no ejecuta tests estáticos, no firma artefactos, no cubre reproducibilidad ni pruebas físicas |
+
+La CI remota de paquetes/validación está verde. No sustituye las pruebas estáticas de ISO
+(`tests/static/test_iso_boot_entries.py`, 10 casos con variables de entorno; sin
+`ZANKOURIA_ISO` se omiten 3 y se ejecutan 7), las pruebas QEMU BIOS/UEFI ni la validación
+física del T480s. `ZK-150` está COMPLETED para el workflow actual; `ZK-152` sigue NOT STARTED.
 
 ## Repositorios
 
 ### Estado local actual
 
-- Rama canónica `main`: `e3d06472601ccbe6f137d732809233c63dd74667` (merge del PR #1).
-- Rama activa de trabajo: `zk-020/devtools-chroot`, HEAD `e3d06472601ccbe6f137d732809233c63dd74667`, con cambios locales sin confirmar.
-- No se consultaron referencias remotas ni se actualizó información de GitHub durante la actualización ZK-040.
+- Rama canónica `main`: `709122771ec2adbfb889e0056e06b7f69470766f` (merge del PR #2).
+- Working tree de `main`: limpio.
+- Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`.
+- `dependencies.lock` fija packages en `de681ebb...` y branding en `c91df2d7...`; clones
+  detached y limpios en `deps/`.
+- Gates 0-3 aprobados históricamente, con evidencia formal pendiente de conservar/verificar:
+  Gate 0 verificado; Gate 1 y Gate 2 aprobados; Gate 3 aprobado técnicamente con observaciones.
+  La aprobación de Gates no cierra M0.
+- Observaciones de transporte: `origin` de Linux tiene fetch HTTPS y push SSH alias
+  `github-zankouria`; los clones de `deps/` usan HTTPS. No hay tags de release publicados.
+- ZK-001 PARTIAL (tags/transporte), ZK-006 PARTIAL (informe detallado y criterios formales de
+  Gate 2 pendientes), ZK-007 PARTIAL.
 
-### Registro histórico de la auditoría de separación
+### Responsabilidades por repositorio
 
-La separación externa dejó evidencia y Gate 0 quedó verificado en solo lectura. Las referencias
-a `26f2057`, `main` y `origin/main` en este bloque pertenecen a ese registro histórico y no
-representan el estado local actual descrito arriba:
+- `zankouria-linux`: orquestación de construcción/chroot/ISO, `scripts/build-packages.sh`,
+  `scripts/iso-build-inner.sh`, `Makefile`, CI del sistema y pruebas de sistema. ZK-020 tiene
+  aquí su orquestación primaria.
+- `zankouria-packages`: PKGBUILDs, fuentes, metadatos, dependencias de paquetes, tests,
+  repositorio binario, snapshots, SBOM y firma. Colabora en ZK-020 validando PKGBUILDs y
+  dependencias.
+- `zankouria-branding`: activos de marca, tema KDE, wallpapers, PKGBUILDs de branding y su
+  validación. Colabora en ZK-020 asegurando los paquetes de marca.
 
-- `zankouria-linux` en `main` = `origin/main` = `26f2057`; único worktree; un solo remoto.
-- Ramas locales `main` y dos ramas heredadas: `02dd461` (nombre con identificador anterior, no
-  publicar) y `feature/zankouria-rebrand` (`601d2a3`); solo `origin/main` publicada; sin tags.
-- `dependencies.lock` con `zankouria-packages` en `de681ebb...` y `zankouria-branding` en `c91df2d7...`.
-- `deps/zankouria-packages` y `deps/zankouria-branding` son clones detached, limpios.
-- `deps/zankouria-packages` ya contiene `packages/keyring` y `packages/tools`.
-- `branding/` ausente del repo linux.
-- Restos locales en `packages/keyring` y `packages/tools`; un `.asc` residual ignorado.
-- Inventarios 42, 43 y 49 observados sin reconciliar.
-- Gate 0: dos cuentas autenticadas; push dry-run permitido en los tres remotos sin crear refs.
-- SSH: alias `github-zankouria` verificado con clave ED25519 y acceso a los tres repos; el remoto actual de linux sigue en HTTPS y debe corregirse antes de publicar.
-- `origin/main` = `main` = `26f2057`; publicación futura debe ser fast-forward, sin commits remotos ausentes.
-- `keyring`/`tools`/`core`/`tests/unit`: `1970fc3` los retiró de linux; árboles idénticos a commits de packages y transferencia completa confirmada. Gate 2 documenta no-op, no reimporta y conserva `de681eb` (shebang en tres PKGBUILDs). Solo quedan `.asc` y `__pycache__` ignorados.
-- Autoría: ID GitHub `19987006` = Garnica1999; distinguir autor, committer y pusher. El push SSH se autentica como Zankouria-Linux sin exigir `.author.login` coincidente.
-- Inventarios 42/43/49: reconciliación pendiente por SHA completo, ramas y ancestros; no se cierra por tener el workspace canónico.
+### Resultado de Gates (histórico y brechas)
 
-En el registro histórico de esa auditoría quedaban pendientes: Gate 1 inventario y congelación
-(no congelar hasta el commit de los ocho documentos tras aprobación de Garnica1999; repetir
-inventario); Gate 2 publicación de packages/branding; Gate 3 publicación de linux y CI remota.
-No ejecutar Gate 2 ni Gate 3 hasta aprobar el informe de Gate 1. `dependencies.lock` fija
-repositorios, no es un manifiesto de artefactos ni sustituye checksums o firmas. La convivencia
-de firmas `release-branding` / `release-packages` se verifica en Gate 2.
+| Gate | Estado histórico | Evidencia resumida | Pendiente real |
+|---|---|---|---|
+| Gate 0 | Verificado | Cuentas, scopes y push dry-run sin refs | Sin re-ejecución necesaria |
+| Gate 1 | Aprobado históricamente | Inventarios 42/43/49/50 reconciliados según resultado histórico; transferencia completa; workspace, autoría, SSH y fast-forward | Acta detallada con mapeo SHA/ramas/rutas/ancestros sin versionar; conservar/versionar |
+| Gate 2 | Aprobado históricamente | `make check-deps`/`deps`/`validate`; build en copia aislada; 27 tests; cobertura 96% en `zankourialib` | El resumen no demuestra publicación SSH de packages/branding, lock desde clon limpio, firma `release-branding` dentro de DB `release-packages`, keyring por raíz ni ausencia de `TrustAll`; conservar/verificar sin redefinir criterios |
+| Gate 3 | Aprobado técnicamente con observaciones | Merge PR #1 en main `e3d0647` (run `49343980322`, evento push, SUCCESS); PR #2 en `7091227` con runs verdes | Sin tags de release; validación de tres repositorios, artefactos, firmas y manifiesto no consta completa |
+
+`dependencies.lock` fija repositorios, no es un manifiesto de artefactos ni sustituye checksums
+o firmas. La convivencia de firmas `release-branding` / `release-packages` con claves de
+producción y el manifiesto firmado siguen pendientes del bloque M2/ZK-007/ZK-030/ZK-034; el
+requisito formal de Gate 2 establecido por ADR-0016 no se elimina ni se traslada sin decisión
+formal.
 
 ## Milestones
 
 | Hito | Estado |
 |---|---|
-| M0 Fundación | PARTIAL: Gate 0 verificado; Gates 1-3 pendientes |
-| M1 Base instalable | NOT STARTED |
-| M2 Repos y firmas | PARTIAL: repo local con clave dev |
-| M3 ISO pública | PARTIAL: BIOS/UEFI verdes en QEMU y T480s físico; publicación, firma y reproducibilidad pendientes |
-| M4 Instalador y escritorio | NOT STARTED |
+| M0 Fundación | PARTIAL: Gates 0-3 aprobados históricamente con evidencia pendiente; ZK-001/ZK-006/ZK-007 PARTIAL; faltan tareas de fundación, cierre formal del propietario y evidencia de Gates |
+| M1 Base instalable | PARTIAL: tareas base parciales (ZK-011/ZK-012/ZK-014/ZK-015) y live funcional; instalación a disco y primer arranque instalado sin validar |
+| M2 Repos y firmas | PARTIAL: repo local con clave dev; ZK-020 explorado en chroot sin integración versionada (orquestación Linux + colaboración packages/branding); claves, snapshots y verificación de producción pendientes |
+| M3 ISO pública | PARTIAL: ZK-040 completado y HW-001 validado en el T480s probado; publicación, firma de ISO y reproducibilidad pendientes; ZK-049 trasladado a M4 |
+| M4 Instalador y escritorio | PARTIAL: avances parciales ZK-047/ZK-060/ZK-068/ZK-085 y ZK-061 NEEDS VALIDATION; `archinstall` sin prueba de instalación; ZK-048/ZK-049 pendientes; Calamares y ZK-046 fuera de 0.1 |
 | M5 Developer | NOT STARTED |
 | M6 AI/ML CPU | NOT STARTED |
 | M7 GPU AMD/Intel | NOT STARTED |
@@ -104,44 +141,85 @@ de firmas `release-branding` / `release-packages` se verifica en Gate 2.
 | M10 Beta | NOT STARTED |
 | M11 Estable | NOT STARTED |
 
+## Estado de ZK-020 (reconciliado)
+
+`ZK-020` no es `NOT STARTED`, pero tampoco `COMPLETED`: estado **PARTIAL**.
+
+- **Repositorio primario:** `zankouria-linux` (orquestación de `makechrootpkg`, chroot y
+  construcción del sistema en `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`,
+  `Makefile` y CI).
+- **Colaboración:** `zankouria-packages` (adaptar/validar PKGBUILDs y dependencias) y
+  `zankouria-branding` (asegurar paquetes de marca en el entorno de construcción).
+- **Validado en exploración:** contenedor Arch, `devtools 1.5.3-1`, `mkarchroot` y
+  `makechrootpkg --syncdeps`; construcción de seis paquetes; dos ejecuciones de build; pruebas
+  satisfactorias.
+- **No validado / pendiente:** integración versionada completa en scripts/Makefile/CI de Linux;
+  validación coordinada de PKGBUILDs/dependencias y paquetes de marca; fijación de repositorios
+  Arch rolling a snapshots; reproducibilidad binaria; evidencia persistente de los dos builds y
+  comparación de checksums.
+- **Criterio formal:** “Build funciona sin depender del host” se demostró experimentalmente en
+  el entorno aislado, pero no como solución integrada y repetible del repositorio. Por eso no
+  se marca `COMPLETED`.
+
 ## Evidencia ZK-040 (ISO de diagnóstico, 2026-12-14)
 
-- ISO: `/home/carlos/.cache/zk040-iso-build.4O8tgV/out/iso/zankouria-linux-0.1.0-x86_64.iso`
-- SHA-256: `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`
-- `SOURCE_DATE_EPOCH`: `1797279028` (`2026-12-14T20:10:28Z`), UUID `2026-12-14-20-10-28-00`
-- Commit de referencia: `e3d06472601ccbe6f137d732809233c63dd74667`
-- Herramientas: archiso `92-1`, xorriso `1.5.8.pl02`, QEMU `11.1.4`, edk2-ovmf `202611-1`, systemd `262.2-1`
-- El Torito: BIOS `0x00` y UEFI `0xEF` sin emulación; UEFI RBA `598016` = inicio de la ESP GPT `Appended2` (`2392064 × 512 / 2048`)
-- QEMU: BIOS normal, BIOS serial-debug (`ttyS0 tty0`), UEFI CD-ROM y UEFI USB emulado alcanzaron el entorno live con SDDM/KWin activos; BIOS/QEMU y UEFI/QEMU son evidencia virtual, no prueba de hardware físico.
-- Hardware físico (validación del propietario, 2026-12-14): ThinkPad T480s HW-001, USB grabada directamente **PASS** y Ventoy **PASS**; initramfs cargado, KDE Plasma con tema Zankouria y entrada al escritorio; idioma predeterminado observado inglés (se mantiene). No documentados: versión exacta de Ventoy, modo de firmware y estado de Secure Boot. La validación aplica exclusivamente al T480s probado.
-- Evidencia local QEMU: `/home/carlos/.cache/zk040-iso-tests/` (logs, comandos y capturas); captura de escritorio en `docs/assets/screenshots/zk040-qemu-kde-desktop.png`.
+- ISO persistente: `out/iso/zankouria-linux-0.1.0-x86_64.iso`.
+- SHA-256: `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`.
+- `SOURCE_DATE_EPOCH`: `1797279028` (`2026-12-14T20:10:28Z`), UUID `2026-12-14-20-10-28-00`.
+- Commit de referencia de construcción: `e3d06472601ccbe6f137d732809233c63dd74667`; cambios
+  de ZK-040 integrados por PR #2 en `7091227`.
+- Herramientas: archiso `92-1`, xorriso `1.5.8.pl02`, QEMU `11.1.4`, edk2-ovmf `202611-1`,
+  systemd `262.2-1`.
+- El Torito: BIOS `0x00` y UEFI `0xEF` sin emulación; UEFI RBA `598016` = inicio de la ESP GPT
+  `Appended2` (`2392064 × 512 / 2048`).
+- QEMU: BIOS normal, BIOS serial-debug (`ttyS0 tty0`), UEFI CD-ROM y UEFI USB emulado
+  alcanzaron el entorno live con SDDM/KWin activos; BIOS/QEMU y UEFI/QEMU son evidencia
+  virtual, no prueba de hardware físico.
+- Hardware físico (validación del propietario, 2026-12-14): ThinkPad T480s HW-001, USB grabada
+  directamente **PASS** y Ventoy **PASS**; initramfs cargado, KDE Plasma con tema Zankouria y
+  entrada al escritorio; idioma predeterminado observado inglés (se mantiene). No documentados:
+  versión exacta de Ventoy, modo de firmware ni estado de Secure Boot. La validación aplica
+  exclusivamente al T480s probado.
+- Los logs, comandos y capturas temporales de QEMU/captura fueron eliminados en la limpieza
+  post-merge. La evidencia persistente es la ISO local, la captura PNG versionada y los
+  resultados documentados.
 
 ## Captura del escritorio KDE en QEMU
 
 - Archivo: `docs/assets/screenshots/zk040-qemu-kde-desktop.png`
 - Fecha de captura: `2026-12-14` (`2026-12-14T21:41:02Z`)
 - SHA-256 del PNG: `5784ea14437692f0d92ef4cd600ded14eb10aa386ce762c61ab83ea21e1870f7`
-- ISO: `zankouria-linux-0.1.0-x86_64.iso`, SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, UUID `2026-12-14-20-10-28-00`
+- ISO: `zankouria-linux-0.1.0-x86_64.iso`, SHA-256
+  `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, UUID
+  `2026-12-14-20-10-28-00`
 - QEMU: `11.1.4`; máquina `q35`, KVM, 4096 MiB, 2 vCPU
 - Firmware: OVMF/UEFI `/usr/share/edk2/x64/OVMF.4m.fd` (`edk2-ovmf 202611-1`, normal, no Secure Boot)
 - Arranque: UEFI CD-ROM desde la ISO corregida
 - Resolución: `1280x800`
-- Entorno mostrado: escritorio principal de KDE Plasma (Wayland) de la sesión live `zankouria`, con panel, iconos y tema visual de Zankouria; no es SDDM, menú de arranque ni terminal
-- Evidencia de captura: `/home/carlos/.cache/zk040-desktop-capture/` (PPM original, PNG, log serie, comando QEMU y `desktop-capture.json`)
+- Entorno mostrado: escritorio principal de KDE Plasma (Wayland) de la sesión live
+  `zankouria`, con panel, iconos y tema visual de Zankouria; no es SDDM, menú de arranque ni
+  terminal
+- El directorio temporal de captura (PPM, log serie, comando QEMU y JSON) fue eliminado en la
+  limpieza; el PNG versionado y su SHA-256 son la evidencia persistente.
 - La captura es evidencia visual; no sustituye las pruebas funcionales ni certifica hardware físico.
 
 ## Bloqueadores de 0.1
 
-1. Gates 1-3 y ZK-006/ZK-007.
-2. Compatibilidad en hardware distinto del T480s validado (ZK-049).
-3. Instalación de referencia ZK-048/ZK-010 con `archinstall` offline.
-4. Claves de producción ZK-030.
-5. Repo remoto y snapshot ZK-031/ZK-032.
-6. CI remota ZK-150.
+1. Cierre de evidencia formal de ZK-006 y tags/transporte de ZK-001.
+2. Contrato de artefactos y manifiesto firmado ZK-007.
+3. Integración versionada de ZK-020 en chroot limpio (Linux + colaboración packages/branding) y
+   CI de paquetes ZK-021.
+4. Claves de producción ZK-030 y verificación de firmas ZK-034.
+5. Repositorio remoto y snapshot ZK-031/ZK-032.
+6. Firma de ISO ZK-042 y reproducibilidad ZK-041/ZK-023.
+7. Compatibilidad en hardware distinto del T480s validado y matriz instalada ext4/Btrfs ZK-049 (M4).
+8. Instalación de referencia ZK-048/ZK-010 con `archinstall` offline y primer arranque.
+9. CI de ISO/arranque ZK-152 para pruebas automatizadas de release.
 
 ## Fuera de 0.1
 
-- Calamares ZK-043, experimental si `archinstall` pasa.
+- Calamares ZK-043/ZK-044/ZK-045, experimental.
+- Perfiles futuros ZK-046 (AI/ML, Developer, Gaming, Full; M5-M9).
 - NVIDIA 580 ZK-114 y legal ZK-118.
 - GPU, AI/ML, gaming, Secure Boot y certificación de hardware distinto del T480s validado.
 
@@ -156,7 +234,64 @@ de firmas `release-branding` / `release-packages` se verifica en Gate 2.
 - 264-492 h es la diferencia entre el envelope con Calamares y el 0.1 directo, no una
   contingencia de 0.1: incluye las 56-88 h de Calamares.
 
-## Próximo milestone
+## Próximo trabajo
 
-Cerrar M0 con Gates 0-3, ZK-006 y ZK-007. Después, M1 y M2 en paralelo. No iniciar Calamares
-hasta que el repo firmado, la instalación y las pruebas en hardware distinto del T480s estén verdes.
+Hay pendientes de cierre en ZK-001 (tags/transporte) y ZK-006 (informe detallado de Gates y
+criterios formales de Gate 2) antes de considerar completado M0. El bloque técnico siguiente es
+ZK-007 (contrato de artefactos y manifiesto), condicionado por la dependencia ZK-006; después
+ZK-020 (integrar el build en chroot limpio con devtools ya explorado; orquestación primaria en
+Linux con colaboración packages/branding) y ZK-021 (build y artefactos en CI de paquetes). M0
+solo se cierra tras ZK-006/ZK-007, las tareas de fundación restantes y la aprobación del
+propietario. No iniciar Calamares ni perfiles futuros ZK-046 en 0.1.
+
+## Registro histórico (base `7091227`)
+
+La información siguiente preserva el estado local y el registro histórico de la auditoría de
+separación tal como estaban en la base `7091227`. No describe el estado actual descrito arriba.
+
+### Estado local histórico
+
+- Rama canónica histórica `main`: `e3d06472601ccbe6f137d732809233c63dd74667` (merge del PR #1).
+- Rama activa histórica: `zk-020/devtools-chroot`, HEAD
+  `e3d06472601ccbe6f137d732809233c63dd74667`, con cambios locales sin confirmar.
+- No se consultaron referencias remotas ni se actualizó información de GitHub durante la
+  actualización ZK-040.
+
+### Registro histórico de la auditoría de separación
+
+La separación externa dejó evidencia y Gate 0 quedó verificado en solo lectura. Las referencias
+a `26f2057`, `main` y `origin/main` en este bloque pertenecen a ese registro histórico y no
+representan el estado local actual:
+
+- `zankouria-linux` en `main` = `origin/main` = `26f2057`; único worktree; un solo remoto.
+- Ramas locales `main` y dos ramas heredadas: `02dd461` (nombre con identificador anterior, no
+  publicar) y `feature/zankouria-rebrand` (`601d2a3`); solo `origin/main` publicada; sin tags.
+- `dependencies.lock` con `zankouria-packages` en `de681ebb...` y `zankouria-branding` en `c91df2d7...`.
+- `deps/zankouria-packages` y `deps/zankouria-branding` son clones detached, limpios.
+- `deps/zankouria-packages` ya contiene `packages/keyring` y `packages/tools`.
+- `branding/` ausente del repo Linux.
+- Restos locales en `packages/keyring` y `packages/tools`; un `.asc` residual ignorado.
+- Inventarios 42, 43 y 49 observados sin reconciliar en esa fotografía.
+- Gate 0: dos cuentas autenticadas; push dry-run permitido en los tres remotos sin crear refs.
+- SSH: alias `github-zankouria` verificado con clave ED25519 y acceso a los tres repos; el remoto
+  histórico de Linux estaba en HTTPS y debía corregirse antes de publicar.
+- `origin/main` = `main` = `26f2057`; publicación futura debía ser fast-forward, sin commits
+  remotos ausentes.
+- `keyring`/`tools`/`core`/`tests/unit`: `1970fc3` los retiró de Linux; árboles idénticos a
+  commits de packages y transferencia completa confirmada. Gate 2 documentó no-op, no reimportó
+  y conservó `de681eb` (shebang en tres PKGBUILDs). Solo quedaban `.asc` y `__pycache__`
+  ignorados.
+- Autoría: cuenta GitHub `Garnica1999` (ID público `19987006`); se distinguían autor, committer
+  y pusher. El push SSH se autenticaba como Zankouria-Linux sin exigir `.author.login`
+  coincidente.
+- Inventarios 42/43/49: reconciliación pendiente en el registro histórico; posteriormente Gate 1
+  aprobó la reconciliación de los inventarios 42/43/49/50 según resultado histórico.
+
+En el registro histórico de esa auditoría quedaban pendientes: Gate 1 inventario y congelación
+(no congelar hasta el commit de los ocho documentos tras aprobación de Garnica1999; repetir
+inventario); Gate 2 publicación de packages/branding; Gate 3 publicación de Linux y CI remota.
+No ejecutar Gate 2 ni Gate 3 hasta aprobar el informe de Gate 1. `dependencies.lock` fija
+repositorios, no es un manifiesto de artefactos ni sustituye checksums o firmas. La convivencia
+de firmas `release-branding` / `release-packages` se verifica en Gate 2 (criterio formal
+restaurado en REPOSITORY_POLICY.md y MILESTONES.md). Las actas históricas detalladas no están
+versionadas en este repositorio.

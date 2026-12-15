@@ -102,6 +102,11 @@ El `.asc` de desarrollo no se incorpora al keyring activo. Gate 1 decide archivo
 CONFIABLE o exclusión del contenido publicado según existan artefactos firmados con él.
 Secure Boot queda fuera de 0.1; si se implementa, módulos DKMS firmados con MOK y prueba en VM.
 
+**Estado histórico:** Gate 1 aprobó la auditoría de la clave pública de desarrollo (huella
+`967386063EEDA65EE59FE65C3DC1B8292B68E75F`); el archivo local permanece ignorado, excluido del
+contenido publicado y sin uso como ancla de confianza. El detalle del acta está pendiente de
+conservar/versionar.
+
 
 ## Contrato de artefactos y confianza
 
@@ -114,6 +119,8 @@ fuente, commit de procedencia, licencia, SBOM y hash del manifiesto. El SHA de u
 sustituye al checksum ni a la firma. `dependencies.lock` fija repositorios, no artefactos.
 
 ## Gates y convivencia de firmas
+
+### Criterios y procedimiento normativo
 
 Gate 0 valida autenticación y permisos; Gate 1 inventario, identidad del workspace, reconciliación 42/43/49 por SHA completo, ramas y
 ancestros (pendiente), transferencia completa `keyring`/`tools`/`core`/`tests/unit`, autoría
@@ -130,6 +137,27 @@ paquete. El keyring contiene la raíz y ambas subclaves certificadas. Gate 2 pru
 limpio que el paquete de branding se instala desde el snapshot final con su firma válida y sin
 `TrustAll`. Cualquier discrepancia detiene la publicación; no hay force-push ni borrado
 automático.
+
+### Estado y evidencia histórica
+
+- Gate 0 verificado históricamente en solo lectura.
+- Gate 1 aprobado históricamente: inventarios 42/43/49/50 reconciliados según resultado
+  histórico, transferencia completa verificada, workspace canónico, autoría/SSH/fast-forward y
+  tip congelado. El informe detallado con mapeo SHA/ramas/rutas está pendiente de conservar y
+  versionar; no se revoca la aprobación histórica.
+- Gate 2 aprobado históricamente con evidencia de `make check-deps`/`make deps`/`make
+  validate`, build en copia aislada, 27 tests y cobertura 96% en `zankourialib`. **Brecha
+  formal:** el resumen disponible no demuestra publicación SSH de packages/branding, prueba de
+  `dependencies.lock` desde clon limpio, firma `release-branding` dentro de DB firmada por
+  `release-packages`, keyring certificado por la raíz ni ausencia de `TrustAll`. No se
+  redefinen los criterios de Gate 2 ni se traslada este requisito a ZK-030/ZK-034; la evidencia
+  debe conservarse/verificarse para ZK-006.
+- Gate 3 aprobado técnicamente con observaciones: merge de PR #1 en main `e3d0647`, run
+  `49343980322` SUCCESS (evento push), PR #2 fusionado en `7091227` con runs verdes
+  `49406146301`/`49406186640`/`49463806331`. No hay tags de release; la validación completa de
+  tres repositorios, artefactos, firmas y manifiesto no consta y debe conservarse/verificar.
+- La aprobación histórica de Gates no cierra M0 ni completa automáticamente ZK-001/ZK-006;
+  ZK-006 permanece PARTIAL y ZK-007 sigue pendiente.
 
 ## Custodia de claves
 

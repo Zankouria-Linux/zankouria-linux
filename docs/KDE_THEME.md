@@ -78,9 +78,11 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 | Renderizado en Plasma 6 | Passed |
 | Esquema oscuro en apps Qt | Passed |
 | Wallpaper | Passed |
+| Sesión live en ISO corregida | Passed en QEMU y validación física T480s (KDE Plasma con tema Zankouria); captura QEMU versionada |
 | SDDM | Not Tested |
 | HiDPI y multimonitor | Not Tested |
 
 Capturas en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.
-
-No se declara el tema verificado hasta ejecutar la ISO y capturar la sesión.
+La captura de la ISO en QEMU está en `docs/assets/screenshots/zk040-qemu-kde-desktop.png`
+(SHA-256 `5784ea14437692f0d92ef4cd600ded14eb10aa386ce762c61ab83ea21e1870f7`). La evidencia
+física aplica solo al ThinkPad T480s probado; SDDM y HiDPI siguen sin validar.

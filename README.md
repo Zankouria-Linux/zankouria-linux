@@ -4,8 +4,9 @@ Distribución Linux en desarrollo, basada en Arch Linux, especializada en desarr
 Inteligencia Artificial y Machine Learning, con entorno profesional de ingeniería de
 software, productividad y gaming.
 
-**Estado: fase de documentación fundacional. No existe todavía ISO, repositorio público ni
-versión instalable. No hay hardware certificado.**
+**Estado: alfa interno arrancable en BIOS y UEFI (QEMU y validación física acotada en un
+ThinkPad T480s). Existe una ISO de referencia no publicada, tres repositorios públicos y una
+base técnica inicial; no hay versión instalable validada ni hardware certificado.**
 
 ## Qué es Zankouria
 
@@ -71,13 +72,13 @@ El código vive en tres repositorios públicos:
 | Componente | Estado |
 |---|---|
 | Estructura, Makefile y validación | Implementado |
-| `zankouria-base` (identidad, branding) | Paquete construido |
-| `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado |
-| Repositorio local firmado (clave dev) | Implementado |
-| Branding, wallpapers y tema KDE | Paquetes construidos; render verificado |
-| Perfil mkarchiso + KDE + archinstall | En construcción |
-| Calamares | Configuración lista, paquete bloqueado |
-| ISO y pruebas QEMU | Pendiente |
+| `zankouria-base` (identidad, branding) | Paquete construido e instalado en live |
+| `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado (27 tests) |
+| Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
+| Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura |
+| Perfil mkarchiso + KDE + archinstall | ISO corregida construida; BIOS/UEFI QEMU y T480s físico validados; instalación con `archinstall` pendiente |
+| Calamares | Experimental, fuera de la ISO 0.1 |
+| ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso`; BIOS/UEFI QEMU PASS documentado; sin firma criptográfica ni reproducibilidad |
 
 Comandos:
 
@@ -95,19 +96,21 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 
 ## Estado actual
 
-- Documentación fundacional: completada (13 documentos, 14 ADRs).
-- ADRs: 14, con 9 aprobadas y 5 pendientes de pruebas o revisión legal.
-- Paquetes, repositorios e ISO: no iniciados.
-- Soporte NVIDIA: arquitectura definida, sin validación física.
+- Documentación fundacional: 26 documentos en `docs/` y 18 ADRs (13 aprobadas, 5 pendientes).
+- Gates de separación 0-3 aprobados históricamente, con evidencia formal detallada pendiente de conservar/verificar. `zankouria-linux` tiene `main`=`origin/main`=`7091227`; `zankouria-packages` y `zankouria-branding` están fijados en `dependencies.lock` en `de681ebb` y `c91df2d7` (no en `7091227`). ZK-001 (tags/transporte) y ZK-006 (evidencia formal de Gates) permanecen `PARTIAL`; ZK-007 `PARTIAL`.
+- Paquetes y repositorio local: seis paquetes firmados con clave de desarrollo; sin claves, snapshots ni repo remoto de producción. ZK-020 `PARTIAL`: exploración devtools validada; integración pendiente en `zankouria-linux` con colaboración de `zankouria-packages` y `zankouria-branding`.
+- ISO de referencia ZK-040: SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI validados en QEMU y T480s probado; sin instalación a disco, firma de ISO ni reproducibilidad demostrada.
+- CI remota: workflow `ci` verde en merge de PR #1, PR #2 y `main` para validación/paquetes; no cubre ISO, QEMU, tests estáticos, hardware, firma ni reproducibilidad.
+- Soporte NVIDIA: arquitectura definida, sin validación física ni integración en el instalador de 0.1.
 
-No se afirma compatibilidad de hardware ni estabilidad. Las funcionalidades descritas son
-planificadas, no implementadas.
+No se afirma compatibilidad universal de hardware, instalación a disco ni estabilidad. La
+instalación de referencia de 0.1 es `archinstall`; Calamares queda fuera de 0.1.
 
 ## Roadmap
 
 | Versión | Alcance |
 |---|---|
-| 0.1 | Base Arch, branding, repo firmado, CLI, KDE, Calamares, ISO en QEMU |
+| 0.1 | Base Arch, branding, repo y keyring firmados, CLI, KDE, ISO BIOS/UEFI reproducible, instalación con `archinstall` |
 | 0.2 | Workstation de desarrollo |
 | 0.3 | AI/ML en CPU |
 | 0.4 | GPU: AMD, Intel y NVIDIA oficial (open + legacy 580) |
@@ -132,7 +135,7 @@ Detalle en [ROADMAP.md](docs/ROADMAP.md).
 | [GPU_SUPPORT.md](docs/GPU_SUPPORT.md) | Estrategia AMD, Intel y CPU |
 | [PACKAGE_POLICY.md](docs/PACKAGE_POLICY.md) | Admisión y mantenimiento |
 | [REPOSITORY_POLICY.md](docs/REPOSITORY_POLICY.md) | Repos, snapshots, redistribución |
-| [DECISIONS.md](docs/DECISIONS.md) | 14 ADRs |
+| [DECISIONS.md](docs/DECISIONS.md) | 18 ADRs |
 | [ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
 | [BRANDING.md](docs/BRANDING.md) | Identidad, logo y uso de marca |
 | [VISUAL_IDENTITY.md](docs/VISUAL_IDENTITY.md) | Tokens, contraste y composición |
