@@ -1,7 +1,7 @@
 ROOT := $(CURDIR)
 SHELL := /bin/bash
-PKGS ?= $(ROOT)/deps/zankouria-packages
-BRANDING ?= $(ROOT)/deps/zankouria-branding
+PKGS ?= $(if $(ZANKOURIA_PACKAGES_DIR),$(ZANKOURIA_PACKAGES_DIR),$(ROOT)/deps/zankouria-packages)
+BRANDING ?= $(if $(ZANKOURIA_BRANDING_DIR),$(ZANKOURIA_BRANDING_DIR),$(ROOT)/deps/zankouria-branding)
 
 .PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-coverage test-integration clean status
 
