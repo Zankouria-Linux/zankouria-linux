@@ -234,10 +234,16 @@ Otras limitaciones:
   documentados.
 - La prueba experimental usa repos rolling y no demuestra reproducibilidad
   binaria ni release; hace falta snapshot D y verificación `verify-arch-snapshot`.
-- El CI actual de Linux invoca `make build-packages` en un contenedor sin
-  Docker ni snapshot; C debe actualizar el job (runner privilegiado con
-  snapshot D o marcar el build CI como no-release) sin ocultar el fallo
-  cerrado por defecto.
+- El workflow `.github/workflows/ci.yml` de Linux es una validación hosted
+  no-release: runner `ubuntu-latest` con contenedor `archlinux` fijado por
+  digest, ejecuta como builder no root `make check-deps deps`,
+  `make validate`, `make test` y `make test-coverage`; no invoca
+  `make build-packages`, Docker ni snapshot, no usa secretos/claves ni publica
+  artifacts/releases. El build limpio real se ejecuta en local o en un runner
+  self-hosted con devtools + snapshot D (interfaz A/D); C provee
+  `clean-chroot-build.yml` en packages/branding que invoca Linux y exige ese
+  runner, sin duplicarlo aquí. La imagen fijada por digest es rolling: el job
+  hosted es no reproducible/no-release y no se presenta como paridad.
 - C ya está alineado con la interfaz canónica ID/DIR/LOCK en los workflows
   endurecidos de packages/branding (commits
   `b32f00bc41ad8c9df3b01679c88987944c8f9b36` y
