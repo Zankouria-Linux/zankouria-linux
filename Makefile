@@ -3,20 +3,24 @@ SHELL := /bin/bash
 PKGS ?= $(ROOT)/deps/zankouria-packages
 BRANDING ?= $(ROOT)/deps/zankouria-branding
 
-.PHONY: help deps check-deps validate build-packages build-repository build-iso test test-unit test-coverage test-integration clean status
+.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
 	@echo "  make deps              Descarga packages y branding en los SHA de dependencies.lock"
 	@echo "  make check-deps        Valida dependencies.lock y los checkouts"
+	@echo "  make verify-deps       Exige checkouts presentes, limpios y en el SHA fijado"
 	@echo "  make validate          Valida PKGBUILDs, scripts y pruebas unitarias"
-	@echo "  make build-packages    Construye los paquetes Zankouria (sin firmar)"
+	@echo "  make build-packages    Construye los seis paquetes en chroot limpio (sin firmar)"
+	@echo "  make build-package PKG=<nombre>  Construye un solo paquete en chroot limpio"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
 	@echo "  make test              Pruebas unitarias"
 	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
+	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_DIR (snapshot D) o, solo para prueba,"
+	@echo "         ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE)."
 
 deps:
 	bash scripts/fetch-dependencies.sh
@@ -24,11 +28,19 @@ deps:
 check-deps:
 	bash scripts/fetch-dependencies.sh --check
 
+verify-deps:
+	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" bash scripts/fetch-dependencies.sh --verify
+
 validate:
 	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" bash scripts/validate-packages.sh
 
 build-packages:
 	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" bash scripts/build-packages.sh
+
+build-package:
+	@test -n "$(PKG)" || (echo "Uso: make build-package PKG=<nombre>" >&2; exit 1)
+	ZANKOURIA_PACKAGES_DIR="$(PKGS)" ZANKOURIA_BRANDING_DIR="$(BRANDING)" \
+		ZANKOURIA_ONLY_PACKAGE="$(PKG)" bash scripts/build-packages.sh --package "$(PKG)"
 
 build-repository:
 	bash scripts/build-repository.sh

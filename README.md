@@ -92,6 +92,12 @@ make build-iso
 make test
 ```
 
+`make build-packages` construye los seis paquetes en chroot limpio con devtools
+dentro de un contenedor Arch aislado; requiere un snapshot Arch definido por D
+(`ZANKOURIA_ARCH_SNAPSHOT_DIR`) o la prueba explícita
+`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` (marcada como
+NON-REPRODUCIBLE/experimental). Ver [docs/CLEAN_CHROOT_BUILD.md](docs/CLEAN_CHROOT_BUILD.md).
+
 Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 ## Estado actual

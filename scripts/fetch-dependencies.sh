@@ -30,10 +30,21 @@ validate_sha() {
     [[ "$1" =~ ^[0-9a-f]{40}$ ]] || die "SHA inválido: $1"
 }
 
+repo_dir() {
+    case "$1" in
+        packages) printf '%s\n' "${ZANKOURIA_PACKAGES_DIR:-$DEPS/zankouria-packages}" ;;
+        branding) printf '%s\n' "${ZANKOURIA_BRANDING_DIR:-$DEPS/zankouria-branding}" ;;
+    esac
+}
+
 check_repo() {
-    local name="$1" url="$2" sha="$3" dest="$DEPS/$1"
+    local name="$1" url="$2" sha="$3" dest="$4"
     validate_url "$url"
     validate_sha "$sha"
+
+    if [ "$MODE" = "--verify" ] && [ ! -d "$dest/.git" ]; then
+        die "$dest no existe o no es un repositorio git; ejecuta make deps o revisa ZANKOURIA_*_DIR"
+    fi
 
     if [ -e "$dest" ]; then
         [ -d "$dest/.git" ] || die "$dest existe y no es un repositorio git"
@@ -54,8 +65,14 @@ check_repo() {
         return 0
     fi
 
+    if [ "$MODE" = "--verify" ]; then
+        [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ] || die "$dest no está en el SHA fijado"
+        echo "OK verify $name $sha"
+        return 0
+    fi
+
     if [ ! -d "$dest/.git" ]; then
-        mkdir -p "$DEPS"
+        mkdir -p "$(dirname "$dest")"
         git -c credential.helper= clone --quiet "$url" "$dest"
     else
         git -c credential.helper= -C "$dest" fetch --quiet origin
@@ -67,15 +84,16 @@ check_repo() {
 }
 
 fetch_repo() {
-    local key="$1" name="zankouria-$1" url sha
+    local key="$1" name="zankouria-$1" url sha dest
     url="$(get "ZANKOURIA_${key^^}_URL")"
     sha="$(get "ZANKOURIA_${key^^}_SHA")"
-    check_repo "$name" "$url" "$sha"
+    dest="$(repo_dir "$key")"
+    check_repo "$name" "$url" "$sha" "$dest"
 }
 
 case "$MODE" in
-    fetch|--check) ;;
-    *) die "uso: $0 [--check]" ;;
+    fetch|--check|--verify) ;;
+    *) die "uso: $0 [--check|--verify]" ;;
 esac
 
 fetch_repo packages
