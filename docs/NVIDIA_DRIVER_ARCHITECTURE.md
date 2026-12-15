@@ -65,10 +65,10 @@ La detección del flavor instalado se hace con `modinfo nvidia | grep license`:
 
 Nunca se ejecuta una transición destructiva sin confirmación explícita.
 
-## Instalador
+## Instalador (flujo futuro)
 
 1. `zankouria-nvidia-detect` identifica PCI IDs, familia, rama y flavor.
-2. Calamares muestra recomendación, limitaciones y licencias.
+2. En el trabajo futuro (fuera de 0.1; no integrado en `archinstall` de 0.1 ni en la rama experimental actual), el instalador mostrará recomendación, limitaciones y licencias.
 3. El usuario elige `foss-only` o `nvidia-official`; la elección se registra en
    `/var/lib/zankouria/consent/`.
 4. Post-install aplica el meta, blacklist, KMS e initramfs.

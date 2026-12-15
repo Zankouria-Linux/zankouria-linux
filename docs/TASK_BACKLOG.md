@@ -1,7 +1,8 @@
 # Backlog técnico
 
 Referencia principal para la ejecución. Cada tarea tiene ID estable, prioridad, dependencias y
-criterio de aceptación. El estado refleja la auditoría del 2026-12-14.
+criterio de aceptación. El estado refleja la reconciliación posterior al PR #2 (2026-12-15,
+`main` en `7091227`).
 
 Estados: `NOT STARTED`, `PARTIAL`, `BLOCKED`, `NEEDS VALIDATION`, `COMPLETED`.
 Prioridades: `P0` bloqueante, `P1` crítica, `P2` importante, `P3` mejora, `P4` futura.
@@ -22,7 +23,7 @@ Contrato: branding publica paquetes firmados en el feed de packages; packages pu
 snapshot firmado con manifiesto; linux fija ese snapshot y construye la ISO. No hay importación
 directa de fuentes entre repositorios.
 
-Reparto: 36 tareas en `zankouria-linux`, 48 en `zankouria-packages`, 9 en `zankouria-branding`.
+Reparto: 37 tareas en `zankouria-linux`, 47 en `zankouria-packages`, 9 en `zankouria-branding` (ZK-020 se asigna a Linux como orquestación primaria, con colaboración de packages y branding).
 Cada tarea declara su repositorio primario.
 
 ## Alcance de Zankouria 0.1
@@ -43,13 +44,16 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 ## Estado observado de la separación
 
-- `zankouria-linux` está en `main`, HEAD `26f2057`; `origin/main` coincide. El remoto está en HTTPS y debe pasar al alias SSH `github-zankouria` antes de publicar.
-- El lock fija `zankouria-packages` en `de681ebb...` y `zankouria-branding` en `c91df2d7...`; ambos remotos son accesibles por SSH.
-- `branding/` ya no está en este repo.
-- `packages/keyring`, `packages/tools`, `packages/core` y `tests/unit` ya no están trackeados en `HEAD`: `1970fc3` los retiró. La comparación de árboles confirma que la historia se transfirió completa a packages; no se reimporta. Solo quedan restos ignorados. Conservar `de681eb` (shebang en tres PKGBUILDs).
-- Ocho documentos están modificados y sin commit; el tip no se congela hasta la aprobación de Garnica1999 y el commit correspondiente. Después se repite el inventario.
-- El workflow de CI fue actualizado, pero no hay evidencia de ejecución remota. Se exige en Gate 3.
-- Inventarios 42/43 y 49 observados pendientes de reconciliación por SHA completo, ramas y ancestros; no se cierran por identificar el workspace.
+Estado reconciliado en `main` (`709122771ec2adbfb889e0056e06b7f69470766f`, 2026-12-15):
+
+- `zankouria-linux`: `main` = `origin/main` = `7091227`; working tree limpio. PR #1 fusionado en `e3d0647`; PR #2 fusionado en `7091227`.
+- Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`; `dependencies.lock` fija packages en `de681ebb...` y branding en `c91df2d7...`; clones limpios en `deps/`.
+- Remotos: `origin` de Linux con fetch HTTPS y push SSH alias `github-zankouria`; clones de `deps/` por HTTPS. No hay tags de release.
+- `branding/` ya no está en Linux. `packages/keyring`, `packages/tools`, `packages/core` y `tests/unit` ya no están trackeados en `HEAD`: `1970fc3` los retiró; Gate 1 confirmó que la transferencia histórica es completa y no se reimporta. Se conserva `de681eb` (shebang en tres PKGBUILDs). Restos ignorados: `.asc` público de desarrollo (excluido del contenido publicado) y `__pycache__`.
+- Gates 0-3 aprobados históricamente: Gate 0 verificado; Gate 1 y Gate 2 aprobados; Gate 3 aprobado técnicamente con observaciones documentadas. La aprobación histórica de Gates no equivale al cumplimiento de todos los criterios formales de ZK-006 ni cierra M0.
+- ZK-001 `PARTIAL` (Gates/publicación fast-forward verificados; faltan tags de release o excepción formal; transporte: fetch HTTPS + push SSH en Linux, clones HTTPS en deps); ZK-006 `PARTIAL` (faltan informe detallado versionado y evidencia de criterios formales de Gate 2); ZK-007 `PARTIAL`; ZK-020 `PARTIAL` (orquestación primaria en Linux, colaboración packages/branding). La rama histórica `zk-020/devtools-chroot` fue integrada por PR #2; el nombre de rama no completa ZK-020.
+- CI remota verde: merge de PR #1 en main (`e3d0647`, evento push) run `49343980322`; push PR #2 `49406146301`; pull_request PR #2 `49406186640`; merge PR #2 en main (`7091227`, evento push) run `49463806331`. Cubre validación/paquetes, no ISO/QEMU/estáticos/hardware.
+- Inventarios históricos 42/43/49/50 reconciliados en Gate 1 según el resultado histórico aprobado; el informe detallado con mapeo SHA/ramas/rutas está pendiente de conservar/versionar. `main` en `7091227` alcanza 55 commits. El registro previo a la publicación (`26f2057`, ocho documentos sin commit, remoto HTTPS pendiente) queda como antecedente histórico en `PROJECT_STATUS.md` e `IMPLEMENTATION_STATUS.md`.
 
 
 ---
@@ -63,26 +67,32 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** Coordinar Gate 0 y la publicación de Gates 2-3 solo tras aprobar Gate 1: autenticación y permisos, comparación de `keyring`/`tools` sin reimportar si la historia ya está transferida, publicación de `zankouria-packages` y `zankouria-branding`, y publicación fast-forward de `zankouria-linux` y tags. Los remotos definitivos usan SSH con alias `github-zankouria`; HTTPS requiere STOP y aprobación. No crear otro repositorio, no sobrescribir `main`, no usar force-push, no borrar automáticamente y no ejecutar Gate 2/3 sin aprobación del informe anterior. Este agente no ejecuta Git.
 **Justificación:** Evitar dos agentes modificando la misma infraestructura, duplicar contenido o perder historia.
-**Dependencias:** Coordinación externa, Gate 1 aprobado.
+**Dependencias:** Ninguna.
+**Notas de dependencia:** Requiere coordinación externa y aprobación histórica de Gate 1 (no son tareas del backlog). El estado de las observaciones de transporte y tags se documenta abajo.
 **Archivos afectados:** Ninguno en este workspace hasta ZK-006.
 **Implementación esperada:** Tres repositorios publicados con historial, tags y transporte SSH acordado.
 **Testing:** ZK-006 valida el resultado desde un clon limpio.
 **Acceptance criteria:** Gate 0-3 reportados con evidencia; Gate 1 congela el tip tras el commit de los ocho documentos; publicación fast-forward verificada contra el SHA remoto; sin refs creadas en dry-run; Gate 3 ejecuta CI remota desde clon limpio.
-**Riesgos:** Divergencia de historiales; pérdida de commits de la auditoría.
+**Evidencia reconciliada (2026-12-15):** tres repositorios publicados; Linux `main` = `origin/main` = `7091227`; PR #1 (`e3d0647`) y PR #2 (`7091227`) fusionados; `dependencies.lock` fija packages en `de681ebb...` y branding en `c91df2d7...`; clones limpios; CI remota verde (`49343980322`, `49406146301`, `49406186640`, `49463806331`). Transporte observado: Linux usa fetch HTTPS y push SSH con alias `github-zankouria`; los clones de `deps/` usan HTTPS. No hay tags de release en los tres repositorios.
+**Pendiente para completar:** crear los tags de release exigidos por la implementación esperada o documentar una excepción formal aprobada por el propietario que los considere actividad de release (ZK-154); no asumir automáticamente que ZK-154 resuelve este criterio. Documentar formalmente si el esquema fetch HTTPS + push SSH se acepta como transporte acordado.
+**Riesgos:** Divergencia de historiales; pérdida de commits de la auditoría; tags/transporte no formalizados.
 
 ### ZK-006: Verificación posterior a la separación de repositorios
 
-**Estado:** BLOCKED | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 12-20 h
+**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Fundación | **Complejidad:** Media | **Estimación:** 12-20 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Dos fases. Gate 1: confirmar `pwd -P` y `git rev-parse --show-toplevel`; registrar HEAD completo, ramas locales/remotas, tags, remotos, `git status --porcelain=v2 --branch` y `git worktree list --porcelain`; reconciliar 42/43/49 por SHA, rutas, ramas y ancestro, sin usar conteos como criterio; incluir los cambios documentales pendientes y no congelar el tip hasta que Garnica1999 apruebe los ocho documentos y se cree el commit; repetir el inventario después sin asumir el SHA. Comparar archivos e historia de `keyring`, `tools`, `core` y `tests/unit`: si la transferencia es completa, Gate 2 documenta no-op y no reimporta; conservar `de681eb` sin sobrescribir PKGBUILDs; si hay divergencia o pérdida potencial de historia: STOP. Verificar alias SSH `github-zankouria`, clave efectiva e identidad global de Garnica1999; confirmar que el ID `19987006` es Garnica1999 y distinguir autor, committer y pusher sin exigir que `.author.login` coincida con la cuenta SSH `Zankouria-Linux`. Verificar SHA de `origin/main` y fast-forward, sin commits remotos ausentes. La reconciliación 42/43/49 sigue pendiente hasta relacionar SHA completos, ramas y ancestros; no se cierra por identificar el workspace canónico. Si los agentes están en repositorios físicos distintos: STOP. Gate 2/3 requieren aprobación del informe anterior. Gate 3: verificar publicación SSH de linux, CI remota desde clon limpio y los tres repositorios. Auditar `dependencies.lock`, el `.asc` y artefactos históricos firmados con él, y el identificador anterior.
+**Descripción:** Dos fases. Gate 1: confirmar `pwd -P` y `git rev-parse --show-toplevel`; registrar HEAD completo, ramas locales/remotas, tags, remotos, `git status --porcelain=v2 --branch` y `git worktree list --porcelain`; reconciliar inventarios históricos por SHA, rutas, ramas y ancestro, sin usar conteos como criterio; incluir los cambios documentales pendientes y no congelar el tip hasta que Garnica1999 apruebe los ocho documentos y se cree el commit; repetir el inventario después sin asumir el SHA. Comparar archivos e historia de `keyring`, `tools`, `core` y `tests/unit`: si la transferencia es completa, Gate 2 documenta no-op y no reimporta; conservar `de681eb` sin sobrescribir PKGBUILDs; si hay divergencia o pérdida potencial de historia: STOP. Verificar alias SSH `github-zankouria`, clave efectiva e identidad global de Garnica1999; confirmar que el ID `19987006` es Garnica1999 y distinguir autor, committer y pusher sin exigir que `.author.login` coincida con la cuenta SSH `Zankouria-Linux`. Verificar SHA de `origin/main` y fast-forward, sin commits remotos ausentes. Si los agentes están en repositorios físicos distintos: STOP. Gate 2/3 requieren aprobación del informe anterior. Gate 3: verificar publicación SSH de Linux, CI remota desde clon limpio y los tres repositorios. Auditar `dependencies.lock`, el `.asc` y artefactos históricos firmados con él, y el identificador anterior.
 **Justificación:** La auditoría añadió commits y la separación puede cambiar rutas y commits; no se puede asumir que el estado sigue siendo válido.
-**Dependencias:** Coordinación externa, ZK-001.
+**Dependencias:** ZK-001.
+**Notas de dependencia:** Requiere coordinación externa (no es tarea del backlog); la dependencia ZK-001 sigue PARTIAL. La aprobación histórica de Gates no exime de cumplir los criterios formales de esta tarea.
 **Archivos afectados:** `docs/PROJECT_STATUS.md`, `README.md`, `.github/`, `scripts/`.
 **Implementación esperada:** Informe de reconciliación con hashes, ramas, rutas y diferencias.
 **Testing:** Clonar cada repositorio y ejecutar `make validate` donde aplique.
 **Acceptance criteria:** Gate 1 identifica el workspace canónico, confirma la transferencia completa (`keyring`/`tools`/`core`/`tests/unit`), verifica autoría y SSH y fast-forward, reconcilia los inventarios históricos por SHA completo, ramas y ancestros y congela el tip solo tras el commit; Gate 2 no inicia sin aprobación; Gate 3 valida los tres repositorios y la CI remota desde clon limpio; rama/SHA elegidos por SHA y ancestro; sin reimportar historia ya transferida; `.asc` archivado o excluido según artefactos; sin referencias al identificador anterior.
-**Riesgos:** Pérdida de commits; historiales divergentes.
+**Evidencia histórica disponible (2026-12-15):** Gate 1 aprobado históricamente (auditoría de solo lectura; inventarios 42/43/49/50 reconciliados según resultado histórico; workspace canónico, transferencia completa, autoría/SSH/fast-forward); Gate 2 aprobado históricamente (`make check-deps`/`deps`, `make validate`, build en copia aislada, 27 tests, cobertura 96% en `zankourialib`); Gate 3 aprobado técnicamente con observaciones (PR #1 fusionado en `e3d0647`, run `49343980322` SUCCESS, evento push en main). Verificado en el estado actual: `main`=`origin/main`=`7091227`, deps `de681ebb`/`c91df2d7` limpias, transferencia sin reimporte, `.asc` público de desarrollo ignorado/excluido del contenido publicado, 0 referencias tracked al identificador anterior, CI verde en PR #1/#2/main.
+**Criterios formales pendientes:** no está versionado el informe detallado de Gates con mapeo completo de SHA/ramas/rutas/ancestros y diferencias; la evidencia resumida de Gate 2 no demuestra publicación SSH de packages/branding, prueba de `dependencies.lock` desde clon limpio, convivencia de firmas `release-branding` dentro de DB firmada por `release-packages`, keyring certificado por raíz ni ausencia de `TrustAll`; Gate 3 mantiene observaciones y no constan tags/validación de artefactos, firmas y manifiesto; `.asc` archivado/excluido requiere conservar el detalle de la auditoría; ZK-001 sigue PARTIAL por tags/transporte; el cierre formal de M0 requiere aprobación del propietario. No se revocan las aprobaciones históricas; se mantiene PARTIAL hasta conservar la evidencia formal o resolver explícitamente la brecha.
+**Riesgos:** Pérdida de commits; historiales divergentes; evidencia de Gates no versionada.
 
 ### ZK-007: Contrato de artefactos entre repositorios
 
@@ -138,6 +148,7 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Implementación esperada:** Cada afirmación con etiqueta Verified, Partial, Pending o Blocked.
 **Testing:** Enlaces internos y revisión contra `PROJECT_STATUS.md`.
 **Acceptance criteria:** Ningún documento declara implementado algo que no tiene evidencia.
+**Evidencia reconciliada (2026-12-15):** actualizados README, PROJECT_STATUS, IMPLEMENTATION_STATUS, MILESTONES, DEPENDENCY_GRAPH, RISK_REGISTER, ROADMAP, PROJECT_GOALS, ARCHITECTURE, IMPLEMENTATION_GUIDE, REPOSITORY_POLICY, KDE_THEME, MIGRATION, VISION y NVIDIA_DRIVER_ARCHITECTURE para el estado post-PR #2 y la exclusión de Calamares de 0.1. Sigue PARTIAL por la revisión final de consistencia de documentos históricos y de arquitectura (por ejemplo AUDIT histórico y decisiones ADR conservadas).
 **Riesgos:** Perder detalle técnico al simplificar.
 
 ### ZK-005: Lint, formato y política de versiones
@@ -162,7 +173,7 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Estado:** NOT STARTED | **Prioridad:** P0 | **Subsistema:** Base | **Complejidad:** Alta | **Estimación:** 16-24 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Instalar desde la ISO en disco virtual con `archinstall` o Calamares y validar el primer arranque.
+**Descripción:** Instalar desde la ISO en disco virtual con `archinstall` (instalador de referencia de 0.1; Calamares queda fuera de alcance) y validar el primer arranque.
 **Justificación:** Solo se probó el live. No hay evidencia de que el sistema instalado arranque, tenga red, KDE ni repo.
 **Dependencias:** ZK-047, ZK-048.
 **Archivos afectados:** `tests/boot/`, `scripts/test-iso.py` (crear flujo de instalación), `docs/IMPLEMENTATION_STATUS.md`.
@@ -207,9 +218,9 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Descripción:** Definir ext4 o Btrfs por defecto, subvolúmenes, swap/zram y política de recuperación.
 **Justificación:** El instalador no tiene una política de almacenamiento validada.
 **Dependencias:** ZK-010.
-**Archivos afectados:** `docs/INSTALLATION.md` (crear), configuración de Calamares, `airootfs`.
+**Archivos afectados:** `docs/INSTALLATION.md` (crear), configuración de instalación de referencia `archinstall`/`airootfs`.
 **Implementación esperada:** Esquema documentado y probado en QEMU.
-**Testing:** Instalación en ext4 y Btrfs; rollback con snapshot.
+**Testing:** Instalación en ext4 y Btrfs mediante el flujo de referencia (`archinstall`); rollback con snapshot.
 **Acceptance criteria:** Ambos esquemas arrancan y permiten revertir una actualización.
 **Riesgos:** Btrfs y snapshots añaden complejidad de recuperación.
 
@@ -246,17 +257,20 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 ## C. Empaquetado
 ### ZK-020: Builds en chroot limpio con devtools
 
-**Estado:** NOT STARTED | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
-**Repositorio:** `zankouria-packages`
+**Estado:** PARTIAL | **Prioridad:** P1 | **Subsistema:** Empaquetado | **Complejidad:** Media | **Estimación:** 8-12 h
+**Repositorio:** `zankouria-linux`
+**Colaboración:** `zankouria-packages` (PKGBUILDs, metadatos y dependencias de paquetes) y `zankouria-branding` (paquetes de marca y su validación en el entorno de construcción).
 
-**Descripción:** Sustituir `makepkg` en host por `makechrootpkg`/`arch-nspawn` con repos fijados.
-**Justificación:** Los paquetes se construyen en el host; no es reproducible ni aislado.
+**Descripción:** Sustituir `makepkg` en host por `makechrootpkg`/`arch-nspawn` con repos fijados, integrando la orquestación en `zankouria-linux` y validando los PKGBUILDs de packages y branding.
+**Justificación:** Los paquetes se construyen en el host mediante `scripts/build-packages.sh` de Linux; no es reproducible ni aislado.
 **Dependencias:** ZK-006.
-**Archivos afectados:** `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`, `Makefile`.
+**Archivos afectados:** `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`, `Makefile` y CI de `zankouria-linux`; coordinación con PKGBUILDs de `zankouria-packages` y `zankouria-branding`.
 **Implementación esperada:** Build limpio y misma salida en dos ejecuciones.
 **Testing:** Construir dos veces y comparar checksums.
 **Acceptance criteria:** Build funciona sin depender del host.
-**Riesgos:** `devtools` no instalado; el workspace NTFS requiere `/tmp`.
+**Evidencia exploratoria disponible (2026-12-15):** contenedor Arch con `devtools 1.5.3-1`; `mkarchroot` y `makechrootpkg --syncdeps`; construcción de seis paquetes; dos ejecuciones de build; pruebas satisfactorias. Limitaciones registradas: reproducibilidad binaria no demostrada, repositorios Arch rolling sin fijar a snapshots y solución no integrada de forma versionada.
+**Pendiente para completar:** integrar el flujo en `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`/`Makefile` y CI de Linux; adaptar/validar PKGBUILDs y dependencias con packages y paquetes de marca con branding; fijar repositorios Arch a snapshots; repetir dos builds limpios y comparar checksums; documentar reproducibilidad (enlaza con ZK-023). No se declara `COMPLETED` por la exploración.
+**Riesgos:** `devtools` no instalado; el workspace NTFS requiere `/tmp`; coordinación entre tres repositorios.
 
 ### ZK-021: CI de construcción de paquetes
 
@@ -264,12 +278,13 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Repositorio:** `zankouria-packages`
 
 **Descripción:** Ejecutar el workflow real, corregir fallos y publicar artefactos.
-**Justificación:** `.github/workflows/ci.yml` existe, pero no hay evidencia de una ejecución.
+**Justificación:** El workflow del repo packages existe y ejecuta tests/cobertura/validación en GitHub Actions, pero aún no construye/publica paquetes ni usa el build en chroot limpio de ZK-020.
 **Dependencias:** ZK-020.
 **Archivos afectados:** `.github/workflows/ci.yml`.
 **Implementación esperada:** Workflow verde en `push`.
 **Testing:** Ejecución real en el remoto.
 **Acceptance criteria:** Build y tests pasan en CI desde un clon limpio.
+**Evidencia reconciliada (2026-12-15):** CI de `zankouria-packages` en `de681eb` run `49299813160` SUCCESS (tests/cobertura/validación de PKGBUILDs); CI de `zankouria-branding` en `c91df2d7` run `49299813409` SUCCESS (validación de recursos/PKGBUILDs; no es build de paquetes). Pendiente: construir paquetes en chroot limpio (ZK-020) y publicar artefactos en el workflow de packages.
 **Riesgos:** Falta de remoto; límites de GitHub Actions.
 
 ### ZK-022: Lint, SBOM y auditoría de licencias por paquete
@@ -430,7 +445,7 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Implementación esperada:** ISO arranca en OVMF con `-cdrom` y USB emulado.
 **Testing:** QEMU OVMF/SeaBIOS y hardware real.
 **Acceptance criteria:** Prompt de Zankouria en UEFI y captura de evidencia.
-**Evidencia QEMU (2026-12-14):** ISO corregida `/home/carlos/.cache/zk040-iso-build.4O8tgV/out/iso/zankouria-linux-0.1.0-x86_64.iso`, SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, `SOURCE_DATE_EPOCH=1797279028`, UUID `2026-12-14-20-10-28-00`, archiso `92-1`, commit `e3d06472601ccbe6f137d732809233c63dd74667`. BIOS normal, BIOS serial-debug (`ttyS0 tty0`), UEFI CD-ROM y UEFI USB emulado alcanzaron el entorno live con SDDM/KWin activos; captura del escritorio KDE en `docs/assets/screenshots/zk040-qemu-kde-desktop.png`. Logs y comandos en `/home/carlos/.cache/zk040-iso-tests/`; captura en `/home/carlos/.cache/zk040-desktop-capture/`.
+**Evidencia QEMU (2026-12-14):** ISO corregida en `out/iso/zankouria-linux-0.1.0-x86_64.iso`, SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`, `SOURCE_DATE_EPOCH=1797279028`, UUID `2026-12-14-20-10-28-00`, archiso `92-1`, commit de construcción `e3d06472601ccbe6f137d732809233c63dd74667` (cambios integrados por PR #2 en `7091227`). BIOS normal, BIOS serial-debug (`ttyS0 tty0`), UEFI CD-ROM y UEFI USB emulado alcanzaron el entorno live con SDDM/KWin activos; captura persistente del escritorio KDE en `docs/assets/screenshots/zk040-qemu-kde-desktop.png` (SHA-256 `5784ea14437692f0d92ef4cd600ded14eb10aa386ce762c61ab83ea21e1870f7`). Los logs, comandos y capturas temporales de QEMU fueron eliminados durante la limpieza posterior al merge; no siguen disponibles.
 **Evidencia física (2026-12-14):** ThinkPad T480s HW-001, ISO corregida SHA-256 `0c1f2724...`: USB grabada directamente PASS y Ventoy PASS; initramfs cargado, KDE Plasma con tema Zankouria y escritorio principal alcanzado; idioma predeterminado observado inglés (se mantiene). No documentados: versión exacta de Ventoy, modo de firmware y estado de Secure Boot. La validación física aplica exclusivamente al T480s probado; no implica compatibilidad universal.
 **Riesgos:** Cambios de archiso; hardware UEFI variado distinto del T480s validado.
 
@@ -469,7 +484,8 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** PKGBUILD propio de Calamares desde upstream, con dependencias Qt6/KF6. Fuera de la ISO de 0.1.
 **Justificación:** No está en los repos de Arch; la ISO 0.1 usa `archinstall` y Calamares sigue experimental.
-**Dependencias:** ZK-020, ZK-030, ZK-040, ZK-049. No iniciar hasta que BIOS y UEFI estén verdes y exista repo firmado.
+**Dependencias:** ZK-020, ZK-030, ZK-040, ZK-049.
+**Notas de dependencia:** No iniciar hasta que BIOS y UEFI estén verdes y exista repo firmado. Rama experimental fuera de 0.1; no bloquea la ruta archinstall.
 **Archivos afectados:** `packages/installer/calamares/` (crear), ISO packages.
 **Implementación esperada:** Paquete instalable y firmado.
 **Testing:** Instalar en chroot y lanzar en live.
@@ -511,8 +527,10 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** Perfiles Minimal, AI/ML, Developer, Gaming y Full con metapaquetes.
 **Justificación:** La arquitectura los define; no existen.
-**Dependencias:** ZK-045.
-**Archivos afectados:** `packages/meta/`, Calamares packagechooser.
+**Alcance 0.1:** Los perfiles AI/ML, Developer, Gaming y Full no pertenecen al alcance formal de 0.1 (M5-M9) y no bloquean el hito M4/0.1. Cualquier perfil mínimo de 0.1 requeriría una decisión posterior explícita.
+**Dependencias:** ZK-047, ZK-048.
+**Notas de dependencia:** ZK-045 solo aplica a la variante Calamares experimental fuera de 0.1; no es requisito de la ruta `archinstall`.
+**Archivos afectados:** `packages/meta/`, configuración de perfiles del instalador de referencia `archinstall`.
 **Implementación esperada:** Un perfil instala solo su stack.
 **Testing:** Instalación por perfil en QEMU.
 **Acceptance criteria:** Sin duplicación ni dependencias no deseadas.
@@ -525,8 +543,9 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** Usuario, hostname, locale, red, tema y verificación `zankouria doctor`.
 **Justificación:** El live aplica tema y usuario; el instalado no tiene flujo validado.
-**Dependencias:** ZK-045.
-**Archivos afectados:** Calamares modules, `airootfs`.
+**Dependencias:** ZK-040.
+**Notas de dependencia:** Su integración en el sistema instalado se valida en ZK-048/ZK-010. No depende de ZK-045 (Calamares experimental fuera de 0.1).
+**Archivos afectados:** `iso/profile/airootfs`, scripts de configuración de primer arranque para la instalación de referencia `archinstall` (Calamares queda fuera de 0.1).
 **Implementación esperada:** Primer arranque sin intervención manual.
 **Testing:** QEMU instalado.
 **Acceptance criteria:** Servicios activos y doctor sin errores.
@@ -539,7 +558,8 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** Automatizar la instalación de referencia con `archinstall` en QCOW2 con la red realmente desconectada, primer arranque, KDE, SDDM, keyring y repositorio Zankouria. La opción offline del instalador no sustituye la prueba.
 **Justificación:** Sin esto no se puede declarar 0.1 instalable. Calamares no es el camino de referencia.
-**Dependencias:** ZK-047, ZK-049.
+**Dependencias:** ZK-030, ZK-031, ZK-032, ZK-040, ZK-047.
+**Notas de dependencia:** No depende de ZK-049: la prueba de instalación usa el arranque base ya validado y el flujo de primer arranque; la matriz ampliada de filesystems se ejecuta después en ZK-049. La cadena M2 ZK-030/ZK-031/ZK-032 es prerrequisito por los criterios de keyring y repositorio de la tarea.
 **Archivos afectados:** `tests/boot/`, scripts QEMU.
 **Implementación esperada:** Test que instala sin red, arranca y ejecuta doctor.
 **Testing:** Ejecución repetible en dos discos limpios.
@@ -552,7 +572,7 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Repositorio:** `zankouria-linux`
 
 **Descripción:** Probar BIOS, UEFI, ext4 y Btrfs; registrar resultados.
-**Justificación:** Solo BIOS está probado.
+**Justificación:** BIOS, UEFI live en QEMU y el T480s físico tienen evidencia (ZK-040/HW-001); faltan la matriz de instalación con ext4/Btrfs, la validación del sistema instalado y otros equipos. ZK-049 consume el flujo automatizado de ZK-048 y no es prerrequisito de ZK-048. Se asigna a M4 para la matriz del sistema instalado; la validación live BIOS/UEFI de ZK-040 permanece en M3 y así se elimina el ciclo M3↔M4.
 **Dependencias:** ZK-040, ZK-048.
 **Archivos afectados:** `tests/boot/README.md`, scripts.
 **Implementación esperada:** Matriz con Passed/Failed/Blocked.
@@ -584,7 +604,8 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 
 **Descripción:** Corregir `org.zankouria.desktop` para que `plasma-apply-lookandfeel` no revierta a Breeze y el selector lo muestre.
 **Justificación:** El tema existe, pero el sistema aplica paleta/estilo directamente y Ajustes muestra Breeze.
-**Dependencias:** ZK-043.
+**Dependencias:** Ninguna.
+**Notas de dependencia:** El Global Theme de Plasma no depende de Calamares (ZK-043). Si se reactiva la rama experimental Calamares, su branding (ZK-044) se coordina con esta tarea sin bloquear la ruta 0.1.
 **Archivos afectados:** `packages/branding/zankouria-kde-theme/`.
 **Implementación esperada:** Tema global seleccionable y aplicado sin pérdida de color.
 **Testing:** Aplicar y reiniciar sesión.
@@ -694,10 +715,11 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 **Estado:** PARTIAL | **Prioridad:** P2 | **Subsistema:** KDE/Branding | **Complejidad:** Media | **Estimación:** 8-12 h
 **Repositorio:** `zankouria-linux`
 
-**Descripción:** Integrar logo y paleta en Calamares, syslinux, systemd-boot y splash.
-**Justificación:** Hay assets y etiquetas, pero Calamares no está.
-**Dependencias:** ZK-044.
-**Archivos afectados:** `iso/calamares/branding/`, `iso/profile/`.
+**Descripción:** Integrar logo y paleta en syslinux, systemd-boot, splash y la experiencia de instalación de referencia (`archinstall`); Calamares queda fuera de 0.1.
+**Justificación:** Hay assets y etiquetas; los bootloaders ya están integrados y la experiencia de instalación de 0.1 usa `archinstall`. El branding de Calamares solo aplica a la rama experimental fuera de 0.1.
+**Dependencias:** ZK-040, ZK-047.
+**Notas de dependencia:** ZK-044 solo aplica a la variante experimental de Calamares fuera de 0.1.
+**Archivos afectados:** `iso/profile/`; `iso/calamares/branding/` solo si se reactiva la rama experimental.
 **Implementación esperada:** Branding coherente en instalación y arranque.
 **Testing:** Capturas.
 **Acceptance criteria:** Sin texto ni assets provisionales.
@@ -1244,17 +1266,18 @@ están en M5-M9 y no se anuncian como disponibles. ZK-114 y ZK-118 no bloquean 0
 ## M. CI/CD e infraestructura
 ### ZK-150: Ejecutar y corregir CI
 
-**Estado:** NEEDS VALIDATION | **Prioridad:** P1 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
+**Estado:** COMPLETED | **Prioridad:** P1 | **Subsistema:** CI | **Complejidad:** Media | **Estimación:** 8-12 h
 **Repositorio:** `zankouria-linux`
 
 **Descripción:** Ejecutar workflow en GitHub Actions con runners hospedados en Gate 3, desde un clon limpio del remoto, y corregir fallos. Sin claves privadas de producción. No se exige antes de publicar linux; antes solo se inspecciona la configuración.
-**Justificación:** No hay evidencia de una ejecución remota.
+**Justificación:** El workflow se ejecutó desde GitHub Actions en el merge de PR #1 en main, PR #2 y `main`, con validación, pruebas unitarias, cobertura, build de paquetes y artefactos en verde; no cubre ISO, QEMU, tests estáticos, hardware ni reproducibilidad.
 **Dependencias:** ZK-021.
 **Archivos afectados:** `.github/workflows/ci.yml`.
 **Implementación esperada:** CI verde.
 **Testing:** Push real.
 **Acceptance criteria:** Build y tests verdes.
-**Riesgos:** Sin remoto.
+**Evidencia reconciliada (2026-12-15):** runs `49343980322` (merge PR #1 en main `e3d0647`, evento push), `49406146301` (push PR #2), `49406186640` (pull_request PR #2) y `49463806331` (merge PR #2 en main `7091227`, evento push), todos SUCCESS. La CI no sustituye ZK-152, los tests estáticos ISO, QEMU ni las pruebas físicas.
+**Riesgos:** La CI no cubre ISO/QEMU/estáticos/firma/reproducibilidad; ver ZK-152.
 
 ### ZK-151: Workers y almacenamiento de artefactos
 

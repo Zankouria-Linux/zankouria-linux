@@ -8,18 +8,27 @@ son prueba de funcionamiento. Si no se puede ejecutar la prueba, la tarea queda
 
 ## Orden recomendado
 
-1. **Cerrar fundación:** ZK-001, ZK-002, ZK-003, ZK-004, ZK-005.
-2. **Asegurar empaquetado:** ZK-020, ZK-021, ZK-030, ZK-034.
+Estado tras PR #2: ZK-040 COMPLETED; ZK-150 COMPLETED para el workflow actual; ZK-020 PARTIAL
+(exploración validada, orquestación primaria en `zankouria-linux`, colaboración con packages y
+branding); ZK-001 PARTIAL (tags/transporte); ZK-006 PARTIAL (evidencia formal de Gates pendiente);
+ZK-007 PARTIAL. Gates 0-3 aprobados históricamente no cierran M0 ni sustituyen los criterios
+formales de ZK-006.
+
+1. **Cerrar fundación:** ZK-001, ZK-002, ZK-003, ZK-004, ZK-005, ZK-006, ZK-007.
+2. **Asegurar empaquetado:** ZK-020 (orquestación en Linux; colaboración packages/branding),
+   ZK-021, ZK-030, ZK-034.
 3. **Repositorio real:** ZK-031, ZK-032, ZK-033, ZK-035.
-4. **ISO:** ZK-040, ZK-042, ZK-049.
-5. **Instalador:** ZK-043, ZK-044, ZK-045, ZK-047.
-6. **Validación instalada:** ZK-010, ZK-048, ZK-011, ZK-014, ZK-015.
+4. **ISO:** ZK-040 (completado), ZK-041, ZK-042.
+5. **Instalador y matriz 0.1:** ZK-047, ZK-048, ZK-049 con `archinstall`. Calamares
+   (ZK-043/ZK-044/ZK-045) y los perfiles futuros ZK-046 (AI/ML, Developer, Gaming, Full) quedan
+   fuera de 0.1.
+6. **Validación instalada:** ZK-010, ZK-011, ZK-014, ZK-015.
 7. **Escritorio:** ZK-060, ZK-061, ZK-063, ZK-065, ZK-067.
 8. **Developer:** ZK-090, ZK-091, ZK-092, ZK-093.
 9. **AI/ML CPU:** ZK-100, ZK-101, ZK-102, ZK-103, ZK-104, ZK-106.
 10. **GPU:** ZK-110, ZK-111, ZK-112, ZK-113, ZK-116, ZK-117.
 11. **Gaming:** ZK-130, ZK-131, ZK-132, ZK-133.
-12. **Beta:** ZK-140, ZK-150, ZK-152, ZK-160, ZK-161, ZK-162.
+12. **Beta:** ZK-140, ZK-152, ZK-160, ZK-161, ZK-162.
 
 Las tareas paralelizables están en [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
 
@@ -28,7 +37,8 @@ Las tareas paralelizables están en [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
 1. Leer la tarea y sus dependencias.
 2. Confirmar el estado actual con evidencia, no con informes.
 3. Implementar el cambio mínimo que cumple el criterio de aceptación.
-4. Ejecutar las pruebas indicadas y guardar log.
+4. Ejecutar las pruebas indicadas y guardar evidencia persistente (log o resumen verificable; los
+   temporales pueden eliminarse tras documentar resultados).
 5. Actualizar `PROJECT_STATUS.md` y la tarea solo si la evidencia existe.
 6. Commit pequeño con el ID: `feat(ZK-020): builds en chroot limpio`.
 7. Si falla una prueba externa, dejar la tarea `NEEDS VALIDATION` y documentar el bloqueo.
@@ -59,6 +69,8 @@ Las tareas paralelizables están en [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md).
 
 ## Gates de separación
 
+### Criterios y procedimiento normativo
+
 | Gate | Responsable | Evidencia |
 |---|---|---|
 | Gate 0 | Agente de repositorios | Cuenta activa, scopes, push dry-run en tres remotos, sin refs creadas |
@@ -79,6 +91,19 @@ original, no crea otro repositorio, no sobrescribe `main`, no usa force-push y n
 automáticamente. HTTPS requiere STOP y aprobación. Gate 3 no inicia sin aprobación de Gate 2;
 la CI remota de linux pertenece a Gate 3.
 
+### Estado y evidencia histórica
+
+| Gate | Estado histórico | Evidencia disponible | Pendiente real |
+|---|---|---|---|
+| Gate 0 | Verificado | Cuenta activa, scopes, push dry-run sin refs | Sin re-ejecución necesaria |
+| Gate 1 | Aprobado históricamente | Auditoría de solo lectura; inventarios 42/43/49/50 reconciliados según resultado histórico; transferencia completa; workspace, autoría, SSH y fast-forward | Acta detallada con mapeo SHA/ramas/rutas/ancestros sin versionar; conservar/versionar |
+| Gate 2 | Aprobado históricamente | `make check-deps`/`deps`/`validate`; build en copia aislada; 27 tests; cobertura 96% en `zankourialib` | El resumen no demuestra publicación SSH de packages/branding, lock desde clon limpio, firma `release-branding` en DB `release-packages`, keyring por raíz ni ausencia de `TrustAll`; conservar/verificar sin redefinir criterios |
+| Gate 3 | Aprobado técnicamente con observaciones | Merge PR #1 en main `e3d0647` (run `49343980322` SUCCESS, evento push); PR #2 en `7091227` con runs `49406146301`/`49406186640`/`49463806331` verdes | Sin tags de release; validación de tres repositorios, artefactos, firmas y manifiesto no consta completa; conservar observaciones |
+
+La aprobación histórica de un Gate no modifica su definición normativa ni completa
+automáticamente ZK-001/ZK-006. ZK-006 sigue PARTIAL; ZK-001 sigue PARTIAL por tags/transporte;
+el cierre de M0 requiere además ZK-007 y aprobación del propietario.
+
 ## Custodia de claves
 
 La raíz OpenPGP es offline, bajo el mantenedor principal, con dos backups cifrados en
@@ -92,7 +117,8 @@ runners. Ver ADR-0018.
 Una tarea solo se marca completada si:
 
 - El cambio está en Git.
-- Las pruebas de la tarea pasan y hay log.
+- Las pruebas de la tarea pasan y hay evidencia persistente (log o resumen verificable; los
+  temporales pueden eliminarse tras documentar resultados).
 - No hay regresiones en la suite existente.
 - La documentación afectada está actualizada.
 - El criterio de aceptación se cumple de forma verificable.
@@ -100,7 +126,8 @@ Una tarea solo se marca completada si:
 
 ## Gestión de bloqueos
 
-- **UEFI:** no publicar ISO como soportada hasta ZK-040 y ZK-049.
+- **UEFI:** no publicar ISO como soportada hasta cerrar ZK-049 (matriz del sistema instalado y
+  filesystems, M4) y la matriz de hardware; ZK-040 está completado para arranque live.
 - **Secure Boot:** fuera de 0.1; no se promete.
 - **Calamares:** fuera de la ISO 0.1; `archinstall` es el único instalador de referencia.
 - **Entorno live:** la entrada «Zankouria Linux install medium» inicia el entorno live,

@@ -5,10 +5,11 @@ solo cuando la evidencia existe.
 
 ## G1: Documentación fundacional
 
-- Entregable: 13 documentos y 14 ADRs en `docs/`.
+- Entregable: 26 documentos y 18 ADRs en `docs/`.
 - Aceptación: referencias cruzadas resueltas, sin contradicciones de licencias, ADRs con sus
   ocho campos y estado correcto.
-- Estado: cumplido; validación de enlaces, ADRs y formato ejecutada el 2026-12-13.
+- Estado: base cumplida; ZK-004 sigue PARTIAL por consistencia documental pendiente de
+  documentos históricos/arquitectura tras el PR #2.
 
 ## G2: Base Zankouria 0.1
 
@@ -16,14 +17,17 @@ solo cuando la evidencia existe.
   `core` y `system` firmados, CLI `zankouria` inicial.
 - Aceptación: `pacman -S zankouria-base` desde el repo Zankouria en un chroot limpio; paquetes firmados
   y verificados.
-- Estado: no iniciado.
+- Estado: parcial; paquetes y repo local firmados con clave de desarrollo; keyring, repo remoto y
+  firma de producción pendientes (M2: ZK-030/ZK-031/ZK-032/ZK-034).
 
 ## G3: ISO 0.1
 
-- Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalador Calamares propio.
+- Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalación con `archinstall`
+  (Calamares experimental fuera de 0.1).
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
   primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
-- Estado: no iniciado.
+- Estado: parcial; ISO corregida y BIOS/UEFI validados en QEMU y en el ThinkPad T480s probado
+  (HW-001); faltan instalación offline, primer arranque instalado, firma y reproducibilidad.
 
 ## G4: Estabilidad de actualizaciones
 

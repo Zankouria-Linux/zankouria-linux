@@ -43,7 +43,7 @@ la principal.
 
 | Horizonte | Criterio |
 |---|---|
-| Documentación | 13 documentos y 14 ADRs coherentes; 5 pendientes con criterio de cierre |
+| Documentación | Documentos y ADRs coherentes; 18 ADRs (13 aprobadas, 5 pendientes con criterio de cierre) |
 | 0.1 | ISO reproducible que arranca en QEMU UEFI y BIOS e instala sin red |
 | 0.2 | Toolchain de desarrollo instalable por perfil |
 | 0.3 | PyTorch/JAX CPU funcionando desde plantilla |

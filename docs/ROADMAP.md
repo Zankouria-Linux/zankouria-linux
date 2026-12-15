@@ -5,7 +5,7 @@
 | Fase | Alcance | Dependencias | Riesgo principal |
 |---|---|---|---|
 | 0 | Documentación fundacional | N/A | Inconsistencias entre documentos |
-| 0.1 | Base, branding, repo firmado, CLI, ISO, Calamares | ADR-0001/0002 | `mkarchiso` y Calamares propio |
+| 0.1 | Base, branding, repo y keyring firmados, CLI, KDE, ISO BIOS/UEFI reproducible, instalación con `archinstall` | ADR-0001, ADR-0002, ADR-0017 | `mkarchiso`, `archinstall` y firma de producción; Calamares fuera de 0.1 |
 | 0.2 | Workstation de desarrollo | 0.1 | Toolchain reproducibles |
 | 0.3 | AI/ML CPU | 0.2 | Wheels y ABI de Python |
 | 0.4 | GPU AMD/Intel/NVIDIA | 0.3 | Hardware físico ausente |
@@ -22,7 +22,7 @@ Entregables:
 3. `zankouria-keyring`: clave pública y rotación documentada.
 4. Repositorio binario firmado `core` + `system`.
 5. CLI `zankouria`: `doctor`, `gpu info`, `repo status`.
-6. Perfil `mkarchiso` con Calamares propio.
+6. Perfil `mkarchiso` con `archinstall` como instalador de referencia (Calamares queda experimental y fuera de 0.1).
 7. ISO UEFI/BIOS reproducible.
 8. Pruebas en QEMU: arranque, instalación offline, primer boot.
 
@@ -34,7 +34,9 @@ Criterios de aceptación:
 - Firma verificada; SBOM de los paquetes propios.
 - `zankouria doctor` sin errores en el sistema instalado.
 
-No incluye: NVIDIA, ROCm, snapshots propios, gaming, kernel propio.
+No incluye: NVIDIA, ROCm, gaming, kernel propio ni Calamares (fuera de 0.1 según ADR-0017). La
+infraestructura mínima de snapshots/repositorio firmado sí forma parte de M2 y de los criterios
+de 0.1.
 
 ## Zankouria 0.2: Developer workstation
 
@@ -85,11 +87,14 @@ Referencia: 40 h/semana = 1 FTE. Estimación sin datos operativos propios.
 | Documentación y admin | 0.05 | 0.10 |
 | **Total** | **1.1-1.2** | **1.8-2.5** |
 
-## Pendientes que no bloquean 0.1
+## Decisiones pendientes de cierre fuera del alcance mínimo de 0.1
+
+La infraestructura mínima de snapshots ZK-032 y el repo firmado ZK-030/ZK-031 sí pertenecen a
+M2/0.1. Las siguientes decisiones quedan pendientes de medición o revisión más amplia:
 
 | Pendiente | ADR | Criterio de cierre |
 |---|---|---|
-| Medición de snapshots | 0008 | Informe real de tamaño y retención |
+| Medición y retención de snapshots (más allá de la infraestructura mínima) | 0008 | Informe real de tamaño y retención |
 | Formato de DB de detección | 0009 | Generación desde README 620 con hash |
 | Texto legal NVIDIA | 0010 | Revisión legal de la Driver License |
 | Recuperación E2E | 0013 | Ocho escenarios probados |
@@ -97,8 +102,15 @@ Referencia: 40 h/semana = 1 FTE. Estimación sin datos operativos propios.
 
 ## Próximo milestone inmediato
 
-Documentación (este repositorio) → `zankouria-base` y perfil ISO mínimo → ISO en QEMU → Calamares.
-Sin paquetes NVIDIA, sin snapshots propios, sin ISO pública hasta completar las pruebas.
+Estado tras PR #2: ISO corregida con BIOS/UEFI live validados en QEMU y T480s probado; Gates 0-3
+aprobados históricamente con evidencia formal detallada pendiente de conservar/verificar; ZK-001
+y ZK-006 `PARTIAL`. Siguiente bloque: cierre de evidencia y contrato de artefactos ZK-007 →
+build en chroot limpio ZK-020 (orquestación primaria en `zankouria-linux`, con PKGBUILDs y
+validación de `zankouria-packages` y `zankouria-branding`) → CI de paquetes ZK-021 → claves de
+producción ZK-030; después instalación offline con `archinstall` (ZK-048/ZK-010) y matriz de
+sistema instalado/filesystems ZK-049 en M4. La infraestructura mínima de snapshots ZK-032 está
+en alcance de M2/0.1, pero no hay snapshots medidos/publicados. Sin paquetes NVIDIA y sin ISO
+pública firmada/reproducible hasta completar las pruebas.
 
 ## Referencias
 

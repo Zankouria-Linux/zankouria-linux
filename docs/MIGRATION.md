@@ -44,8 +44,8 @@ primera release pública. No hay obligaciones de compatibilidad externas.
 | CLI y módulos | Migrados |
 | Rutas de sistema | Migradas |
 | Repositorios y base de datos | Migrados |
-| ISO | Rebuild en curso |
-| Tema KDE | Pendiente de renderizado |
+| ISO | Reconstruida y validada en BIOS/UEFI (QEMU y T480s probado); logs temporales eliminados tras documentar resultados |
+| Tema KDE | Renderizado y capturado en Plasma live (QEMU) y validado por el propietario en el T480s probado; SDDM sin validar |
 
 ## Limitaciones
 

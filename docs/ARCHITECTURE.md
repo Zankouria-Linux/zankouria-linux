@@ -12,7 +12,7 @@ flowchart TB
         B2["Repositorios Zankouria"]
         B3["Metapaquetes y perfiles"]
         B4["CLI zankouria"]
-        B5["ISO + Calamares"]
+        B5["ISO + instalador (archinstall en 0.1)"]
     end
     subgraph Sistema
         C1["KDE Plasma Wayland"]
@@ -38,7 +38,7 @@ flowchart TB
 | NVIDIA | Flavors, paquetes, transiciones | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 | AI/ML | Frameworks, entornos, matrices | [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md) |
 | Desktop | KDE, Wayland, audio, red | [ROADMAP.md](ROADMAP.md) |
-| Instalador | Calamares, perfiles, recuperación | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
+| Instalador | `archinstall` en 0.1; Calamares experimental fuera de 0.1; perfiles y recuperación | [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md) |
 | Herramientas | `zankouria`, diagnóstico, repair | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 
 ## Repositorios de código
@@ -97,7 +97,7 @@ El canal `stable` no es Arch al día: es un snapshot fechado y probado. Ver
 ```mermaid
 sequenceDiagram
     participant U as Usuario
-    participant C as Calamares
+    participant C as Instalador (archinstall en 0.1)
     participant D as zankouria-nvidia-detect
     participant P as pacman
     participant R as zankouria-nvidia-repair
@@ -116,12 +116,12 @@ sequenceDiagram
 
 | Componente | Función | Estado |
 |---|---|---|
-| `zankouria-base` | Identidad, `/etc/zankouria/`, defaults | Planificado |
-| `zankouria` CLI | doctor, gpu, env, repo | Planificado |
-| `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Planificado |
+| `zankouria-base` | Identidad, `/etc/zankouria/`, defaults | Implementado en live; fuente en packages |
+| `zankouria` CLI | doctor, gpu, env, repo | Implementado (5 comandos, 27 pruebas); faltan `env` y `gpu detect` |
+| `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Detección básica por sysfs; DB pendiente |
 | `zankouria-inventory` | Manifiesto de licencias | Planificado |
 | `zankouria-nvidia-repair` | Recuperación de driver y arranque | Planificado |
-| `zankouria-calamares` | Instalador con branding propio | Planificado |
+| `zankouria-calamares` | Instalador con branding propio | Experimental, fuera de 0.1; sin paquete |
 
 ## Decisiones
 
