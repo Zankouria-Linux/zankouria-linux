@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zankouria-linux.invalid/schemas/experimental/snapshot-report-v1.schema.json",
+  "title": "verify-arch-snapshot experimental report v1",
+  "description": "Contrato experimental v1 del informe de verify-arch-snapshot (scope=experimental, trust_domain=upstream-arch). No sustituye ZK-032/ZK-007 formal ni autoriza release. Un futuro contrato aprobado puede permitir release_ready=true con otro schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "result",
+    "scope",
+    "trust_domain",
+    "snapshot_id",
+    "lock_sha256",
+    "generated_at",
+    "verification",
+    "release_ready",
+    "blockers"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Version del contrato experimental. Sin defaults: debe estar presente."
+    },
+    "result": {
+      "type": "string",
+      "enum": ["pass", "fail"],
+      "description": "fail exige codigo de salida distinto de cero del productor y nunca se acepta como exito."
+    },
+    "scope": {
+      "const": "experimental"
+    },
+    "trust_domain": {
+      "const": "upstream-arch"
+    },
+    "snapshot_id": {
+      "$ref": "#/$defs/nonEmptyString"
+    },
+    "lock_sha256": {
+      "$ref": "#/$defs/sha256Lower"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "RFC3339 UTC terminado en Z. El consumidor debe comprobar frescura (ventana recomendada 300 s)."
+    },
+    "verification": {
+      "$ref": "#/$defs/verification"
+    },
+    "release_ready": {
+      "const": false,
+      "description": "Siempre false en v1; true solo seria valido en un contrato futuro aprobado."
+    },
+    "blockers": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/nonEmptyString"
+      },
+      "description": "Para result=pass debe incluir ZK-030 y ZK-007."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "const": "pass"
+          }
+        },
+        "required": ["result"]
+      },
+      "then": {
+        "properties": {
+          "verification": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["performed", "verifier", "checks"],
+            "properties": {
+              "performed": {
+                "const": true
+              },
+              "verifier": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "version", "sha256"],
+                "properties": {
+                  "name": {
+                    "const": "verify-arch-snapshot"
+                  },
+                  "version": {
+                    "$ref": "#/$defs/nonEmptyString"
+                  },
+                  "sha256": {
+                    "$ref": "#/$defs/sha256Lower"
+                  }
+                }
+              },
+              "checks": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "lock_schema",
+                  "file_hashes",
+                  "package_signatures",
+                  "database_integrity"
+                ],
+                "properties": {
+                  "lock_schema": {
+                    "const": true
+                  },
+                  "file_hashes": {
+                    "const": true
+                  },
+                  "package_signatures": {
+                    "const": true
+                  },
+                  "database_integrity": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "blockers": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "ZK-030"
+                }
+              },
+              {
+                "contains": {
+                  "const": "ZK-007"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256Lower": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "verifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "sha256"],
+      "properties": {
+        "name": {
+          "const": "verify-arch-snapshot"
+        },
+        "version": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Lower"
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lock_schema",
+        "file_hashes",
+        "package_signatures",
+        "database_integrity"
+      ],
+      "properties": {
+        "lock_schema": {
+          "type": "boolean"
+        },
+        "file_hashes": {
+          "type": "boolean"
+        },
+        "package_signatures": {
+          "type": "boolean"
+        },
+        "database_integrity": {
+          "type": "boolean"
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["performed", "verifier", "checks"],
+      "properties": {
+        "performed": {
+          "type": "boolean"
+        },
+        "verifier": {
+          "$ref": "#/$defs/verifier"
+        },
+        "checks": {
+          "$ref": "#/$defs/checks"
+        }
+      }
+    }
+  }
+}
