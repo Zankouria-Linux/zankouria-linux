@@ -119,7 +119,8 @@ Antes de Docker, el host:
    - en `snapshot-experimental`: `config/arch-snapshot.lock`,
      `config/pacman.conf`, `verifier/verify-arch-snapshot` (copia del
      verificador pinneado) y `config/verify-arch-snapshot.sha256` (pin).
-3. Genera `out/builds/<id>/build-inputs.json` con `scripts/build-inputs.py`:
+3. Genera `out/builds/<id>/build-inputs.host.json` (manifiesto host inicial,
+   nunca se sobrescribe) con `scripts/build-inputs.py`:
    - `schema_version: 1`, `mode`, `inputs[]` ordenado por ruta con
      `path/kind/sha256/size_bytes` (clasifica `pkgbuild`, `source_archive`,
      `source_file`, `patch`, `dev_public_key`, `dependencies_lock`,
@@ -130,35 +131,49 @@ Antes de Docker, el host:
      checksums, pacman.conf, keyring fijado (paquete/versión/directorio/hashes)
      y verificador (hash, valor esperado del pin y hash del archivo de pin).
 4. Verifica el staging exacto (`verify`) antes de Docker y lo pasa al
-   contenedor montado read-only en `/inputs` y `/build-inputs.json:ro`.
+   contenedor montado read-only en `/inputs` y `/build-inputs.host.json:ro`.
 
 Representación canónica documentada: JSON UTF-8 sin BOM, claves ordenadas,
 separadores compactos `(',', ':')`, sin whitespace extra, enteros/cadenas/listas/
-objetos, `allow_nan=False`. El SHA-256 del archivo host se pasa como
+objetos, `allow_nan=False`. El SHA-256 del manifiesto host se pasa como
 `BUILD_INPUTS_HOST_SHA256`.
 
 Dentro del contenedor, el inner:
 
-- verifica que `/build-inputs.json` coincide con `BUILD_INPUTS_HOST_SHA256` y
-  que `/inputs` contiene exactamente los archivos declarados con hash y tamaño
-  correctos (faltante, extra, alterado o symlink = fallo cerrado);
+- verifica que `/build-inputs.host.json` coincide con
+  `BUILD_INPUTS_HOST_SHA256` y que `/inputs` contiene exactamente los archivos
+  declarados con hash y tamaño correctos (faltante, extra, alterado o symlink =
+  fallo cerrado);
 - verifica `verify-tree` de cada árbol fuente copiado a `$SRC_STAGE` y, antes de
   cada paquete, del subárbol del paquete;
 - añade `container_inputs` con versiones exactas de toolchain
   (`pacman_version`, `devtools_version`, `makepkg_version`, `gpg_version`,
   `chroot_pacman_version`, `chroot_makepkg_version`), hashes de
-  `/etc/makepkg.conf` del contenedor y del chroot, hashes de `pacman.conf`
-  fuente/efectivo, `keyring_source` y `source_verification`; finaliza el JSON
-  canónico como `stage/build-inputs.json`, calcula `build_inputs_sha256` sobre
-  esos bytes finales (sin incluirse a sí mismo, no circular), escribe
-  `build-inputs.sha256` y lo registra en `manifest.json` y
-  `arch-build-reference.json`. Ambos archivos se persisten y verifican en
+  `/etc/makepkg.conf` del contenedor, chroot base y chroot de build, hashes de
+  `pacman.conf` fuente/efectivo, `keyring_source`, UID/GID interno de builder,
+  política sin sudoers/sin binario sudo, `chroot_no_new_privileges`,
+  `dependency_installation` y `source_verification`; finaliza el JSON canónico
+  como `stage/build-inputs.json` **en ruta distinta** del manifiesto host,
+  calcula `build_inputs_sha256` sobre esos bytes finales (sin incluirse a sí
+  mismo, no circular), escribe `build-inputs.sha256` y lo registra en
+  `manifest.json` y `arch-build-reference.json`. `build-inputs.host.json`
+  (host) y `build-inputs.json`/`build-inputs.sha256` (final) se persisten en
   `out/builds/<id>/`.
-- El host revalida el staging y el hash host después del build; cualquier
-  alteración registra `reason=build-inputs-changed` y detiene la publicación.
+- El host post-build verifica de forma separada e inequívoca:
+  1. `build-inputs.host.json` conserva el SHA-256 host inicial y el staging
+     `/inputs` sigue coincidiendo (`verify --expected-sha256`), sin sobrescribir
+     ni comparar el manifiesto final contra el SHA host;
+  2. `build-inputs.json` final existe, coincide con `build-inputs.sha256` y con
+     `build_inputs_sha256` de `manifest.json`/`arch-build-reference.json`, y
+     `verify-final` comprueba que es canónico, que es exactamente
+     `build-inputs.host.json` + `container_inputs` y que ambos hashes esperados
+     coinciden.
+  Cualquier alteración registra `reason=build-inputs-changed` (host/staging) o
+  `reason=build-inputs-final-changed` (manifiesto final) y detiene la
+  publicación. `finalize` rechaza escribir sobre el manifiesto host.
 
-`build-inputs.json` no se incluye en su propio digest y `manifest.json`/hashes
-de artefactos se generan después; no hay dependencia circular.
+`build-inputs.json` final no se incluye en su propio digest y `manifest.json`/
+hashes de artefactos se generan después; no hay dependencia circular.
 
 ## Snapshot, keyring fijado y contrato de contenido
 
@@ -280,12 +295,17 @@ el contenedor real y `makechrootpkg` fija
 `default_makepkg_args=(--syncdeps --noconfirm --log --holdver --skipinteg)`, sin
 opción para quitarlo; por eso **no se usa `makechrootpkg`** en el camino de
 construcción. En su lugar, el inner crea una copia limpia del chroot por paquete
-(`cp -a --reflink=auto`), añade el usuario no root `builder` con el UID/GID del
-host, configura `/etc/makepkg.conf` de la copia y sudoers limitado a
-`/usr/bin/pacman`, y ejecuta:
+(`cp -a --reflink=auto`), añade el usuario no root `builder` con UID/GID interno
+distinto del host (default `65532:65532`), configura `/etc/makepkg.conf` de la
+copia, elimina los binarios `sudo`/`sudoedit`/`su` de la copia y no crea
+sudoers para `builder`. Las dependencias declaradas en `.SRCINFO` (`depends`,
+`makedepends`, `checkdepends`) se obtienen con `makepkg --printsrcinfo` como
+`builder` no root, se validan con una lista blanca de caracteres de paquete y
+se preinstalan como root en la copia del chroot con `pacman -Sy --noconfirm
+--needed` antes de ejecutar el código de build del PKGBUILD. Después se ejecuta:
 
 ```bash
-arch-nspawn "$copydir" \
+arch-nspawn "$copydir" --no-new-privileges=yes \
   --bind="$pkg_out/pkg:/pkgdest" \
   --bind="$pkg_out/log:/logdest" \
   --bind="$pkg_out/srcpkg:/srcpkgdest" \
@@ -301,12 +321,49 @@ omisión de integridad. El PKGBUILD se monta read-only en `/startdir`; las
 salidas viven en directorios externos enlazados en `/pkgdest`, `/logdest`,
 `/srcpkgdest` y `/srcdest`. `arch-nspawn` conserva su manejo de bindings
 `file://` del snapshot y keyring fijado; el `makepkg` completo revalida
-checksums/firmas dentro del chroot con el keyring fijado. Se registran
+checksums/firmas dentro del chroot con el keyring fijado. Si `--syncdeps`
+detectara una dependencia no preinstalada, no hay `sudo` y el build falla
+cerrado. Se registran
 `chroot_build_method=arch-nspawn-makepkg-nonroot-sin-flags-de-omision`,
-`build_makepkg_conf_sha256` y los logs `build-<pkg>.log`/`makepkg-<pkg>/`.
-La verificación previa no root con `makepkg --verifysource` se mantiene como
-defensa en profundidad y para dar error temprano antes de crear la copia del
-chroot.
+`build_makepkg_conf_sha256`, `preinstalled_deps` y los logs
+`deps-<pkg>*`/`build-<pkg>.log`/`makepkg-<pkg>/`. La verificación previa no root
+con `makepkg --verifysource` se mantiene como defensa en profundidad y para dar
+error temprano antes de crear la copia del chroot.
+
+### Aislamiento del contenedor y reducción de superficie (R2F-03)
+
+- El host monta en el contenedor **solo** el directorio del build actual
+  (`-v "$BUILD_PATH:/out"`), no todo `out/`: no se exponen otros builds,
+  `out/packages` previos, reportes de otros builds ni el árbol completo del
+  workspace. `/inputs`, `/build-inputs.host.json`, snapshot, lock y
+  `pacman.conf` se montan además `:ro`.
+- El usuario `builder` dentro del contenedor/chroot usa UID/GID interno
+  `65532:65532` (configurable por `ZANKOURIA_INNER_BUILDER_UID/GID`, validado
+  distinto de 0 y distinto de `HOST_UID/HOST_GID`). `HOST_UID/HOST_GID` se
+  conservan solo para el `chown` final de artefactos a nombre del usuario host.
+  El host crea `$BUILD_PATH` con `umask 022`/`chmod 0755` y `inputs` sin bits de
+  escritura de grupo/otros; el inner escribe `/out` como root en el contenedor
+  (ruta exacta del build), hace `chown -R "$HOST_UID:$HOST_GID"` y
+  `chmod -R go-w` al persistir/salir. Un proceso con UID `65532` no puede
+  escribir `/out`, otros builds, `out/packages` ni el manifiesto host, aunque
+  escape del chroot.
+- Se eliminan los binarios `sudo`/`sudoedit`/`su` de la copia del chroot y no
+  se crea sudoers para `builder`; las dependencias se preinstalan como root
+  antes de lanzar el `makepkg` no root. `makepkg` puede avisar de que usaría
+  `su` si faltara alguna dependencia, pero `su` no existe en la copia y
+  `--no-new-privileges=yes` impide elevación setuid: si faltara una
+  dependencia, `--syncdeps` falla cerrado. El `arch-nspawn` del build usa
+  `--no-new-privileges=yes` para que binarios setuid no eleven privilegios
+  dentro del chroot. Un PKGBUILD no confiable sigue ejecutándose como `builder`
+  (no root) en un chroot sin `sudo` y sin acceso al `/out` del contenedor.
+- **`--privileged` residual:** `mkarchroot`/`arch-nspawn`/`systemd-nspawn`
+  requieren montajes, namespaces, cgroups y dispositivos dentro del contenedor
+  Docker; no se validó en este ciclo un conjunto mínimo de
+  `--cap-add/--device/--security-opt` equivalentes, por lo que se mantiene
+  `--privileged` y se documenta como límite de confianza. El contenedor root
+  sigue en la TCB del builder; un PKGBUILD no confiable no debe considerarse
+  aislado frente a una vulnerabilidad del kernel/container runtime. No se
+  declara release ni frontera de seguridad.
 
 ## Otras limitaciones y estado
 
@@ -322,6 +379,11 @@ chroot.
   `arch-nspawn`/`makepkg` no root en contenedor (ver informe/evidencias).
   La construcción completa de los seis paquetes con snapshot D sigue pendiente
   de D/ZK-032/ZK-030.
+- Inmutabilidad parcial (R2F-04): el host valida el árbol exacto del snapshot
+  antes de Docker y el inner lo revalida dentro del contenedor; tras el build el
+  host recomprueba lock, manifiesto, checksums, `pacman.conf`, keyring y
+  reporte, pero no rehashea cada paquete del snapshot en host (mitigado por
+  montaje `:ro` y validación inner).
 - `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
   los modos release (bloqueados) exigirían digest fijado.
 - `dependencies.lock` no se modificó; los commits fijados siguen siendo
@@ -359,14 +421,19 @@ Salida en `out/builds/<timestamp>-<modo>/`:
 
 - `packages/`, `logs/`, `pkgmeta/` (incluye `arch-snapshot.lock` en snapshot);
 - `manifest.json`, `manifest.sha256`, `SHA256SUMS`;
-- `build-inputs.json`, `build-inputs.sha256`, `build-inputs_sha256` en
+- `build-inputs.host.json` (manifiesto host verificado, intacto),
+  `build-inputs.json` (final con `container_inputs`),
+  `build-inputs.sha256`, y `build_inputs_sha256`/`build_inputs_host_sha256` en
   `manifest.json`;
 - en `snapshot-experimental`: `arch-snapshot-verification.json`,
   `arch-build-reference.json`, reporte conservado y metadata de verificación
   (`experimental-pass`, `release_ready=false`, blockers `ZK-030`/`ZK-007`).
 
 `make test-build-contract` ejecuta pruebas positivas/negativas de contrato con
-dobles controlados (sin contenedor real): modos, release bloqueado, contrato
+dobles controlados (sin contenedor real), incluido un camino exitoso simulado
+que reproduce `inner finalize` → copia a `/out` → postcheck host con manifiesto
+host y final separados y `verify-final`, más negativos de manifiesto final/host
+alterado; también cubre: modos, release bloqueado, contrato
 experimental v1 del reporte (rc0+JSON inválido, claves extra/duplicadas,
 campos inválidos, checks falsos, `release_ready=true`, id/lock erróneos,
 `generated_at` viejo/futuro, verificador/pin inválidos), pin ausente/vacío/

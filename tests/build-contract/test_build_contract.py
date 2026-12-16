@@ -70,6 +70,9 @@ class Harness:
         self.verifier_log = self.root / "verifier.log"
         self.stat_bin = self.root / "statbin"
         self.stat_bin.mkdir()
+        self.success_script = self.root / "simulate_inner_success.py"
+        self.success_script.write_text(self._simulator_source(), encoding="utf-8")
+        self.success_script.chmod(0o755)
 
         self._write_executable(
             self.fakebin / "docker",
@@ -84,6 +87,9 @@ case "${{1:-}}" in
     rm) exit 0 ;;
     run)
         printf 'RUN_STARTED\\n' >> "$log"
+        if [ "${{FAKE_DOCKER_SIMULATE_SUCCESS:-0}}" = "1" ]; then
+            exec python3 "${{FAKE_DOCKER_SUCCESS_SCRIPT:?}}" "$@"
+        fi
         if [ -n "${{FAKE_DOCKER_TOUCH:-}}" ]; then
             printf 'mutated\\n' >> "$FAKE_DOCKER_TOUCH"
         fi
@@ -139,6 +145,208 @@ exit 0
         for path in (self.fakebin / "verify-arch-snapshot", self.verifier_path):
             self._write_executable(path, content)
         self.pin_path.write_text(sha256_bytes(content.encode()) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _simulator_source() -> str:
+        return r'''#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+args = sys.argv[1:]
+env_map = {}
+mounts = {}
+index = 0
+while index < len(args):
+    if args[index] == "-e" and index + 1 < len(args) and "=" in args[index + 1]:
+        key, value = args[index + 1].split("=", 1)
+        env_map[key] = value
+        index += 2
+        continue
+    if args[index] == "-v" and index + 1 < len(args):
+        spec = args[index + 1]
+        parts = spec.split(":")
+        host = parts[0]
+        dest = parts[1] if len(parts) > 1 else ""
+        mounts[dest] = host
+        index += 2
+        continue
+    index += 1
+
+out_dir = pathlib.Path(mounts["/out"])
+helper = pathlib.Path(mounts["/usr/local/bin/zankouria-build-inputs.py"])
+host_manifest = out_dir / "build-inputs.host.json"
+host_sha = env_map["BUILD_INPUTS_HOST_SHA256"]
+mode = env_map.get("BUILD_MODE", "")
+build_id = env_map.get("BUILD_ID", "")
+trust_domain = env_map.get("TRUST_DOMAIN", "")
+verifier_sha = env_map.get("VERIFIER_SHA256", "")
+tmp_base = "/tmp/opencode" if pathlib.Path("/tmp/opencode").is_dir() else None
+stage = pathlib.Path(tempfile.mkdtemp(prefix="sim-stage-", dir=tmp_base))
+try:
+    container = {
+        "toolchain": {
+            "pacman_version": "7.1.0-sim",
+            "devtools_version": "1.5.3-1-sim",
+            "makepkg_version": "makepkg (pacman) 7.1.0",
+            "gpg_version": "2.4.9-sim",
+            "chroot_pacman_version": "7.1.0-sim",
+            "chroot_makepkg_version": "makepkg (pacman) 7.1.0",
+        },
+        "makepkg_conf_sha256": "a" * 64,
+        "chroot_makepkg_conf_sha256": "b" * 64,
+        "build_makepkg_conf_sha256": "c" * 64,
+        "pacman_conf_sha256": "d" * 64,
+        "effective_pacman_conf_sha256": "e" * 64,
+        "effective_chroot_pacman_conf_sha256": "f" * 64,
+        "container_pacman_conf_sha256": "1" * 64,
+        "keyring_source": "snapshot-pinned",
+        "builder_uid": "65532",
+        "builder_gid": "65532",
+        "builder_uid_differs_host": "1",
+        "builder_sudoers": "none",
+        "builder_sudo_binary": "removed-in-chroot",
+        "chroot_no_new_privileges": "yes",
+        "dependency_installation": "preinstalled-root-before-builder",
+        "chroot_build_method": "sim",
+        "source_verification": "makepkg-verifysource-non-root",
+        "full_build_integrity": "makepkg-non-root-sin-flags-de-omision",
+    }
+    container_path = stage / "container-inputs.json"
+    container_path.write_text(
+        json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        encoding="utf-8",
+    )
+    final_path = stage / "build-inputs.json"
+    finalize = subprocess.run(
+        [
+            "python3",
+            str(helper),
+            "finalize",
+            "--manifest",
+            str(host_manifest),
+            "--container-json",
+            str(container_path),
+            "--output",
+            str(final_path),
+            "--expected-host-sha256",
+            host_sha,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if finalize.returncode != 0:
+        sys.stderr.write(finalize.stderr)
+        sys.exit(finalize.returncode)
+    final_sha = finalize.stdout.strip()
+    (stage / "build-inputs.sha256").write_text(
+        f"{final_sha}  build-inputs.json\n", encoding="utf-8"
+    )
+    (stage / "logs").mkdir()
+    (stage / "logs" / "sim-inner.log").write_text(
+        "simulated inner success\n", encoding="utf-8"
+    )
+    packages_dir = stage / "packages"
+    packages_dir.mkdir()
+    expected = [
+        "zankouria-base",
+        "zankouria-branding",
+        "zankouria-cli",
+        "zankouria-kde-theme",
+        "zankouria-keyring",
+        "zankouria-wallpapers",
+    ]
+    for package_name in expected:
+        (packages_dir / f"{package_name}-0.1.0-1-any.pkg.tar.zst").write_bytes(
+            f"fake-package-{package_name}\n".encode()
+        )
+    arch_ref = {
+        "schema_version": "1.0",
+        "build_inputs_sha256": final_sha,
+        "build_inputs_host_sha256": host_sha,
+    }
+    (stage / "arch-build-reference.json").write_text(
+        json.dumps(arch_ref, indent=2) + "\n", encoding="utf-8"
+    )
+    manifest = {
+        "schema": "zankouria-build-manifest/0.1",
+        "build_id": build_id,
+        "classification": mode,
+        "mode": mode,
+        "release_ready": False,
+        "blockers": ["ZK-030", "ZK-007"],
+        "build_inputs_sha256": final_sha,
+        "build_inputs_host_sha256": host_sha,
+        "build_inputs_file": "build-inputs.json",
+        "build_inputs_host_file": "build-inputs.host.json",
+        "arch_snapshot": {
+            "trust_domain": trust_domain if mode != "rolling-experimental" else None,
+            "verification_status": "experimental-pass",
+            "release_ready": False,
+            "verifier_result": "pass",
+            "verifier_scope": "experimental",
+            "verifier_sha256": verifier_sha or None,
+        },
+        "arch_build_reference": arch_ref,
+        "packages": [
+            {"name": n, "filename": f"{n}-0.1.0-1-any.pkg.tar.zst"}
+            for n in expected
+        ],
+    }
+    (stage / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    checksum_paths = []
+    for sub in ("packages", "logs"):
+        for path in sorted((stage / sub).rglob("*")):
+            if path.is_file():
+                checksum_paths.append(path.relative_to(stage).as_posix())
+    for name in ("build-inputs.json", "build-inputs.sha256", "arch-build-reference.json"):
+        checksum_paths.append(name)
+    lines = []
+    for rel in sorted(checksum_paths):
+        digest = hashlib.sha256((stage / rel).read_bytes()).hexdigest()
+        lines.append(f"{digest}  {rel}")
+    (stage / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    manifest_digest = hashlib.sha256((stage / "manifest.json").read_bytes()).hexdigest()
+    (stage / "manifest.sha256").write_text(
+        f"{manifest_digest}  manifest.json\n", encoding="utf-8"
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "packages").mkdir(exist_ok=True)
+    (out_dir / "logs").mkdir(exist_ok=True)
+    for path in sorted((stage / "packages").rglob("*")):
+        if path.is_file():
+            shutil.copy2(path, out_dir / "packages" / path.name)
+    for path in sorted((stage / "logs").rglob("*")):
+        if path.is_file():
+            shutil.copy2(path, out_dir / "logs" / path.relative_to(stage / "logs"))
+    for name in (
+        "build-inputs.json",
+        "build-inputs.sha256",
+        "arch-build-reference.json",
+        "manifest.json",
+        "SHA256SUMS",
+        "manifest.sha256",
+    ):
+        shutil.copy2(stage / name, out_dir / name)
+    tamper = os.environ.get("FAKE_DOCKER_TAMPER_MODE", "")
+    if tamper == "final":
+        with open(out_dir / "build-inputs.json", "ab") as handle:
+            handle.write(b" ")
+    elif tamper == "host":
+        with open(out_dir / "build-inputs.host.json", "ab") as handle:
+            handle.write(b" ")
+    print("simulated inner success with valid final manifest")
+finally:
+    shutil.rmtree(stage, ignore_errors=True)
+sys.exit(0)
+'''
 
     @staticmethod
     def _write_executable(path: Path, content: str) -> None:
@@ -389,6 +597,7 @@ exit 0
         env["ZANKOURIA_BRANDING_DIR"] = str(DEPS_BRANDING)
         env["ZANKOURIA_DEV_KEY_FILE"] = str(self.root / "out" / "zankouria-dev-key.gpg")
         env["FAKE_DOCKER_LOG"] = str(self.docker_log)
+        env["FAKE_DOCKER_SUCCESS_SCRIPT"] = str(self.success_script)
         env["FAKE_VERIFIER_LOG"] = str(self.verifier_log)
         if not include_verifier:
             env["ZANKOURIA_VERIFIER_PATH"] = str(self.root / "missing-verifier")
@@ -538,8 +747,12 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn(f"{self.h.conf}:/arch-pacman.conf:ro", docker_text)
         self.assertIn(f"{self.h.lock}:/arch-snapshot.lock:ro", docker_text)
         self.assertIn(":/inputs:ro", docker_text)
-        self.assertIn(":/build-inputs.json:ro", docker_text)
+        self.assertIn(":/build-inputs.host.json:ro", docker_text)
         self.assertNotIn(":/sources/", docker_text)
+        build_dirs = sorted((self.h.root / "out" / "builds").iterdir())
+        self.assertEqual(len(build_dirs), 1)
+        self.assertIn(f"{build_dirs[0]}:/out", docker_text)
+        self.assertNotIn(f"{self.h.root / 'out'}:/out", docker_text)
         self.assertIn("ZANKOURIA_TRUST_DOMAIN=zankouria-test", docker_text)
         self.assertIn("SNAPSHOT_VERIFICATION_STATUS=experimental-pass", docker_text)
         self.assertIn("VERIFIER_VERSION=0.2.0-test", docker_text)
@@ -556,8 +769,9 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("ARGV: volume rm -f", docker_text)
         builds = list((self.h.root / "out" / "builds").glob("*/inputs"))
         self.assertEqual(len(builds), 1)
-        self.assertTrue((builds[0].parent / "build-inputs.json").is_file())
-        manifest = json.loads((builds[0].parent / "build-inputs.json").read_text())
+        self.assertTrue((builds[0].parent / "build-inputs.host.json").is_file())
+        self.assertFalse((builds[0].parent / "build-inputs.json").exists())
+        manifest = json.loads((builds[0].parent / "build-inputs.host.json").read_text())
         kinds = {entry["kind"] for entry in manifest["inputs"]}
         self.assertIn("pkgbuild", kinds)
         self.assertIn("dependencies_lock", kinds)
@@ -777,8 +991,9 @@ class BuildContractTests(unittest.TestCase):
         result = self.h.run(extra={"FAKE_DOCKER_RUN_RC": "1", "ZANKOURIA_BUILD_ID": "bi-test"})
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         build_dir = self.h.root / "out" / "builds" / "bi-test-snapshot-experimental"
-        manifest_path = build_dir / "build-inputs.json"
+        manifest_path = build_dir / "build-inputs.host.json"
         self.assertTrue(manifest_path.is_file())
+        self.assertFalse((build_dir / "build-inputs.json").exists())
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["schema_version"], 1)
         entries = {entry["path"]: entry for entry in manifest["inputs"]}
@@ -843,6 +1058,57 @@ class BuildContractTests(unittest.TestCase):
         failed = list((self.h.root / "out" / "builds").glob("*/FAILED"))
         self.assertTrue(failed)
         self.assertIn("reason=build-inputs-changed", failed[0].read_text())
+
+    def test_successful_build_path_simulated_inner_finalize_and_postcheck(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"FAKE_DOCKER_SIMULATE_SUCCESS": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "simulated successful inner")
+        build_dirs = sorted((self.h.root / "out" / "builds").iterdir())
+        self.assertEqual(len(build_dirs), 1)
+        build_dir = build_dirs[0]
+        host_manifest = build_dir / "build-inputs.host.json"
+        final_manifest = build_dir / "build-inputs.json"
+        self.assertTrue(host_manifest.is_file())
+        self.assertTrue(final_manifest.is_file())
+        self.assertNotEqual(host_manifest.read_bytes(), final_manifest.read_bytes())
+        final_sha = sha256_bytes(final_manifest.read_bytes())
+        host_sha = sha256_bytes(host_manifest.read_bytes())
+        self.assertIn(f"{final_sha}  build-inputs.json", (build_dir / "build-inputs.sha256").read_text())
+        manifest = json.loads((build_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["build_inputs_sha256"], final_sha)
+        self.assertEqual(manifest["build_inputs_host_sha256"], host_sha)
+        self.assertFalse(manifest["release_ready"])
+        self.assertIn("ZK-030", manifest["blockers"])
+        self.assertIn("ZK-007", manifest["blockers"])
+        postcheck = (build_dir / "logs" / "inputs-final-postcheck.log").read_text(encoding="utf-8")
+        self.assertIn("OK build-inputs verify-final", postcheck)
+        packages = sorted((self.h.root / "out" / "packages").glob("*.pkg.tar.zst"))
+        self.assertEqual(len(packages), 6)
+        self.assertTrue((self.h.root / "out" / "packages" / "BUILD_MANIFEST.json").is_file())
+
+    def test_successful_path_rejects_tampered_final_or_host_manifest(self):
+        expected = {
+            "final": ("build-inputs-final-changed", "build-inputs.json final"),
+            "host": ("build-inputs-changed", "cambi"),
+        }
+        for tamper, (reason, needle) in expected.items():
+            with self.subTest(tamper=tamper):
+                self.h.close()
+                self.h = Harness()
+                self.h.make_snapshot()
+                result = self.h.run(
+                    extra={
+                        "FAKE_DOCKER_SIMULATE_SUCCESS": "1",
+                        "FAKE_DOCKER_TAMPER_MODE": tamper,
+                    }
+                )
+                self.assertNotEqual(result.returncode, 0)
+                combined = (result.stdout + result.stderr).lower()
+                self.assertIn(needle.lower(), combined)
+                failed = list((self.h.root / "out" / "builds").glob("*/FAILED"))
+                self.assertTrue(failed, f"sin FAILED para tamper {tamper}")
+                self.assertIn(f"reason={reason}", failed[0].read_text())
 
     def _real_agent3_report_fixture(self):
         fixture = ROOT / "tests" / "build-contract" / "fixtures" / "agent3-positive-report.json"
@@ -1255,14 +1521,30 @@ class BuildContractTests(unittest.TestCase):
             "prepare_chroot_copy",
             "remove_chroot_copy",
             "arch-nspawn \"$copydir\"",
+            "--no-new-privileges=yes",
             "--bind-ro=\"$pkg_dir:/startdir\"",
             "/chrootbuild",
+            "/chrootdeps",
+            "install_chroot_dependencies",
             "makepkg --syncdeps --noconfirm --log --holdver",
             "builder-pacman",
+            "rm -f \"$copydir/usr/bin/sudo\"",
+            "BUILDER_UID=\"${ZANKOURIA_INNER_BUILDER_UID:-65532}\"",
+            "BUILDER_GID=\"${ZANKOURIA_INNER_BUILDER_GID:-65532}\"",
+            "builder_uid_differs_host=1",
+            "builder_sudoers=none",
+            "builder_sudo_binary=removed-in-chroot",
+            "chroot_no_new_privileges=yes",
+            "dependency_installation=preinstalled-root-before-builder",
+            "install -d -o \"$build_uid\" -g \"$build_gid\" -m 755",
+            "chown -R \"$BUILDER_UID:$BUILDER_GID\" \"$pkg_out\"",
             "build_makepkg_conf_sha256",
             "arch-nspawn-makepkg-nonroot-sin-flags-de-omision",
+            "BUILD_OUT=\"/out\"",
+            "BUILD_INPUTS_MANIFEST=\"/build-inputs.host.json\"",
         ):
             self.assertIn(needle, inner, needle)
+        self.assertNotIn("NOPASSWD", inner)
         # The old inconsistent mode names must not remain accepted.
         self.assertNotIn("snapshot-lock-shape-validated", inner)
         self.assertNotIn("experimental-rolling", inner)
@@ -1273,6 +1555,11 @@ class BuildContractTests(unittest.TestCase):
             script_text = (SCRIPTS / script_name).read_text(encoding="utf-8")
             for forbidden in ("--skipinteg", "--skippgpcheck", "--skipchecksums"):
                 self.assertNotIn(forbidden, script_text, f"{forbidden} en {script_name}")
+        host = (SCRIPTS / "build-packages.sh").read_text(encoding="utf-8")
+        self.assertIn("-v \"$BUILD_PATH:/out\"", host)
+        self.assertNotIn("-v \"$OUT:/out\"", host)
+        self.assertIn("build-inputs.host.json", host)
+        self.assertIn("verify-final", host)
         result = subprocess.run(["bash", "-n", str(SCRIPTS / "build-packages-inner.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -1459,6 +1746,52 @@ class BuildInputsHelperTests(unittest.TestCase):
         final = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(final["inputs"], json.loads(self.manifest.read_text())["inputs"])
         self.assertEqual(final["container_inputs"]["makepkg_conf_sha256"], "9" * 64)
+        verify_final = [
+            "python3",
+            str(SCRIPTS / "build-inputs.py"),
+            "verify-final",
+            "--host-manifest",
+            str(self.manifest),
+            "--final-manifest",
+            str(output),
+            "--expected-host-sha256",
+            self.host_sha,
+            "--expected-final-sha256",
+            digest,
+        ]
+        ok = subprocess.run(verify_final, text=True, capture_output=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+        self.assertIn("OK build-inputs verify-final", ok.stdout)
+        original_final = output.read_bytes()
+        output.write_bytes(original_final + b" ")
+        bad_final = subprocess.run(verify_final, text=True, capture_output=True)
+        self.assertNotEqual(bad_final.returncode, 0)
+        output.write_bytes(original_final)
+        original_host = self.manifest.read_bytes()
+        self.manifest.write_bytes(original_host + b" ")
+        bad_host = subprocess.run(verify_final, text=True, capture_output=True)
+        self.assertNotEqual(bad_host.returncode, 0)
+        self.manifest.write_bytes(original_host)
+        # finalize no puede sobrescribir el manifiesto host verificado
+        no_overwrite = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "finalize",
+                "--manifest",
+                str(self.manifest),
+                "--container-json",
+                str(container),
+                "--output",
+                str(self.manifest),
+                "--expected-host-sha256",
+                self.host_sha,
+            ],
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(no_overwrite.returncode, 0)
+        self.assertIn("sobrescribir", no_overwrite.stderr)
 
 
 class EffectivePacmanCheckerTests(unittest.TestCase):

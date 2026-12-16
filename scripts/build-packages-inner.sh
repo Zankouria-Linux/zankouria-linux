@@ -3,6 +3,7 @@
 # fuentes estageadas y los logs viven en el volumen POSIX /var/tmp/zankouria-build.
 # Solo se copian artefactos/logs ya validados a /out/builds/<build_id>.
 set -euo pipefail
+umask 022
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -14,10 +15,10 @@ META_STAGE="$STAGE/pkgmeta"
 CHROOT_STAGE="$WORK/chroot"
 CHROOT_ROOT="$CHROOT_STAGE/root"
 SRC_STAGE="$WORK/sources"
-BUILD_OUT="/out/builds/$BUILD_ID"
+BUILD_OUT="/out"
 SNAPSHOT_MOUNT_OPTS=""
 INPUTS_DIR="/inputs"
-BUILD_INPUTS_MANIFEST="/build-inputs.json"
+BUILD_INPUTS_MANIFEST="/build-inputs.host.json"
 BUILD_INPUTS_TOOL="/usr/local/bin/zankouria-build-inputs.py"
 EFFECTIVE_PACMAN_CHECK_TOOL="/usr/local/bin/zankouria-check-effective-pacman.py"
 BUILD_INPUTS_SHA=""
@@ -30,6 +31,8 @@ KEYRING_SOURCE=""
 GPG_DIR_CONTAINER=""
 GPG_DIR_PROBE=""
 BUILD_MAKEPKG_CONF_SHA256=""
+BUILDER_UID="${ZANKOURIA_INNER_BUILDER_UID:-65532}"
+BUILDER_GID="${ZANKOURIA_INNER_BUILDER_GID:-65532}"
 
 EXPECTED_PACKAGES=(
     zankouria-base
@@ -78,6 +81,7 @@ check_posix_fs() {
 }
 
 mkdir -p "$PKG_STAGE" "$LOG_STAGE" "$META_STAGE" "$SRC_STAGE" "$CHROOT_STAGE" "$BUILD_OUT/logs"
+: > "$LOG_STAGE/dependencies.log"
 
 persisted=0
 cleaned=0
@@ -135,6 +139,7 @@ on_exit() {
         fi
     fi
     chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT" 2>/dev/null || true
+    chmod -R go-w "$BUILD_OUT" 2>/dev/null || true
     exit "$rc"
 }
 trap on_exit EXIT
@@ -175,7 +180,8 @@ prepare_chroot_copy() {
     install -d -o "$build_uid" -g "$build_gid" -m 755 \
         "$copydir/build" "$copydir/startdir" "$copydir/pkgdest" \
         "$copydir/srcpkgdest" "$copydir/srcdest" "$copydir/logdest"
-    [ -x "$copydir/usr/bin/sudo" ] || die "El chroot no tiene sudo; no se puede ejecutar --syncdeps como no root"
+    rm -f "$copydir/usr/bin/sudo" "$copydir/usr/bin/sudoedit" \
+        "$copydir/usr/bin/su" "$copydir/etc/sudoers.d/builder-pacman"
     sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER)=/d' \
         "$copydir/etc/makepkg.conf"
     {
@@ -188,11 +194,16 @@ prepare_chroot_copy() {
         printf 'MAKEFLAGS=%q\n' "${MAKEFLAGS:-}"
         printf 'PACKAGER=%q\n' "$PACKAGER"
     } >> "$copydir/etc/makepkg.conf"
-    install -d -m 0755 "$copydir/etc/sudoers.d"
-    cat > "$copydir/etc/sudoers.d/builder-pacman" <<'EOF'
-builder ALL = NOPASSWD: /usr/bin/pacman
-EOF
-    chmod 0440 "$copydir/etc/sudoers.d/builder-pacman"
+    {
+        echo '#!/bin/bash'
+        echo 'set -euo pipefail'
+        echo 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin'
+        echo 'cd /startdir'
+        echo 'RUNUSER=/usr/bin/runuser; [ -x "$RUNUSER" ] || RUNUSER=/usr/sbin/runuser'
+        echo '[ -x "$RUNUSER" ] || { echo "STOP: falta runuser en el chroot" >&2; exit 1; }'
+        echo 'exec "$RUNUSER" -u builder -- env HOME=/build makepkg --printsrcinfo'
+    } > "$copydir/chrootdeps"
+    chmod 0755 "$copydir/chrootdeps"
     {
         echo '#!/bin/bash'
         echo 'set -euo pipefail'
@@ -209,6 +220,50 @@ EOF
         BUILD_MAKEPKG_CONF_SHA256="$(sha256sum "$copydir/etc/makepkg.conf" | awk '{print $1}')"
         echo "build_makepkg_conf_sha256=$BUILD_MAKEPKG_CONF_SHA256" >> "$META_STAGE/arch-environment.txt"
     fi
+}
+
+install_chroot_dependencies() {
+    local copydir="$1" pkg_dir="$2" name="$3"
+    local srcinfo="$LOG_STAGE/deps-$name.srcinfo"
+    local errlog="$LOG_STAGE/deps-$name-print.err"
+    local installlog="$LOG_STAGE/deps-$name-install.log"
+    local deps_output rc
+    local -a deps=()
+    set +e
+    arch-nspawn "$copydir" --no-new-privileges=yes \
+        --bind-ro="$pkg_dir:/startdir" /chrootdeps > "$srcinfo" 2> "$errlog"
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] || die "makepkg --printsrcinfo falló para $name (rc=$rc); ver $errlog"
+    if ! deps_output="$(python3 - "$srcinfo" <<'PY'
+import re
+import sys
+
+deps = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    match = re.match(r"^\t(?:depends|makedepends|checkdepends) = (.+)$", line.rstrip("\n"))
+    if not match:
+        continue
+    value = match.group(1).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+:<>=-]*", value):
+        raise SystemExit(f"STOP: dependencia inválida en .SRCINFO: {value!r}")
+    deps.append(value)
+for item in sorted(set(deps)):
+    print(item)
+PY
+)"; then
+        die "Dependencias .SRCINFO inválidas para $name"
+    fi
+    if [ -n "$deps_output" ]; then
+        mapfile -t deps <<< "$deps_output"
+        arch-nspawn "$copydir" --no-new-privileges=yes \
+            /usr/bin/pacman -Sy --noconfirm --needed "${deps[@]}" \
+            > "$installlog" 2>&1 || \
+            die "No se pudieron preinstalar dependencias del snapshot para $name: ${deps[*]}"
+    else
+        : > "$installlog"
+    fi
+    echo "preinstalled_deps=$name:${deps[*]:-none}" >> "$LOG_STAGE/dependencies.log"
 }
 
 echo "== Zankouria clean chroot build: $BUILD_ID =="
@@ -705,11 +760,29 @@ exec /usr/bin/systemd-nspawn --keep-unit "$@"
 EOF
 chmod +x /usr/local/bin/systemd-nspawn
 
-if ! id builder >/dev/null 2>&1; then
-    useradd -m -u "$HOST_UID" -s /bin/bash builder
+[[ "$BUILDER_UID" =~ ^[0-9]+$ ]] || die "ZANKOURIA_INNER_BUILDER_UID debe ser numérico"
+[[ "$BUILDER_GID" =~ ^[0-9]+$ ]] || die "ZANKOURIA_INNER_BUILDER_GID debe ser numérico"
+[ "$BUILDER_UID" -ne 0 ] || die "El UID interno de builder no puede ser 0"
+[ "$BUILDER_GID" -ne 0 ] || die "El GID interno de builder no puede ser 0"
+[ "$BUILDER_UID" != "$HOST_UID" ] || \
+    die "El UID interno de builder ($BUILDER_UID) no puede coincidir con HOST_UID"
+[ "$BUILDER_GID" != "$HOST_GID" ] || \
+    die "El GID interno de builder ($BUILDER_GID) no puede coincidir con HOST_GID"
+if ! getent group "$BUILDER_GID" >/dev/null 2>&1; then
+    groupadd -g "$BUILDER_GID" builder
 fi
-BUILDER_UID="$(id -u builder)"
-[ "$BUILDER_UID" != "0" ] || die "El usuario de build no puede ser root"
+if ! id builder >/dev/null 2>&1; then
+    if getent passwd "$BUILDER_UID" >/dev/null 2>&1; then
+        die "El UID interno $BUILDER_UID ya está en uso por otro usuario del contenedor"
+    fi
+    useradd -m -u "$BUILDER_UID" -g "$BUILDER_GID" -s /bin/bash builder
+fi
+BUILDER_UID_ACTUAL="$(id -u builder)"
+BUILDER_GID_ACTUAL="$(id -g builder)"
+[ "$BUILDER_UID_ACTUAL" = "$BUILDER_UID" ] || \
+    die "UID efectivo de builder ($BUILDER_UID_ACTUAL) != UID interno configurado ($BUILDER_UID)"
+[ "$BUILDER_GID_ACTUAL" = "$BUILDER_GID" ] || \
+    die "GID efectivo de builder ($BUILDER_GID_ACTUAL) != GID interno configurado ($BUILDER_GID)"
 export SUDO_USER=builder
 
 cat > "$META_STAGE/arch-environment.txt" <<EOF
@@ -734,6 +807,13 @@ verifier_generated_at=${VERIFIER_GENERATED_AT:-}
 verified_at_utc=${VERIFIED_AT_UTC:-}
 snapshot_mount_options=$SNAPSHOT_MOUNT_OPTS
 chroot_build_method=arch-nspawn-makepkg-nonroot-sin-flags-de-omision
+builder_uid=$BUILDER_UID
+builder_gid=$BUILDER_GID
+builder_uid_differs_host=1
+builder_sudoers=none
+builder_sudo_binary=removed-in-chroot
+chroot_no_new_privileges=yes
+dependency_installation=preinstalled-root-before-builder
 keyring_source=${KEYRING_SOURCE:-}
 keyring_archlinux_gpg_sha256=${SNAPSHOT_KEYRING_GPG_SHA256:-}
 keyring_archlinux_trusted_sha256=${SNAPSHOT_KEYRING_TRUSTED_SHA256:-}
@@ -779,6 +859,7 @@ python3 "$BUILD_INPUTS_TOOL" verify-tree \
     --prefix "sources/zankouria-branding" \
     --dir "$SRC_STAGE/zankouria-branding"
 chown -R "$HOST_UID:$HOST_GID" "$SRC_STAGE"
+chmod -R a+rX "$SRC_STAGE"
 
 declare -A pkg_dir_of
 mapfile -t discovered_dirs < <(find "$SRC_STAGE/zankouria-packages/packages" "$SRC_STAGE/zankouria-branding/packages/branding" -name PKGBUILD -printf '%h\n' | sort)
@@ -875,7 +956,7 @@ for name in "${build_names[@]}"; do
     rm -rf "$pkg_out"
     mkdir -p "$pkg_out/pkg" "$pkg_out/log" "$pkg_out/srcpkg" "$pkg_out/src" \
         "$pkg_out/verify-build" "$pkg_out/verify-log"
-    chown -R "$HOST_UID:$HOST_GID" "$pkg_out"
+    chown -R "$BUILDER_UID:$BUILDER_GID" "$pkg_out"
 
     python3 "$BUILD_INPUTS_TOOL" verify-tree \
         --manifest "$BUILD_INPUTS_MANIFEST" \
@@ -911,12 +992,13 @@ for name in "${build_names[@]}"; do
 
     copydir="$CHROOT_STAGE/work-$name"
     prepare_chroot_copy "$copydir"
+    install_chroot_dependencies "$copydir" "$pkg_dir" "$name"
     extra_bind_args=()
     if [ "$src_repo" = "zankouria-branding" ]; then
         extra_bind_args=("--bind-ro=$SRC_STAGE/zankouria-branding/branding:/branding")
     fi
     set +e
-    arch-nspawn "$copydir" \
+    arch-nspawn "$copydir" --no-new-privileges=yes \
         --bind="$pkg_out/pkg:/pkgdest" \
         --bind="$pkg_out/log:/logdest" \
         --bind="$pkg_out/srcpkg:/srcpkgdest" \
@@ -1132,6 +1214,13 @@ container = {
     ),
     "container_pacman_conf_sha256": env.get("container_pacman_conf_sha256", ""),
     "keyring_source": env.get("keyring_source", ""),
+    "builder_uid": env.get("builder_uid", ""),
+    "builder_gid": env.get("builder_gid", ""),
+    "builder_uid_differs_host": env.get("builder_uid_differs_host", ""),
+    "builder_sudoers": env.get("builder_sudoers", ""),
+    "builder_sudo_binary": env.get("builder_sudo_binary", ""),
+    "chroot_no_new_privileges": env.get("chroot_no_new_privileges", ""),
+    "dependency_installation": env.get("dependency_installation", ""),
     "chroot_build_method": env.get(
         "chroot_build_method", "arch-nspawn-makepkg-nonroot-sin-flags-de-omision"
     ),
@@ -1462,6 +1551,7 @@ if mode != "rolling-experimental":
             "checks": verifier_checks,
         },
         "build_inputs_sha256": os.environ.get("BUILD_INPUTS_SHA", ""),
+        "build_inputs_host_sha256": os.environ.get("BUILD_INPUTS_HOST_SHA256", ""),
         "build_environment": {
             "builder": arch_env.get("build_context") or os.environ.get("BUILD_CONTEXT", "local"),
             "image_digest": arch_env.get("builder_image_digest") or None,
@@ -1508,7 +1598,9 @@ manifest = {
     "release_ready": False,
     "blockers": blockers,
     "build_inputs_sha256": os.environ.get("BUILD_INPUTS_SHA", ""),
+    "build_inputs_host_sha256": os.environ.get("BUILD_INPUTS_HOST_SHA256", ""),
     "build_inputs_file": "build-inputs.json",
+    "build_inputs_host_file": "build-inputs.host.json",
     "complete_set": complete_set and not os.environ.get("ONLY_PACKAGE", ""),
     "only_package": os.environ.get("ONLY_PACKAGE", ""),
     "arch_snapshot": arch_snapshot,
@@ -1530,6 +1622,13 @@ manifest = {
         "chroot_build_method": arch_env.get(
             "chroot_build_method", "arch-nspawn-makepkg-nonroot-sin-flags-de-omision"
         ),
+        "builder_uid": arch_env.get("builder_uid", ""),
+        "builder_gid": arch_env.get("builder_gid", ""),
+        "builder_uid_differs_host": arch_env.get("builder_uid_differs_host", ""),
+        "builder_sudoers": arch_env.get("builder_sudoers", ""),
+        "builder_sudo_binary": arch_env.get("builder_sudo_binary", ""),
+        "chroot_no_new_privileges": arch_env.get("chroot_no_new_privileges", ""),
+        "dependency_installation": arch_env.get("dependency_installation", ""),
         "source_verification": "makepkg --verifysource como usuario builder no root; staging de PKGBUILD read-only",
         "full_build_integrity": "makepkg no root dentro del chroot sin flags de omision de integridad",
         "makepkg_version": arch_env.get("makepkg_version", ""),
@@ -1581,6 +1680,7 @@ if [ -f "$STAGE/NON-REPRODUCIBLE-EXPERIMENTAL.txt" ]; then
 fi
 persisted=1
 chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT"
+chmod -R go-w "$BUILD_OUT"
 
 # El log del orquestador lo escribe el host con tee; el host añade su hash al
 # terminar para no incluirlo en el manifiesto mientras aún se está escribiendo.

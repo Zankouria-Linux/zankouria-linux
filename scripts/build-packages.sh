@@ -3,6 +3,7 @@
 # dentro de un contenedor Arch aislado. El chroot vive en un volumen Docker
 # POSIX, nunca en el workspace NTFS.
 set -euo pipefail
+umask 022
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/out"
@@ -1092,7 +1093,7 @@ if [ "$MODE" = "snapshot-experimental" ]; then
         ZK_BI_VERIFIER_PIN_VALUE="$VERIFIER_PIN_VALUE" \
         ZK_BI_VERIFIER_PIN_FILE_SHA256="$VERIFIER_PIN_FILE_SHA256" \
         python3 "$ROOT/scripts/build-inputs.py" create \
-            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.json" >/dev/null
+            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.host.json" >/dev/null
 else
     env \
         ZK_BI_MODE="$MODE" \
@@ -1103,12 +1104,15 @@ else
         ZK_BI_BUILDER_IMAGE_DIGEST="${BUILDER_IMAGE_DIGEST:-}" \
         ZK_BI_BUILDER_SCRIPTS="$BUILDER_SCRIPTS_JSON" \
         python3 "$ROOT/scripts/build-inputs.py" create \
-            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.json" >/dev/null
+            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.host.json" >/dev/null
 fi
-HOST_INPUTS_SHA256="$(sha256sum "$BUILD_PATH/build-inputs.json" | awk '{print $1}')"
+HOST_INPUTS_MANIFEST="$BUILD_PATH/build-inputs.host.json"
+HOST_INPUTS_SHA256="$(sha256sum "$HOST_INPUTS_MANIFEST" | awk '{print $1}')"
+chmod 0755 "$BUILD_PATH"
+chmod -R go-w "$INPUTS_DIR"
 python3 "$ROOT/scripts/build-inputs.py" verify \
     --inputs "$INPUTS_DIR" \
-    --manifest "$BUILD_PATH/build-inputs.json" \
+    --manifest "$HOST_INPUTS_MANIFEST" \
     --expected-sha256 "$HOST_INPUTS_SHA256" >/dev/null
 
 if [ "$MODE" = "snapshot-experimental" ]; then
@@ -1322,9 +1326,9 @@ else
     docker_args+=(--network none)
 fi
 docker_args+=(
-    -v "$OUT:/out"
+    -v "$BUILD_PATH:/out"
     -v "$INPUTS_DIR:/inputs:ro"
-    -v "$BUILD_PATH/build-inputs.json:/build-inputs.json:ro"
+    -v "$HOST_INPUTS_MANIFEST:/build-inputs.host.json:ro"
     -v "$VOLUME:/var/tmp/zankouria-build"
     -v "$ROOT/scripts/build-packages-inner.sh:/usr/local/bin/zankouria-build-packages-inner.sh:ro"
     -v "$ROOT/scripts/build-inputs.py:/usr/local/bin/zankouria-build-inputs.py:ro"
@@ -1440,19 +1444,42 @@ fi
 
 if ! python3 "$ROOT/scripts/build-inputs.py" verify \
         --inputs "$INPUTS_DIR" \
-        --manifest "$BUILD_PATH/build-inputs.json" \
+        --manifest "$HOST_INPUTS_MANIFEST" \
         --expected-sha256 "$HOST_INPUTS_SHA256" > "$BUILD_PATH/logs/inputs-postcheck.log" 2>&1; then
     mark_failed 1 "build-inputs-changed"
-    die "Los inputs de build (staging o build-inputs.json host) cambiaron durante el build; se rechaza publicar"
+    die "Los inputs de build (staging o build-inputs.host.json) cambiaron durante el build; se rechaza publicar"
 fi
+[ "$(sha256sum "$HOST_INPUTS_MANIFEST" | awk '{print $1}')" = "$HOST_INPUTS_SHA256" ] || {
+    mark_failed 1 "build-inputs-changed"
+    die "El manifiesto host build-inputs.host.json cambió durante el build; se rechaza publicar"
+}
 
-[ -f "$BUILD_PATH/build-inputs.json" ] || die "Falta build-inputs.json final en $BUILD_PATH"
-[ -f "$BUILD_PATH/build-inputs.sha256" ] || die "Falta build-inputs.sha256 en $BUILD_PATH"
-( cd "$BUILD_PATH" && sha256sum -c build-inputs.sha256 >/dev/null ) || die "Hash de build-inputs.json inválido"
+[ -f "$BUILD_PATH/build-inputs.json" ] || {
+    mark_failed 1 "build-inputs-final-missing"
+    die "Falta build-inputs.json final en $BUILD_PATH"
+}
+[ -f "$BUILD_PATH/build-inputs.sha256" ] || {
+    mark_failed 1 "build-inputs-final-missing"
+    die "Falta build-inputs.sha256 final en $BUILD_PATH"
+}
+( cd "$BUILD_PATH" && sha256sum -c build-inputs.sha256 >/dev/null ) || {
+    mark_failed 1 "build-inputs-final-changed"
+    die "Hash de build-inputs.json final inválido"
+}
 FINAL_INPUTS_SHA256="$(sha256sum "$BUILD_PATH/build-inputs.json" | awk '{print $1}')"
-[ "$(awk '{print $1}' "$BUILD_PATH/build-inputs.sha256")" = "$FINAL_INPUTS_SHA256" ] || \
-    die "build-inputs.sha256 no coincide con build-inputs.json"
+[ "$(awk '{print $1}' "$BUILD_PATH/build-inputs.sha256")" = "$FINAL_INPUTS_SHA256" ] || {
+    mark_failed 1 "build-inputs-final-changed"
+    die "build-inputs.sha256 no coincide con build-inputs.json final"
+}
 [[ "$FINAL_INPUTS_SHA256" =~ ^[0-9a-f]{64}$ ]] || die "build_inputs_sha256 final inválido"
+if ! python3 "$ROOT/scripts/build-inputs.py" verify-final \
+        --host-manifest "$HOST_INPUTS_MANIFEST" \
+        --final-manifest "$BUILD_PATH/build-inputs.json" \
+        --expected-host-sha256 "$HOST_INPUTS_SHA256" \
+        --expected-final-sha256 "$FINAL_INPUTS_SHA256" > "$BUILD_PATH/logs/inputs-final-postcheck.log" 2>&1; then
+    mark_failed 1 "build-inputs-final-changed"
+    die "build-inputs.json final no es host+container_inputs canónico o fue alterado; se rechaza publicar"
+fi
 
 [ -f "$BUILD_PATH/manifest.json" ] || die "Falta manifest.json en $BUILD_PATH"
 [ -f "$BUILD_PATH/SHA256SUMS" ] || die "Falta SHA256SUMS en $BUILD_PATH"
@@ -1464,12 +1491,12 @@ else
 fi
 
 if ! python3 - "$BUILD_PATH/manifest.json" "$MODE" "${TRUST_DOMAIN:-}" \
-        "$FINAL_INPUTS_SHA256" "${VERIFIER_SHA256:-}" <<'PY'
+        "$FINAL_INPUTS_SHA256" "$HOST_INPUTS_SHA256" "${VERIFIER_SHA256:-}" <<'PY'
 import json
 import re
 import sys
 
-manifest_path, mode, trust_domain, final_inputs_sha, verifier_sha = sys.argv[1:6]
+manifest_path, mode, trust_domain, final_inputs_sha, host_inputs_sha, verifier_sha = sys.argv[1:7]
 try:
     with open(manifest_path, encoding="utf-8") as handle:
         manifest = json.load(handle)
@@ -1487,6 +1514,9 @@ if not re.fullmatch(r"[0-9a-f]{64}", final_inputs_sha or ""):
     raise SystemExit(1)
 if manifest.get("build_inputs_sha256") != final_inputs_sha:
     print("STOP: manifest.build_inputs_sha256 no coincide con build-inputs.json final", file=sys.stderr)
+    raise SystemExit(1)
+if manifest.get("build_inputs_host_sha256") != host_inputs_sha:
+    print("STOP: manifest.build_inputs_host_sha256 no coincide con build-inputs.host.json", file=sys.stderr)
     raise SystemExit(1)
 arch_snapshot = manifest.get("arch_snapshot")
 if not isinstance(arch_snapshot, dict):

@@ -411,13 +411,54 @@ def cmd_finalize(args) -> None:
         fail("container-inputs.json debe ser objeto JSON")
     if "container_inputs" in manifest:
         fail("build-inputs.json ya contiene container_inputs")
+    output = Path(args.output)
+    if output.resolve() == manifest_path.resolve():
+        fail("no se puede sobrescribir el manifiesto host verificado")
     final_manifest = dict(manifest)
     final_manifest["container_inputs"] = container
     payload = canonical_bytes(final_manifest)
-    output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(payload)
     print(hashlib.sha256(payload).hexdigest())
+
+
+def cmd_verify_final(args) -> None:
+    host_path = Path(args.host_manifest)
+    final_path = Path(args.final_manifest)
+    host_manifest, host_raw = load_manifest(host_path)
+    require_hex64(args.expected_host_sha256, "--expected-host-sha256")
+    host_actual = hashlib.sha256(host_raw).hexdigest()
+    if host_actual != args.expected_host_sha256:
+        fail(
+            f"build-inputs host alterado: sha256={host_actual} != {args.expected_host_sha256}"
+        )
+    try:
+        final_raw = final_path.read_bytes()
+    except OSError as exc:
+        fail(f"build-inputs.json final ilegible: {exc}")
+    final_manifest = load_json_strict_bytes(final_raw, "build-inputs.json final")
+    if not isinstance(final_manifest, dict):
+        fail("build-inputs.json final debe ser objeto JSON")
+    require_hex64(args.expected_final_sha256, "--expected-final-sha256")
+    final_actual = hashlib.sha256(final_raw).hexdigest()
+    if final_actual != args.expected_final_sha256:
+        fail(
+            f"build-inputs.json final alterado: sha256={final_actual} != {args.expected_final_sha256}"
+        )
+    if final_raw != canonical_bytes(final_manifest):
+        fail("build-inputs.json final no está en representación canónica")
+    if set(final_manifest) != set(host_manifest) | {"container_inputs"}:
+        fail("build-inputs.json final no es host + container_inputs exactos")
+    for key, value in host_manifest.items():
+        if final_manifest.get(key) != value:
+            fail(f"build-inputs.json final diverge del manifiesto host en {key}")
+    container = final_manifest.get("container_inputs")
+    if not isinstance(container, dict) or not container:
+        fail("build-inputs.json final sin container_inputs válido")
+    print(
+        f"OK build-inputs verify-final: host={host_actual} final={final_actual} "
+        f"container_keys={len(container)}"
+    )
 
 
 def main(argv=None) -> int:
@@ -447,6 +488,13 @@ def main(argv=None) -> int:
     p_fin.add_argument("--output", required=True)
     p_fin.add_argument("--expected-host-sha256")
     p_fin.set_defaults(func=cmd_finalize)
+
+    p_vfin = sub.add_parser("verify-final")
+    p_vfin.add_argument("--host-manifest", required=True)
+    p_vfin.add_argument("--final-manifest", required=True)
+    p_vfin.add_argument("--expected-host-sha256", required=True)
+    p_vfin.add_argument("--expected-final-sha256", required=True)
+    p_vfin.set_defaults(func=cmd_verify_final)
 
     args = parser.parse_args(argv)
     try:
