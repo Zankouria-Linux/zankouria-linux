@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "result": "pass",
+  "scope": "experimental",
+  "trust_domain": "upstream-arch",
+  "snapshot_id": "arch-x86_64-2026-12-10-71672e526504f37d96c1bc570eea0202179096e9a21cfa3a260416706d53705d",
+  "lock_sha256": "6c588d446d2c96388f0934087f9a031851ecf88c9b899fcb8d13a8fa0542647e",
+  "generated_at": "2026-12-16T05:07:46Z",
+  "verification": {
+    "performed": true,
+    "verifier": {
+      "name": "verify-arch-snapshot",
+      "version": "0.2.0-prototype",
+      "sha256": "5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928"
+    },
+    "checks": {
+      "lock_schema": true,
+      "file_hashes": true,
+      "package_signatures": true,
+      "database_integrity": true
+    }
+  },
+  "release_ready": false,
+  "blockers": [
+    "ZK-030",
+    "ZK-007"
+  ]
+}

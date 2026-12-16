@@ -844,6 +844,67 @@ class BuildContractTests(unittest.TestCase):
         self.assertTrue(failed)
         self.assertIn("reason=build-inputs-changed", failed[0].read_text())
 
+    def _real_agent3_report_fixture(self):
+        fixture = ROOT / "tests" / "build-contract" / "fixtures" / "agent3-positive-report.json"
+        return json.loads(fixture.read_text(encoding="utf-8"))
+
+    def test_real_agent3_report_shape_positive_and_negative(self):
+        base = self._real_agent3_report_fixture()
+        self.assertEqual(base["schema_version"], 1)
+        self.assertEqual(base["result"], "pass")
+        self.assertEqual(base["scope"], "experimental")
+        self.assertEqual(base["verification"]["verifier"]["version"], "0.2.0-prototype")
+
+        def write_fixture(harness, mutate=None, old_seconds=None):
+            harness.make_snapshot()
+            report = json.loads(json.dumps(base))
+            report["generated_at"] = utc_now()
+            report["snapshot_id"] = SNAPSHOT_ID
+            report["lock_sha256"] = sha256_bytes(harness.lock.read_bytes())
+            report["verification"]["verifier"]["sha256"] = sha256_bytes(
+                harness.verifier_path.read_bytes()
+            )
+            if old_seconds is not None:
+                report["generated_at"] = (
+                    datetime.datetime.now(datetime.timezone.utc)
+                    - datetime.timedelta(seconds=old_seconds)
+                ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if mutate is not None:
+                mutate(report)
+            path = harness.root / "agent3-real-report.json"
+            path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            return path
+
+        fixture = write_fixture(self.h)
+        result = self.h.run(
+            extra={
+                "FAKE_VERIFIER_REPORT_FIXTURE": str(fixture),
+                "FAKE_DOCKER_RUN_RC": "1",
+            }
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "reporte real Agente 3 adaptado")
+        self.assertIn("SNAPSHOT_VERIFICATION_STATUS=experimental-pass", self.h.docker_text)
+        self.assertIn("VERIFIER_VERSION=0.2.0-prototype", self.h.docker_text)
+
+        negative_cases = [
+            ("result_fail", lambda r: r.update({"result": "fail"}), None),
+            ("checks_false", lambda r: r["verification"]["checks"].update({"package_signatures": False}), None),
+            ("release_ready_true", lambda r: r.update({"release_ready": True}), None),
+            ("bad_verifier_hash", lambda r: r["verification"]["verifier"].update({"sha256": "0" * 64}), None),
+            ("bad_lock_hash", lambda r: r.update({"lock_sha256": "0" * 64}), None),
+            ("bad_snapshot_id", lambda r: r.update({"snapshot_id": SNAPSHOT_ID.replace("a" * 64, "f" * 64)}), None),
+            ("bad_blockers", lambda r: r.update({"blockers": ["ZK-030"]}), None),
+            ("old_generated_at", None, 600),
+        ]
+        for label, mutate, old in negative_cases:
+            with self.subTest(case=label):
+                self.h.close()
+                self.h = Harness()
+                fixture = write_fixture(self.h, mutate=mutate, old_seconds=old)
+                result = self.h.run(extra={"FAKE_VERIFIER_REPORT_FIXTURE": str(fixture)})
+                self._assert_negative(result, "contrato experimental v1", label)
+
     def test_snapshot_rejects_keyring_or_tree_tamper(self):
         self.h.make_snapshot()
         key = self.h.snapshot / KEYRING_DIR / "archlinux.gpg"
@@ -1191,13 +1252,23 @@ class BuildContractTests(unittest.TestCase):
             "BUILD_INPUTS_HOST_SHA256",
             "verify-tree",
             "build-inputs.sha256",
+            "prepare_chroot_copy",
+            "remove_chroot_copy",
+            "arch-nspawn \"$copydir\"",
+            "--bind-ro=\"$pkg_dir:/startdir\"",
+            "/chrootbuild",
+            "makepkg --syncdeps --noconfirm --log --holdver",
+            "builder-pacman",
+            "build_makepkg_conf_sha256",
+            "arch-nspawn-makepkg-nonroot-sin-flags-de-omision",
         ):
             self.assertIn(needle, inner, needle)
         # The old inconsistent mode names must not remain accepted.
         self.assertNotIn("snapshot-lock-shape-validated", inner)
         self.assertNotIn("experimental-rolling", inner)
         self.assertNotIn("not-verified-by-a", inner)
-        # No se pasan flags inseguros a makepkg ni se usa el keyring base en snapshot.
+        # No se usa makechrootpkg (hardcodea --skipinteg) ni flags inseguros.
+        self.assertNotIn("makechrootpkg", inner)
         for script_name in ("build-packages.sh", "build-packages-inner.sh"):
             script_text = (SCRIPTS / script_name).read_text(encoding="utf-8")
             for forbidden in ("--skipinteg", "--skippgpcheck", "--skipchecksums"):
@@ -1595,6 +1666,15 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
         result = self._run(self.effective_output(), bad_source)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Include", result.stderr)
+
+
+class RepoPinTests(unittest.TestCase):
+    def test_repo_verifier_pin_is_final_agent3_hash(self):
+        pin = (ROOT / "config" / "verify-arch-snapshot.sha256").read_text(encoding="utf-8")
+        self.assertEqual(
+            pin,
+            "5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928\n",
+        )
 
 
 if __name__ == "__main__":

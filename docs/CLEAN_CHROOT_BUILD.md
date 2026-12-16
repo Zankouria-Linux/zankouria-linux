@@ -1,7 +1,9 @@
 # Build de paquetes en chroot limpio (ZK-020)
 
 `scripts/build-packages.sh` construye los seis paquetes propios con
-`mkarchroot` y `makechrootpkg --syncdeps` dentro de un contenedor Arch aislado.
+`mkarchroot` + `arch-nspawn` y `makepkg --syncdeps` ejecutado como usuario no
+root dentro de un contenedor Arch aislado, sin flags de omisión de integridad
+(`--skipinteg`, `--skippgpcheck`, `--skipchecksums`).
 El chroot, las fuentes estageadas y el staging del build viven en un volumen
 Docker POSIX (`/var/tmp/zankouria-build`), nunca en un workspace NTFS/FUSE.
 El script host no ejecuta `makepkg` ni el pipeline como root; Docker se ejecuta
@@ -43,9 +45,9 @@ Reglas explícitas:
 - `release-candidate` y `production-release` (y el alias `release-production`)
   fallan cerrado con mensaje explícito que menciona ZK-030 y ZK-007. Ningún
   `release_ready=false` ni reporte experimental puede autorizar producción.
-- El contenedor se ejecuta con `--privileged` porque `mkarchroot`,
-  `arch-nspawn` y `makechrootpkg` necesitan mounts y namespaces; no se presenta
-  como aislamiento de release.
+- El contenedor se ejecuta con `--privileged` porque `mkarchroot` y
+  `arch-nspawn` necesitan mounts y namespaces; no se presenta como aislamiento
+  de release.
 
 ## Verificador: contrato experimental común v1 y pin
 
@@ -55,12 +57,11 @@ El builder resuelve el ejecutable en este orden:
 `PATH`. Exige archivo regular y ejecutable. Calcula su SHA-256 de forma
 independiente y lo compara con el pin versionado `config/verify-arch-snapshot.sha256`
 (una línea con 64 hex; ausencia, vacío, placeholder, múltiples líneas o
-discrepancia = fallo cerrado antes de invocar el verificador). El pin inicial
-es el SHA-256 del script del head de PR #8
-(`cd03ed8...`: `81b8d5f11001c0e095b7a1c32a556a5e4a0fdf36db5b31400e8b62551d9fb708`);
-el coordinador debe actualizarlo al hash final que entregue el Agente 3
-(PR #8) antes del merge/cross-test. No se usa auto-hash circular ni el JSON del
-reporte como pin.
+discrepancia = fallo cerrado antes de invocar el verificador). El pin final es
+el SHA-256 verificado del script de Agente 3 en
+`25ae51c741baf507b2db1bdbde7f4cdc8f2af842`:
+`5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928`.
+No se usa auto-hash circular ni el JSON del reporte como pin.
 
 Invocación en `snapshot-experimental` (job experimental explícito):
 
@@ -243,7 +244,7 @@ políticas debilitadas y se valida la salida efectiva con el mismo validador en
 modo rolling (permite servidores remotos pero no `PackageOptional`/`Never`/
 `TrustAll`, y mantiene la advertencia NON-REPRODUCIBLE).
 
-## makepkg, `--verifysource` y limitación de `makechrootpkg`
+## makepkg, `--verifysource` y build completo sin `--skipinteg`
 
 Versiones verificadas en evidencia real de contenedor (`archlinux:latest`,
 imagen local `18430017fe50`):
@@ -258,8 +259,8 @@ que la primera línea de `makepkg --version` del contenedor coincide con la del
 chroot tras `mkarchroot`; si no, falla cerrado. Registra `makepkg_version`,
 `pacman_version`, `devtools_version`, `chroot_makepkg_version`,
 `chroot_pacman_version`, hashes de `makepkg.conf` y ejecuta, para cada paquete
-y **antes** de `makechrootpkg`, como usuario `builder` no root (UID distinto de
-0; como root `makepkg` devuelve error 10):
+y **antes** del build en chroot, como usuario `builder` no root (UID distinto
+de 0; como root `makepkg` devuelve error 10):
 
 ```bash
 runuser -u builder -- env \
@@ -274,29 +275,53 @@ PKGBUILDs fijados actuales usan `source=()` o la clave dev con `SKIP`; el log de
 `makepkg --verifysource` se conserva sin ocultar avisos y el hash de la clave
 dev embebida se valida aparte.
 
-**Limitación honesta de `makechrootpkg`:** `devtools 1:1.5.3-1` define
-`default_makepkg_args=(--syncdeps --noconfirm --log --holdver --skipinteg)` y
-su build completo dentro del chroot usa ese `--skipinteg` interno; además
-`download_sources` ejecuta un `makepkg --verifysource -o` no root propio.
-No se oculta ni se presenta como verificación de release: la mitigación actual
-es la pre-verificación exacta no root sobre staging read-only + revalidación de
-staging + el `verifysource` interno de devtools; el build completo en chroot no
-es un release aprobado y los modos release fallan cerrado. Una alternativa
-futura sería invocar `makepkg` no root dentro del chroot con `arch-nspawn`
-(evitando el `--skipinteg` interno) o un mecanismo devtools aprobado; no se
-implementó en este cambio.
+**Build completo sin `makechrootpkg`:** se inspeccionó `devtools 1:1.5.3-1` en
+el contenedor real y `makechrootpkg` fija
+`default_makepkg_args=(--syncdeps --noconfirm --log --holdver --skipinteg)`, sin
+opción para quitarlo; por eso **no se usa `makechrootpkg`** en el camino de
+construcción. En su lugar, el inner crea una copia limpia del chroot por paquete
+(`cp -a --reflink=auto`), añade el usuario no root `builder` con el UID/GID del
+host, configura `/etc/makepkg.conf` de la copia y sudoers limitado a
+`/usr/bin/pacman`, y ejecuta:
+
+```bash
+arch-nspawn "$copydir" \
+  --bind="$pkg_out/pkg:/pkgdest" \
+  --bind="$pkg_out/log:/logdest" \
+  --bind="$pkg_out/srcpkg:/srcpkgdest" \
+  --bind="$pkg_out/src:/srcdest" \
+  --bind-ro="$pkg_dir:/startdir" \
+  --tmpfs="/tmp:mode=1777,nosuid,nodev,size=50%,nr_inodes=2m" \
+  /chrootbuild
+```
+
+`/chrootbuild` ejecuta `runuser -u builder -- env HOME=/build SOURCE_DATE_EPOCH=...
+PACKAGER=... makepkg --syncdeps --noconfirm --log --holdver`, sin ningún flag de
+omisión de integridad. El PKGBUILD se monta read-only en `/startdir`; las
+salidas viven en directorios externos enlazados en `/pkgdest`, `/logdest`,
+`/srcpkgdest` y `/srcdest`. `arch-nspawn` conserva su manejo de bindings
+`file://` del snapshot y keyring fijado; el `makepkg` completo revalida
+checksums/firmas dentro del chroot con el keyring fijado. Se registran
+`chroot_build_method=arch-nspawn-makepkg-nonroot-sin-flags-de-omision`,
+`build_makepkg_conf_sha256` y los logs `build-<pkg>.log`/`makepkg-<pkg>/`.
+La verificación previa no root con `makepkg --verifysource` se mantiene como
+defensa en profundidad y para dar error temprano antes de crear la copia del
+chroot.
 
 ## Otras limitaciones y estado
 
-- El pin inicial del verificador corresponde al head de PR #8 (`cd03ed8...`);
-  el hash final del script del Agente 3 debe fijarse antes del cross-test/merge
-  y actualizarse en `config/verify-arch-snapshot.sha256` (y en este documento).
+- El pin del verificador corresponde al hash final verificado del Agente 3
+  (`5a789dc0...`, commit `25ae51c7...`); las pruebas cruzadas reales
+  productor→validador Agente 2 y productor→consumidor están en el informe y
+  evidencias del Agente 4.
 - No hay build e2e positivo con snapshot D real: las pruebas de contrato usan
   dobles controlados de Docker/verificador/stat y fixtures de snapshot; las
-  comprobaciones reales ejecutadas son versiones de toolchain y
-  `makepkg --verifysource` no root/root en contenedor/host (ver informe de
-  agente/evidencias). `mkarchroot` + `makechrootpkg` completo con snapshot D
-  sigue pendiente de D/ZK-032/ZK-030.
+  comprobaciones reales ejecutadas son versiones de toolchain,
+  `makepkg --verifysource` no root/root, `pacman-key`/`pacman-conf`, pruebas
+  cruzadas del reporte real y prueba de flujo de chroot con `mkarchroot`/
+  `arch-nspawn`/`makepkg` no root en contenedor (ver informe/evidencias).
+  La construcción completa de los seis paquetes con snapshot D sigue pendiente
+  de D/ZK-032/ZK-030.
 - `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
   los modos release (bloqueados) exigirían digest fijado.
 - `dependencies.lock` no se modificó; los commits fijados siguen siendo

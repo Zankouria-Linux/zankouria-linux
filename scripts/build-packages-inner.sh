@@ -29,6 +29,7 @@ SNAPSHOT_KEYRING_REVOKED_SHA256=""
 KEYRING_SOURCE=""
 GPG_DIR_CONTAINER=""
 GPG_DIR_PROBE=""
+BUILD_MAKEPKG_CONF_SHA256=""
 
 EXPECTED_PACKAGES=(
     zankouria-base
@@ -140,6 +141,75 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+
+remove_chroot_copy() {
+    local copydir="$1" target
+    if command -v findmnt >/dev/null 2>&1; then
+        while IFS= read -r target; do
+            [ -n "$target" ] || continue
+            umount -l "$target" >/dev/null 2>&1 || umount "$target" >/dev/null 2>&1 || true
+        done < <(findmnt -R -n -o TARGET "$copydir" 2>/dev/null | awk -v root="$copydir" '$0 != root' | sort -r)
+    fi
+    if [ -r /proc/self/mountinfo ]; then
+        while IFS= read -r target; do
+            [ -n "$target" ] || continue
+            umount -l "$target" >/dev/null 2>&1 || umount "$target" >/dev/null 2>&1 || true
+        done < <(awk -v prefix="$copydir/" 'index($5, prefix) == 1 {print $5}' /proc/self/mountinfo 2>/dev/null | sort -r)
+    fi
+    rm -rf "$copydir" || die "No se pudo eliminar la copia de chroot $copydir"
+}
+
+prepare_chroot_copy() {
+    local copydir="$1" build_uid build_gid shadow_day
+    rm -rf "$copydir"
+    cp -a --reflink=auto "$CHROOT_ROOT" "$copydir"
+    [ -f "$copydir/.arch-chroot" ] || die "Copia de chroot inválida: $copydir"
+    build_uid="$(id -u builder)"
+    build_gid="$(id -g builder)"
+    [ "$build_uid" != "0" ] || die "El usuario builder no puede ser root"
+    sed -i '/^builder:/d' "$copydir/etc/passwd" "$copydir/etc/group" "$copydir/etc/shadow"
+    printf 'builder:x:%s:%s:builder:/build:/bin/bash\n' "$build_uid" "$build_gid" >> "$copydir/etc/passwd"
+    printf 'builder:x:%s:\n' "$build_gid" >> "$copydir/etc/group"
+    shadow_day="$(( $(date -u +%s) / 86400 ))"
+    printf 'builder:!!:%s::::::\n' "$shadow_day" >> "$copydir/etc/shadow"
+    install -d -o "$build_uid" -g "$build_gid" -m 755 \
+        "$copydir/build" "$copydir/startdir" "$copydir/pkgdest" \
+        "$copydir/srcpkgdest" "$copydir/srcdest" "$copydir/logdest"
+    [ -x "$copydir/usr/bin/sudo" ] || die "El chroot no tiene sudo; no se puede ejecutar --syncdeps como no root"
+    sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER)=/d' \
+        "$copydir/etc/makepkg.conf"
+    {
+        printf 'BUILDDIR=/build\n'
+        printf 'PKGDEST=/pkgdest\n'
+        printf 'SRCPKGDEST=/srcpkgdest\n'
+        printf 'SRCDEST=/srcdest\n'
+        printf 'LOGDEST=/logdest\n'
+        printf 'NPROC=%q\n' "${NPROC:-}"
+        printf 'MAKEFLAGS=%q\n' "${MAKEFLAGS:-}"
+        printf 'PACKAGER=%q\n' "$PACKAGER"
+    } >> "$copydir/etc/makepkg.conf"
+    install -d -m 0755 "$copydir/etc/sudoers.d"
+    cat > "$copydir/etc/sudoers.d/builder-pacman" <<'EOF'
+builder ALL = NOPASSWD: /usr/bin/pacman
+EOF
+    chmod 0440 "$copydir/etc/sudoers.d/builder-pacman"
+    {
+        echo '#!/bin/bash'
+        echo 'set -euo pipefail'
+        echo 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin'
+        printf 'export SOURCE_DATE_EPOCH=%q\n' "$SOURCE_DATE_EPOCH"
+        printf 'export PACKAGER=%q\n' "$PACKAGER"
+        echo 'cd /startdir'
+        echo 'RUNUSER=/usr/bin/runuser; [ -x "$RUNUSER" ] || RUNUSER=/usr/sbin/runuser'
+        echo '[ -x "$RUNUSER" ] || { echo "STOP: falta runuser en el chroot" >&2; exit 1; }'
+        echo 'exec "$RUNUSER" -u builder -- env HOME=/build SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" PACKAGER="$PACKAGER" makepkg --syncdeps --noconfirm --log --holdver'
+    } > "$copydir/chrootbuild"
+    chmod 0755 "$copydir/chrootbuild"
+    if [ -z "$BUILD_MAKEPKG_CONF_SHA256" ]; then
+        BUILD_MAKEPKG_CONF_SHA256="$(sha256sum "$copydir/etc/makepkg.conf" | awk '{print $1}')"
+        echo "build_makepkg_conf_sha256=$BUILD_MAKEPKG_CONF_SHA256" >> "$META_STAGE/arch-environment.txt"
+    fi
+}
 
 echo "== Zankouria clean chroot build: $BUILD_ID =="
 echo "mode=$BUILD_MODE source_date_epoch=$SOURCE_DATE_EPOCH packager=$PACKAGER"
@@ -663,6 +733,7 @@ verifier_report_sha256=${VERIFIER_REPORT_SHA256:-}
 verifier_generated_at=${VERIFIER_GENERATED_AT:-}
 verified_at_utc=${VERIFIED_AT_UTC:-}
 snapshot_mount_options=$SNAPSHOT_MOUNT_OPTS
+chroot_build_method=arch-nspawn-makepkg-nonroot-sin-flags-de-omision
 keyring_source=${KEYRING_SOURCE:-}
 keyring_archlinux_gpg_sha256=${SNAPSHOT_KEYRING_GPG_SHA256:-}
 keyring_archlinux_trusted_sha256=${SNAPSHOT_KEYRING_TRUSTED_SHA256:-}
@@ -831,35 +902,33 @@ for name in "${build_names[@]}"; do
     vrc=${PIPESTATUS[0]}
     set -e
     if [ "$vrc" -ne 0 ]; then
-        die "makepkg --verifysource falló para $name (rc=$vrc); no se ejecuta makechrootpkg"
+        die "makepkg --verifysource falló para $name (rc=$vrc); no se ejecuta el build en chroot"
     fi
     python3 "$BUILD_INPUTS_TOOL" verify-tree \
         --manifest "$BUILD_INPUTS_MANIFEST" \
         --prefix "sources/$rel_path" \
         --dir "$pkg_dir"
 
-    extra_args=()
+    copydir="$CHROOT_STAGE/work-$name"
+    prepare_chroot_copy "$copydir"
+    extra_bind_args=()
     if [ "$src_repo" = "zankouria-branding" ]; then
-        extra_args=(-D "$SRC_STAGE/zankouria-branding/branding:/branding")
+        extra_bind_args=("--bind-ro=$SRC_STAGE/zankouria-branding/branding:/branding")
     fi
-
     set +e
-    (
-        cd "$pkg_dir"
-        env \
-            PKGDEST="$pkg_out/pkg" \
-            LOGDEST="$pkg_out/log" \
-            SRCPKGDEST="$pkg_out/srcpkg" \
-            SRCDEST="$pkg_out/src" \
-            SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
-            PACKAGER="$PACKAGER" \
-            SUDO_USER=builder \
-            makechrootpkg -c -T -r "$CHROOT_STAGE" -l "work-$name" \
-                "${extra_args[@]}" -- --syncdeps --noconfirm
-    ) 2>&1 | tee "$LOG_STAGE/build-$name.log"
+    arch-nspawn "$copydir" \
+        --bind="$pkg_out/pkg:/pkgdest" \
+        --bind="$pkg_out/log:/logdest" \
+        --bind="$pkg_out/srcpkg:/srcpkgdest" \
+        --bind="$pkg_out/src:/srcdest" \
+        --bind-ro="$pkg_dir:/startdir" \
+        "${extra_bind_args[@]}" \
+        --tmpfs="/tmp:mode=1777,nosuid,nodev,size=50%,nr_inodes=2m" \
+        /chrootbuild 2>&1 | tee "$LOG_STAGE/build-$name.log"
     brc=${PIPESTATUS[0]}
     set -e
-    [ "$brc" -eq 0 ] || die "makechrootpkg falló para $name (rc=$brc)"
+    [ "$brc" -eq 0 ] || die "makepkg en chroot falló para $name (rc=$brc)"
+    remove_chroot_copy "$copydir"
 
     expected_file="${name}-${e_pkgver}-${e_pkgrel}-${e_arch}.pkg.tar.zst"
     mapfile -t produced < <(find "$pkg_out/pkg" -maxdepth 1 -name '*.pkg.tar.zst' -printf '%f\n' | sort)
@@ -1055,6 +1124,7 @@ container = {
     },
     "makepkg_conf_sha256": env.get("makepkg_conf_sha256", ""),
     "chroot_makepkg_conf_sha256": env.get("chroot_makepkg_conf_sha256", ""),
+    "build_makepkg_conf_sha256": env.get("build_makepkg_conf_sha256", ""),
     "pacman_conf_sha256": env.get("pacman_conf_sha256", ""),
     "effective_pacman_conf_sha256": env.get("effective_pacman_conf_sha256", ""),
     "effective_chroot_pacman_conf_sha256": env.get(
@@ -1062,7 +1132,11 @@ container = {
     ),
     "container_pacman_conf_sha256": env.get("container_pacman_conf_sha256", ""),
     "keyring_source": env.get("keyring_source", ""),
+    "chroot_build_method": env.get(
+        "chroot_build_method", "arch-nspawn-makepkg-nonroot-sin-flags-de-omision"
+    ),
     "source_verification": "makepkg-verifysource-non-root",
+    "full_build_integrity": "makepkg-non-root-sin-flags-de-omision",
 }
 pathlib.Path(sys.argv[2]).write_text(
     json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
@@ -1452,15 +1526,19 @@ manifest = {
         "source_date_epoch": os.environ.get("SOURCE_DATE_EPOCH", ""),
         "packager": os.environ.get("PACKAGER", ""),
         "clean_chroot": True,
-        "tool": "mkarchroot + makechrootpkg --syncdeps",
+        "tool": "mkarchroot + arch-nspawn (makepkg no root, integridad activa)",
+        "chroot_build_method": arch_env.get(
+            "chroot_build_method", "arch-nspawn-makepkg-nonroot-sin-flags-de-omision"
+        ),
         "source_verification": "makepkg --verifysource como usuario builder no root; staging de PKGBUILD read-only",
-        "makechrootpkg_internal_skipinteg": True,
+        "full_build_integrity": "makepkg no root dentro del chroot sin flags de omision de integridad",
         "makepkg_version": arch_env.get("makepkg_version", ""),
         "chroot_makepkg_version": arch_env.get("chroot_makepkg_version", ""),
         "pacman_version": arch_env.get("pacman_version", ""),
         "devtools_version": arch_env.get("devtools_version", ""),
         "makepkg_conf_sha256": arch_env.get("makepkg_conf_sha256", ""),
         "chroot_makepkg_conf_sha256": arch_env.get("chroot_makepkg_conf_sha256", ""),
+        "build_makepkg_conf_sha256": arch_env.get("build_makepkg_conf_sha256", ""),
         "keyring_source": arch_env.get("keyring_source", ""),
         "package_staging_readonly": True,
     },

@@ -105,7 +105,9 @@ blockers `ZK-030`/`ZK-007`, checks completos y hashes de verificador/snapshot/lo
 coincidentes). El builder estagea inputs exactos con `build_inputs_sha256`,
 verifica el árbol/checksums del snapshot y el keyring fijado, valida la
 configuración efectiva de pacman dentro del chroot y ejecuta
-`makepkg --verifysource` como usuario no root antes de `makechrootpkg`. Los modos
+`makepkg --verifysource` como usuario no root antes de construir cada paquete
+con `arch-nspawn` + `makepkg` no root (sin `--skipinteg`/flags equivalentes; no
+se usa `makechrootpkg`). Los modos
 `release-candidate` y `production-release` fallan cerrado mientras no exista la
 cadena de confianza aprobada (ZK-030/ZK-007); `release_ready=false` nunca
 autoriza producción. La prueba explícita
