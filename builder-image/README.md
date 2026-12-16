@@ -1,0 +1,135 @@
+# Builder image versionada (experimental, no-release)
+
+Receta local y verificable de la imagen `zankouria-builder:2026-12-16-v1` para
+construir los seis paquetes Zankouria con `scripts/build-packages.sh` en modos
+`snapshot-experimental`/`rolling-experimental`. Es una prueba experimental:
+`release_ready=false`, blockers ZK-030/ZK-007, sin claves privadas y sin
+publicación en registry.
+
+## Composición fijada
+
+- **Base inmutable:** `FROM archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc`
+  (`archlinux:latest` local verificado el 2026-12-16; ID local
+  `sha256:18430017fe50857a2d2e07ebcd206a371bf3d4e3a381dff8cfd68d4b776432cf`,
+  etiqueta `20261206.0.635019`). No se usa un tag móvil en `FROM`.
+- **Fuentes de paquetes fijadas:** 219 paquetes + 219 firmas `.sig` del snapshot
+  Arch experimental `arch-x86_64-2026-12-10-164d399722f027931044d0aaae22a47af0e2189143a106990ed9160f506951a7`
+  (URLs `https://archive.archlinux.org/packages/...` de fecha 2026-12-10,
+  verificadas por SHA-256 y firma PGP separada con el keyring fijado
+  `archlinux-keyring-20261204-1`). Cierre seleccionado: `base`, `base-devel`,
+  `python`, `devtools`, `dbus`, `namcap`, `btrfs-progs`, `libarchive`, `git`,
+  `gnupg` y sus dependencias. `sudo` se excluye deliberadamente del conjunto
+  instalado; la dependencia de `base-devel` se satisface solo en la transacción
+  con `--assume-installed sudo=1.9.17.p2-7`.
+- **Versiones claves:** Python `3.14.10-1` (binario 3.14.10), pacman/makepkg
+  `7.1.0.r9.g54d9411-4` (`makepkg (pacman) 7.1.0`), devtools `1:1.5.3-1`,
+  `base-devel 1-2`, dbus `1.16.6-1`, namcap `3.6.0-3`, btrfs-progs `7.3-1`,
+  libarchive `3.8.11-2`, git `2.56.1-1`, gnupg `2.4.9-4`, glibc
+  `2.44+r95+ga19add984c22-1`. La lista completa con versión, URL, tamaño,
+  SHA-256 de paquete y firma está en `builder-image.lock.json`.
+- **Sin repos rolling:** `Containerfile` no ejecuta `pacman -Sy`/`-Syu` ni
+  consulta bases de datos de repositorios. Descarga únicamente las rutas
+  exactas de `packages.sha256`, verifica SHA-256, crea un keyring temporal en
+  `/tmp/builder-gnupg` desde el keyring fijado horneado en la base (cuyos
+  hashes también se comprueban), instala con `pacman -U` y borra los temporales
+  en la misma capa. Un cambio de mirror rolling no puede alterar paquetes,
+  versiones ni composición; solo un cambio de los archivos fijados (que falla
+  por SHA-256/firma) o de la imagen base (fijada por digest) podría hacerlo.
+- **Entorno controlado:** `LC_ALL=C.UTF-8`, `LANG=C.UTF-8`, `TZ=UTC`,
+  `SOURCE_DATE_EPOCH=1796860800` (2026-12-10T00:00:00Z). El build de paquetes
+  sobrescribe `SOURCE_DATE_EPOCH` con `-e` del host cuando corresponde.
+- **Usuario/directorios:** se crea `builder` no root (uid/gid `65532`, home
+  `/home/builder`, shell `/bin/bash`, contraseña bloqueada, sin sudoers ni
+  binario `sudo`); directorios `/out`, `/inputs` (root, 0755), `/build`
+  (`builder`) y `/home/builder`. El `USER` por defecto de la imagen es `root`
+  a propósito: `scripts/build-packages.sh` arranca el contenedor sin `--user` y
+  el inner requiere root y la allowlist exacta de capacidades para
+  `mkarchroot`/`arch-nspawn`; el trabajo no root se ejecuta como `builder` vía
+  `runuser` y las copias del chroot eliminan `sudo/su/doas/pkexec/run0/systemd-run`
+  en el builder funcional existente. `su`/`run0`/`systemd-run` pueden existir
+  como parte de `util-linux`/`systemd`, pero `root` y `builder` tienen
+  contraseña bloqueada, no hay sudoers para `builder`, no se instala polkit y
+  las pruebas runtime verifican que los intentos de elevación fallan.
+- **pacman.conf fijado:** `pacman.conf` usa `SigLevel = Required DatabaseOptional`,
+  `LocalFileSigLevel = Required`, `RemoteFileSigLevel = Required`,
+  `NoExtract = etc/pacman.conf etc/pacman.d/mirrorlist` y servidores fijados
+  `https://archive.archlinux.org/repos/2026/12/10/$repo/os/$arch` (sin
+  `Include`/mirrorlist). En modo snapshot el builder monta y usa el
+  `pacman.conf` renderizado del snapshot en solo lectura; este archivo es el
+  default controlado de la imagen y el fallback de la prueba rolling.
+
+## Archivos
+
+| Archivo | Uso |
+|---|---|
+| `Containerfile` | Receta con base por digest, hashes, instalación offline fijada, usuario `builder`, entorno y labels. |
+| `builder-image.lock.json` | Lock/manifiesto: base digest, snapshot, keyring, toolchain, 219 paquetes+hashes+URLs, argumentos, entorno, usuario, hashes de definición y `build_result`. |
+| `packages.sha256` | 438 líneas `sha256sum` de paquetes y `.sig` relativas a la base ALA de paquetes. |
+| `pacman.conf` | Configuración pacman fijada/endurecida descrita arriba. |
+| `build-image.sh` | Construcción local `docker build --no-cache --network host` (con mirror HTTP local si se pasa `--snapshot-dir`), verificación y export opcional `docker save`. Nunca hace push. |
+| `verify-image.py` | Verificación estática de receta/lock/definición/hashes y verificación runtime dentro de la imagen (versiones exactas, herramientas, usuario, elevación, entorno, hashes, claves privadas y montajes read-only). |
+
+## Reconstrucción local
+
+Requisitos: Docker local con la imagen base `archlinux@sha256:7ce4...`
+disponible (se rechaza pull implícito), `python3`, `curl` en el host y, si se
+usa `--snapshot-dir`, un snapshot extendido con `ARCH-SNAPSHOT.json` y
+`checksums.sha256` verificados.
+
+```bash
+# Verificación estática (falla si lock/Containerfile/hashes no coinciden)
+python3 builder-image/verify-image.py --snapshot-dir /ruta/a/snapshot-extended
+
+# Build local desde snapshot local (mirror HTTP 127.0.0.1 temporal, sin red externa)
+builder-image/build-image.sh \
+  --snapshot-dir /ruta/a/snapshot-extended \
+  --tag zankouria-builder:2026-12-16-v1 \
+  --report /tmp/builder-image-report.json \
+  --oci-out /tmp/zankouria-builder-2026-12-16-v1.docker-archive.tar
+
+# Alternativa sin snapshot local: descarga URLs fijadas de ALA 2026-12-10
+# verificadas por SHA-256 dentro del build (requiere red a archive.archlinux.org)
+builder-image/build-image.sh --tag zankouria-builder:2026-12-16-v1
+```
+
+`build-image.sh` ejecuta `docker build --no-cache --network host --platform
+linux/amd64` con `SOURCE_DATE_EPOCH`, `DEFINITION_SHA256` y `PACKAGE_MIRROR`
+como build args; después ejecuta `verify-image.py --image TAG` y, si se pide,
+exporta con `docker save` y escribe el `.sha256` vecino. El script no publica
+la imagen, no usa claves privadas y no crea claves de producción. El keyring
+temporal del build se crea y elimina dentro del mismo `RUN`; no queda material
+privado en la imagen.
+
+El campo `definition.definition_sha256` del lock es
+`sha256(bytes(Containerfile) || b"\n" || json_canónico(lock sin build_result ni
+definition.definition_sha256))` con JSON UTF-8 ordenado y separadores `,`/`:`
+(`ensure_ascii=False`). `build_result` queda fuera para permitir registrar el
+resultado local sin cambiar la identidad de la receta. El label
+`org.zankouria.builder-image.definition-sha256` de la imagen se pasa como build
+arg y `verify-image.py` lo compara con la receta.
+
+## Límites y advertencias
+
+- **Un digest de entrada no demuestra por sí solo reproducibilidad de la
+  imagen.** Fijar base + paquetes + hashes restringe los insumos, pero el
+  proceso `docker build` (builder legacy de Docker 29.10.2 sin buildx/BuildKit
+  en este host) registra `Created` y metadatos/history con tiempos de
+  construcción; dos builds independientes pueden diferir en ID aunque el
+  contenido de paquetes y la definición sean iguales. La comparación de dos
+  builds y sus causas se documenta en el informe del ciclo. No se declara la
+  imagen como reproducible por bytes ni release.
+- Esta receta no modifica `scripts/build-iso.sh`, `scripts/build-packages*.sh`,
+  el pin/contrato de `verify-arch-snapshot`, `dependencies.lock`, `Makefile` ni
+  CI. La imagen preinstala las herramientas fijadas que el builder funcional
+  instalaría desde el snapshot; el inner sigue usando el `pacman.conf` montado
+  y su keyring fijado.
+- El snapshot extendido es un fixture experimental del ciclo
+  `post-approval-consolidation-2026-12-16`, no un snapshot de producción ni un
+  cierre ZK-032 formal. `release-candidate`/`production-release` siguen
+  fallando cerrado (ZK-030/ZK-007). ALA no se asume permanente; las URLs y
+  hashes están fijados, sin fallback silencioso.
+- La imagen se ejecuta como root por contrato del builder funcional; el
+  aislamiento frente a código hostil no es una frontera de seguridad de release
+  (el contenedor root sigue en la TCB). `builder` es no root, con contraseña
+  bloqueada, sin sudoers y sin binario `sudo`; `su` puede fallar por
+  autenticación y no se empaqueta polkit.

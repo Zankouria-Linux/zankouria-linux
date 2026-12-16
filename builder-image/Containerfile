@@ -1,0 +1,88 @@
+# Zankouria builder image recipe (2026-12-16-v1) -- experimental, non-release.
+# Base is pinned by immutable digest; package set, versions and hashes come from
+# the 2026-12-10 Arch snapshot closure recorded in builder-image.lock.json.
+FROM archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+
+ARG SOURCE_DATE_EPOCH=1796860800
+ARG PACKAGE_MIRROR=https://archive.archlinux.org/packages
+ARG DEFINITION_SHA256=unknown
+
+SHELL ["/bin/bash", "-c"]
+
+ENV LC_ALL=C.UTF-8 \
+    LANG=C.UTF-8 \
+    TZ=UTC \
+    SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    HOME=/root
+
+COPY pacman.conf /etc/pacman.conf
+COPY packages.sha256 /usr/share/zankouria/builder-image/packages.sha256
+
+LABEL org.zankouria.builder-image.name="zankouria-builder" \
+      org.zankouria.builder-image.version="2026-12-16-v1" \
+      org.zankouria.builder-image.experimental="true" \
+      org.zankouria.builder-image.release-ready="false" \
+      org.zankouria.builder-image.base-digest="sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc" \
+      org.zankouria.builder-image.snapshot-id="arch-x86_64-2026-12-10-164d399722f027931044d0aaae22a47af0e2189143a106990ed9160f506951a7" \
+      org.zankouria.builder-image.definition-sha256="${DEFINITION_SHA256}"
+
+# Download only the pinned package/signature closure (sha256-verified), verify the
+# detached signatures with a temporary keyring populated from the pinned base
+# keyring, install with pacman -U, then discard all temporary artifacts in the
+# same layer. No rolling repository or package database is queried.
+RUN set -euo pipefail; \
+    cd /; \
+    printf '%s\n' \
+        "a7804aae7f882b823d70018534bda27d0271f9c689871017fdc4469fb19a1be8  archlinux.gpg" \
+        "384c7daf07a89ec6610859142b009ca5c0b3062ed3ab2d3c50629fef9d002e8f  archlinux-trusted" \
+        "aafbc33d6be7e200dd6226dbb467623a38a00db431826258bccfaf5cebfef6a1  archlinux-revoked" \
+        > /tmp/keyring.sha256; \
+    (cd /usr/share/pacman/keyrings && sha256sum -c /tmp/keyring.sha256); \
+    install -d -m 700 /tmp/builder-gnupg; \
+    pacman-key --gpgdir /tmp/builder-gnupg --init >/dev/null; \
+    pacman-key --gpgdir /tmp/builder-gnupg --populate-from /usr/share/pacman/keyrings --populate archlinux >/dev/null; \
+    mkdir -p /tmp/builder-pkgs; \
+    cd /tmp/builder-pkgs; \
+    while read -r _hash rel; do \
+        mkdir -p "$(dirname "$rel")"; \
+        curl -fsSL --retry 3 --connect-timeout 15 -o "$rel" "$PACKAGE_MIRROR/$rel"; \
+    done < /usr/share/zankouria/builder-image/packages.sha256; \
+    sha256sum -c /usr/share/zankouria/builder-image/packages.sha256 >/dev/null; \
+    printf '%s\n' \
+        '[options]' \
+        'Architecture = x86_64' \
+        'HoldPkg = pacman glibc' \
+        'SigLevel = Required DatabaseOptional' \
+        'LocalFileSigLevel = Required' \
+        'RemoteFileSigLevel = Required' \
+        'GPGDir = /tmp/builder-gnupg' \
+        'DBPath = /var/lib/pacman' \
+        'CacheDir = /var/cache/pacman/pkg' \
+        'LogFile = /tmp/builder-pacman.log' \
+        'HookDir = /etc/pacman.d/hooks' \
+        > /tmp/builder-pacman.conf; \
+    mapfile -d '' -t pkgfiles < <(find /tmp/builder-pkgs -type f -name '*.pkg.tar.zst' -print0 | sort -z); \
+    pacman -U --noconfirm --noprogressbar --assume-installed sudo=1.9.17.p2-7 --config /tmp/builder-pacman.conf "${pkgfiles[@]}" > /tmp/builder-install.log 2>&1 || { cat /tmp/builder-install.log; exit 1; }; \
+    tail -n 5 /tmp/builder-install.log; \
+    rm -rf /tmp/builder-gnupg /tmp/builder-pkgs /tmp/builder-pacman.conf /tmp/builder-pacman.log /tmp/builder-install.log /tmp/keyring.sha256 /tmp/packages.sha256; \
+    rm -rf /var/cache/pacman/pkg/*; \
+    rm -f /var/log/pacman.log; \
+    for desc in /var/lib/pacman/local/*/desc; do \
+        [ -f "$desc" ] || continue; \
+        sed -i -E "/^%INSTALLDATE%$/{n;s/^[0-9]+$/${SOURCE_DATE_EPOCH}/;}" "$desc"; \
+    done; \
+    groupadd --gid 65532 builder; \
+    useradd --uid 65532 --gid 65532 --home-dir /home/builder --create-home --shell /bin/bash --no-user-group builder; \
+    passwd -l builder >/dev/null; \
+    shadow_day=$(( SOURCE_DATE_EPOCH / 86400 )); \
+    sed -i -E "s/^builder:([^:]*):[0-9]*:/builder:\1:${shadow_day}:/" /etc/shadow; \
+    rm -f /etc/passwd- /etc/shadow- /etc/group- /etc/gshadow-; \
+    install -d -m 0755 /out /inputs /build; \
+    chown 65532:65532 /build; \
+    find / -xdev -newermt "@$((SOURCE_DATE_EPOCH + 86400))" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} + 2>/dev/null || true
+
+# The functional builder starts this image as root (scripts/build-packages.sh does
+# not pass --user and needs the capability allowlist for mkarchroot/arch-nspawn);
+# non-root package work runs as builder (uid/gid 65532, locked password, no sudo).
+USER root
+CMD ["/bin/bash"]
