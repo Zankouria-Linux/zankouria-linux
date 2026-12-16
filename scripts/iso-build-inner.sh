@@ -12,27 +12,52 @@ ISO_OUT=/out
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
+is_readonly_mount() {
+    local opts
+    opts="$(findmnt -n -o OPTIONS -T "$1" 2>/dev/null || true)"
+    case ",$opts," in
+        *,ro,*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 verify_container_isolation() {
-    local cap_eff cap_bnd got expected no_new seccomp path target
+    local cap_eff cap_bnd cap_prm cap_inh cap_amb got expected no_new seccomp
+    local path target fstype
     [ -r /proc/self/status ] || die "No se puede leer /proc/self/status en el contenedor"
     cap_eff="$(awk '/^CapEff:/{print $2; exit}' /proc/self/status)"
     cap_bnd="$(awk '/^CapBnd:/{print $2; exit}' /proc/self/status)"
+    cap_prm="$(awk '/^CapPrm:/{print $2; exit}' /proc/self/status)"
+    cap_inh="$(awk '/^CapInh:/{print $2; exit}' /proc/self/status)"
+    cap_amb="$(awk '/^CapAmb:/{print $2; exit}' /proc/self/status)"
     no_new="$(awk '/^NoNewPrivs:/{print $2; exit}' /proc/self/status)"
     seccomp="$(awk '/^Seccomp:/{print $2; exit}' /proc/self/status)"
-    [[ "$cap_eff" =~ ^[0-9a-fA-F]+$ ]] || die "CapEff ausente/ilegible en /proc/self/status"
-    [[ "$cap_bnd" =~ ^[0-9a-fA-F]+$ ]] || die "CapBnd ausente/ilegible en /proc/self/status"
-    # Allowlist exacta: CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, SETGID,
-    # SETUID, SETPCAP, SYS_CHROOT, SYS_ADMIN, MKNOD, SETFCAP (sin --privileged).
-    expected=$(( (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | \
-        (1 << 7) | (1 << 8) | (1 << 18) | (1 << 21) | (1 << 27) | (1 << 31) ))
+    for value in "$cap_eff" "$cap_bnd" "$cap_prm" "$cap_inh" "$cap_amb"; do
+        [[ "$value" =~ ^[0-9a-fA-F]+$ ]] || die "Campo Cap* ausente/ilegible en /proc/self/status"
+    done
+    # Allowlist exacta y mínima: CHOWN, DAC_OVERRIDE, FSETID, FOWNER, SETGID,
+    # SETUID, SYS_CHROOT, SYS_ADMIN (sin --privileged; sin KILL, SETPCAP,
+    # MKNOD ni SETFCAP).
+    expected=$(( (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4) | \
+        (1 << 6) | (1 << 7) | (1 << 18) | (1 << 21) ))
     got=$((16#$cap_eff))
     [ "$got" -eq "$expected" ] || \
-        die "CapEff ($cap_eff) no coincide con la allowlist del builder ISO (sin --privileged)"
+        die "CapEff ($cap_eff) no coincide con la allowlist mínima del builder ISO (sin --privileged)"
     got=$((16#$cap_bnd))
     [ "$got" -eq "$expected" ] || \
-        die "CapBnd ($cap_bnd) no coincide con la allowlist del builder ISO (sin --privileged)"
+        die "CapBnd ($cap_bnd) no coincide con la allowlist mínima del builder ISO (sin --privileged)"
+    got=$((16#$cap_prm))
+    [ "$got" -eq "$expected" ] || \
+        die "CapPrm ($cap_prm) no coincide con la allowlist mínima del builder ISO (sin --privileged)"
+    got=$((16#$cap_inh))
+    [ "$got" -eq 0 ] || die "CapInh ($cap_inh) debe ser 0"
+    got=$((16#$cap_amb))
+    [ "$got" -eq 0 ] || die "CapAmb ($cap_amb) debe ser 0"
     [ "$no_new" = "1" ] || die "El contenedor no tiene NoNewPrivs=1 (falta --security-opt=no-new-privileges=true)"
     [ "$seccomp" = "2" ] || die "El contenedor no tiene seccomp en modo filtro (Seccomp=$seccomp)"
+
+    fstype="$(findmnt -n -o FSTYPE -T /dev 2>/dev/null || true)"
+    [ "$fstype" = "tmpfs" ] || die "/dev no está montado sobre tmpfs (FSTYPE=${fstype:-desconocido})"
     if find /dev -xdev -type b -print -quit 2>/dev/null | grep -q .; then
         die "El contenedor expone dispositivos de bloque del host en /dev"
     fi
@@ -49,17 +74,24 @@ verify_container_isolation() {
             *) die "Symlink no permitido en /dev: $path -> ${target:-desconocido}" ;;
         esac
     done < <(find /dev -xdev -type l -print0 2>/dev/null)
-    echo "== Perfil de aislamiento verificado (sin --privileged) =="
-    echo "CapEff=$cap_eff CapBnd=$cap_bnd NoNewPrivs=$no_new Seccomp=$seccomp"
-}
 
-is_readonly_mount() {
-    local opts
-    opts="$(findmnt -n -o OPTIONS -T "$1" 2>/dev/null || true)"
-    case ",$opts," in
-        *,ro,*) return 0 ;;
-        *) return 1 ;;
-    esac
+    for path in /sys /sys/fs/cgroup /proc/sys; do
+        is_readonly_mount "$path" || die "Superficie del host no está read-only: $path"
+    done
+    for path in /staging /out; do
+        [ "$(findmnt -n -o TARGET -T "$path" 2>/dev/null || true)" = "$path" ] || \
+            die "$path no es un punto de montaje dedicado"
+    done
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        case "$path" in
+            /staging|/out) ;;
+            /staging/*|/out/*) die "Mount no permitido dentro de /staging o /out: $path" ;;
+        esac
+    done < <(findmnt -rn -o TARGET | awk '$1 == "/staging" || $1 == "/out" || index($1, "/staging/") == 1 || index($1, "/out/") == 1')
+
+    echo "== Perfil de aislamiento verificado (sin --privileged) =="
+    echo "CapEff=$cap_eff CapBnd=$cap_bnd CapPrm=$cap_prm CapInh=$cap_inh CapAmb=$cap_amb NoNewPrivs=$no_new Seccomp=$seccomp"
 }
 
 [ "$(id -u)" -eq 0 ] || die "El inner debe ejecutarse como root dentro del contenedor"
@@ -71,6 +103,11 @@ DEV_KEY_FPR="${ZANKOURIA_DEV_KEY_FPR:-}"
 [[ "$DEV_KEY_FPR" =~ ^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$ ]] || \
     die "ZANKOURIA_DEV_KEY_FPR inválida (se esperan 40 o 64 hex)"
 
+for path in "$ROOT/iso/profile" "$ROOT/out/repo" "$ROOT/out/repo/x86_64" \
+        "$ROOT/out/packages" "$ROOT/out/zankouria-dev-key.gpg" \
+        "$ROOT/scripts/iso-build-inner.sh"; do
+    [ ! -L "$path" ] || die "Input de staging rechazado por ser symlink: $path"
+done
 [ -d "$ROOT/iso/profile" ] || die "Falta /staging/iso/profile"
 [ -f "$ROOT/iso/profile/profiledef.sh" ] || die "Falta /staging/iso/profile/profiledef.sh"
 [ -d "$ROOT/out/repo/x86_64" ] || die "Falta /staging/out/repo/x86_64"
@@ -87,6 +124,7 @@ done
 
 echo "== Dependencias de build (contenedor) =="
 pacman -Sy --noconfirm --needed archiso base-devel python >/dev/null
+pacman -Q archiso base-devel python
 
 echo "== Perfil base releng + overlay Zankouria =="
 rm -rf "$BUILD"
@@ -143,8 +181,16 @@ isos=("$BUILD"/out/*.iso)
 [ "${#isos[@]}" -gt 0 ] || die "mkarchiso no generó ninguna ISO"
 for iso in "${isos[@]}"; do
     base="${iso##*/}"
-    cp -f -- "$iso" "$ISO_OUT/$base"
-    ( cd "$ISO_OUT" && sha256sum -- "$base" > "$base.sha256" )
+    [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.iso$ ]] || die "Nombre de ISO no permitido: $base"
+    [ -f "$iso" ] && [ ! -L "$iso" ] || die "ISO generada inválida (no regular o symlink): $iso"
+    tmp_iso="$ISO_OUT/.$base.tmp.$$"
+    tmp_chk="$ISO_OUT/.$base.sha256.tmp.$$"
+    rm -f -- "$tmp_iso" "$tmp_chk"
+    cp -- "$iso" "$tmp_iso"
+    ( cd "$ISO_OUT" && sha256sum -- ".$base.tmp.$$" ) | \
+        awk -v name="$base" '{ print $1 "  " name }' > "$tmp_chk"
+    mv -fT -- "$tmp_iso" "$ISO_OUT/$base"
+    mv -fT -- "$tmp_chk" "$ISO_OUT/$base.sha256"
 done
 for iso in "$ISO_OUT"/*.iso; do
     base="${iso##*/}"
