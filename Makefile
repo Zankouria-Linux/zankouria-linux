@@ -19,7 +19,7 @@ help:
 	@echo "  make test-contracts    Contratos de builder, snapshot-report, ZK-032 y CI"
 	@echo "  make test-build-contract  Pruebas de contrato del builder (dobles, sin contenedor)"
 	@echo "  make test-snapshot-contract  Conformance JSON Schema/parser estricto/validador de reporte"
-	@echo "  make test-zk032        Verificador ZK-032 (demo opcional con ZK032_DEMO_SNAPSHOT)"
+	@echo "  make test-zk032        Verificador ZK-032 (fixture sintetica efimera; requiere gpg)"
 	@echo "  make test-ci           Comprobaciones estáticas de cableado Makefile/CI"
 	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
