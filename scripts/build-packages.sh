@@ -28,18 +28,19 @@ usage() {
     cat <<'EOF'
 Uso: scripts/build-packages.sh [--package NOMBRE]
 
-Modos (ZANKOURIA_BUILD_MODE; si se omite: snapshot-authenticated con snapshot
+Modos (ZANKOURIA_BUILD_MODE; si se omite: snapshot-experimental con snapshot
 o rolling-experimental con ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1):
   rolling-experimental    Prueba con repos Arch rolling; exige
                           ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 y se marca
                           NON-REPRODUCIBLE/experimental. No es release.
-  snapshot-authenticated  Snapshot Arch D local verificado por
-                          verify-arch-snapshot (falla cerrado si falta).
-  release-candidate       Snapshot autenticado con dominio de producción,
-                          bundle offline completo e imagen fijada por digest.
-  release-production      Como release-candidate y además exige el descriptor
-                          de ancla release/trust/zankouria-production-root.json
-                          (hoy ausente por ZK-030; falla cerrado).
+  snapshot-experimental   Snapshot Arch D local verificado por
+                          verify-arch-snapshot con reporte experimental v1,
+                          pin versionado del verificador e inputs exactos.
+                          No es release (release_ready=false; ZK-030/ZK-007).
+  release-candidate       Falla cerrado: cadena de confianza de producción no
+                          aprobada (ZK-030/ZK-007).
+  production-release      Falla cerrado: cadena de confianza de producción no
+                          aprobada (ZK-030/ZK-007).
 
 Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapshot):
   ZANKOURIA_ARCH_SNAPSHOT_ID       ID inmutable arch-x86_64-YYYY-MM-DD-<64 hex>
@@ -50,6 +51,12 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
                                    coincidir con lock.trust_domain
   ZANKOURIA_PACMAN_CONF            pacman.conf renderizado del snapshot
                                    (alias PACMAN_CONF; por defecto <snapshot>/pacman.conf)
+  ZANKOURIA_VERIFIER_PATH          Ejecutable verify-arch-snapshot a usar
+                                   (por defecto tools/zk032/verify-arch-snapshot
+                                   del repo, o verify-arch-snapshot en PATH)
+  ZANKOURIA_VERIFIER_MAX_AGE_SECONDS
+                                   Ventana máxima de frescura de generated_at
+                                   del reporte del verificador (defecto 300 s)
   ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1
                                    Solo para rolling-experimental (no combinable
                                    con variables de snapshot ni trust domain)
@@ -58,13 +65,14 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          Imagen builder (release exige @sha256:<64 hex>)
+  ZANKOURIA_BUILDER_IMAGE          Imagen builder
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
   ZANKOURIA_PACKAGER               Packager de .PKGINFO (defecto dev)
 
-verify-arch-snapshot es la interfaz D/ZK-032; este script exige el ejecutable en
-PATH y falla cerrado si no está disponible o no devuelve 0. No implementa la
-verificación criptográfica ni declara reproducibilidad de release.
+verify-arch-snapshot debe emitir el contrato experimental común v1; el pin
+versionado independiente vive en config/verify-arch-snapshot.sha256. Los modos
+release-* fallan cerrado mientras la cadena de confianza de producción
+(ZK-030/ZK-007) no esté aprobada. No se declara reproducibilidad ni release.
 EOF
 }
 
@@ -152,7 +160,19 @@ SNAPSHOT_CHECKSUMS_SHA256=""
 SNAPSHOT_CONF_SHA256=""
 SNAPSHOT_VERIFICATION_STATUS=""
 VERIFIER_SHA256=""
+VERIFIER_PIN_VALUE=""
+VERIFIER_PIN_FILE_SHA256=""
+VERIFIER_VERSION=""
+VERIFIER_REPORT_SHA256=""
+VERIFIER_GENERATED_AT=""
+VERIFIER_BLOCKERS_JSON=""
+VERIFIER_CHECKS_JSON=""
 VERIFIED_AT_UTC=""
+SNAPSHOT_KEYRING_VERSION=""
+SNAPSHOT_KEYRING_REL_DIR=""
+SNAPSHOT_KEYRING_GPG_SHA256=""
+SNAPSHOT_KEYRING_TRUSTED_SHA256=""
+SNAPSHOT_KEYRING_REVOKED_SHA256=""
 MODE=""
 
 snapshot_inputs_present=0
@@ -168,21 +188,36 @@ esac
 
 if [ -n "$REQUESTED_MODE" ]; then
     case "$REQUESTED_MODE" in
-        rolling-experimental|snapshot-authenticated|release-candidate|release-production)
+        rolling-experimental|snapshot-experimental|release-candidate|production-release)
             MODE="$REQUESTED_MODE"
             ;;
-        *) die "ZANKOURIA_BUILD_MODE desconocido: $REQUESTED_MODE (permitidos: rolling-experimental, snapshot-authenticated, release-candidate, release-production)" ;;
+        snapshot-authenticated)
+            echo "AVISO: snapshot-authenticated es alias heredado de snapshot-experimental (no-release)" >&2
+            MODE="snapshot-experimental"
+            ;;
+        release-production)
+            echo "AVISO: release-production es alias heredado de production-release (falla cerrado)" >&2
+            MODE="production-release"
+            ;;
+        *)
+            die "ZANKOURIA_BUILD_MODE desconocido: $REQUESTED_MODE (permitidos: rolling-experimental, snapshot-experimental, release-candidate, production-release)" ;;
     esac
 elif [ "$snapshot_inputs_present" -eq 1 ]; then
     if [ "$ALLOW_ROLLING" = "1" ]; then
         die "No se pueden combinar variables de snapshot con ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1"
     fi
-    MODE="snapshot-authenticated"
+    MODE="snapshot-experimental"
 elif [ "$ALLOW_ROLLING" = "1" ]; then
     MODE="rolling-experimental"
 else
     die "No hay snapshot Arch definido ni modo rolling experimental. Define ZANKOURIA_ARCH_SNAPSHOT_ID/DIR/LOCK y ZANKOURIA_TRUST_DOMAIN, o exporta ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE/experimental)."
 fi
+
+case "$MODE" in
+    release-candidate|production-release)
+        die "El modo $MODE falla cerrado: la cadena de confianza de producción no está aprobada (ZK-030, ZK-007); un reporte experimental con release_ready=false nunca autoriza release ni producción"
+        ;;
+esac
 
 check_posix_fs "$ROOT" "El árbol de trabajo Linux"
 
@@ -193,7 +228,7 @@ case "$MODE" in
         [ -z "$TRUST_DOMAIN" ] || die "ZANKOURIA_TRUST_DOMAIN no aplica en rolling-experimental; no se puede atribuir dominio de confianza a un build rolling"
         SNAPSHOT_LABEL=""
         ;;
-    snapshot-authenticated|release-candidate|release-production)
+    snapshot-experimental)
         [ "$ALLOW_ROLLING" = "1" ] && die "El modo $MODE no admite ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1"
         [ "$snapshot_inputs_present" -eq 1 ] || die "Faltan variables de snapshot Arch para el modo $MODE"
         [ -n "$SNAPSHOT_ID" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_ID (o alias ZANKOURIA_SNAPSHOT_ID) en modo $MODE"
@@ -221,17 +256,6 @@ case "$MODE" in
                 die "ZANKOURIA_TRUST_DOMAIN desconocido: '$TRUST_DOMAIN' (permitidos: zankouria-test, zankouria-production)"
                 ;;
         esac
-        if [ "$MODE" = "release-candidate" ] || [ "$MODE" = "release-production" ]; then
-            [ "$TRUST_DOMAIN" = "zankouria-production" ] || \
-                die "El dominio de confianza zankouria-test nunca se acepta para $MODE; se exige zankouria-production"
-            [[ "$IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || \
-                die "El modo $MODE exige ZANKOURIA_BUILDER_IMAGE fijada por digest (@sha256:<64 hex>); recibida: $IMAGE"
-        fi
-        if [ "$MODE" = "release-production" ]; then
-            ANCHOR_DESCRIPTOR="$ROOT/release/trust/zankouria-production-root.json"
-            [ -f "$ANCHOR_DESCRIPTOR" ] || \
-                die "release-production falla cerrado: falta descriptor de ancla $ANCHOR_DESCRIPTOR (ZK-030 pendiente; no se inventan claves ni se usa dominio test)"
-        fi
 
         python3 - "$SNAPSHOT_LOCK" "$SNAPSHOT_ID" "$TRUST_DOMAIN" "$SNAPSHOT_CONF" "$SNAPSHOT_DIR" "$MODE" <<'PY'
 import datetime
@@ -244,7 +268,6 @@ import sys
 
 lock_path, expected_id, expected_domain, conf_path, snapshot_dir, mode = sys.argv[1:7]
 ALLOWED_DOMAINS = {"zankouria-test", "zankouria-production"}
-RELEASE_MODES = {"release-candidate", "release-production"}
 
 
 def fail(message):
@@ -443,16 +466,6 @@ if base_url is not None:
     if not isinstance(base_url, str) or not base_url.strip():
         fail("arch-snapshot.lock: snapshot_base_url debe ser string no vacío")
 
-if mode in RELEASE_MODES:
-    if trust_domain != "zankouria-production":
-        fail(f"El dominio {trust_domain} nunca se acepta para {mode}; se exige zankouria-production")
-    if not offline["available"] or not offline["includes_package_files"] or not bundle_sha:
-        fail(f"{mode} exige offline_bundle disponible con paquetes y bundle_sha256 real")
-    if anchor is None:
-        fail(f"{mode} exige anchor_descriptor_path en el lock")
-    if id_date > datetime.date.today():
-        fail("arch-snapshot.lock: fecha del snapshot en el futuro")
-
 # Contenido real del snapshot frente al lock (el verificador sigue siendo obligatorio).
 if not os.path.isdir(snapshot_dir):
     fail(f"El directorio de snapshot no es válido: {snapshot_dir}")
@@ -536,6 +549,55 @@ for name, entry in repo_manifest.items():
         fail(f"Snapshot: sha256 de {name}/{db_filename} no coincide con el manifiesto")
     db_checksums[db_filename] = db_sha
 
+# Keyring fijado del snapshot: identidad, archivos extraídos reales y hashes.
+raw_keyring = manifest.get("keyring")
+if not isinstance(raw_keyring, dict):
+    fail("ARCH-SNAPSHOT.json: falta objeto keyring fijado del snapshot")
+if raw_keyring.get("package") != "archlinux-keyring":
+    fail("ARCH-SNAPSHOT.json: keyring.package debe ser 'archlinux-keyring'")
+keyring_version = raw_keyring.get("version")
+if not isinstance(keyring_version, str) or not keyring_version.strip():
+    fail("ARCH-SNAPSHOT.json: keyring.version debe ser cadena no vacía")
+keyring_dir_rel = raw_keyring.get("extracted_directory")
+if not isinstance(keyring_dir_rel, str) or not keyring_dir_rel:
+    fail("ARCH-SNAPSHOT.json: keyring.extracted_directory falta")
+if keyring_dir_rel.startswith("/") or "\\" in keyring_dir_rel:
+    fail("ARCH-SNAPSHOT.json: keyring.extracted_directory no es relativa/segura")
+keyring_parts = keyring_dir_rel.split("/")
+if any(part in ("", ".", "..") for part in keyring_parts) or posixpath.normpath(keyring_dir_rel) != keyring_dir_rel:
+    fail("ARCH-SNAPSHOT.json: keyring.extracted_directory insegura/no normalizada")
+raw_keyring_files = raw_keyring.get("extracted_files")
+if not isinstance(raw_keyring_files, list) or len(raw_keyring_files) != 3:
+    fail("ARCH-SNAPSHOT.json: keyring.extracted_files debe listar exactamente 3 archivos")
+keyring_expected = {"archlinux.gpg", "archlinux-trusted", "archlinux-revoked"}
+keyring_files = {}
+for item in raw_keyring_files:
+    if not isinstance(item, dict) or set(item) != {"path", "sha256", "size_bytes"}:
+        fail("ARCH-SNAPSHOT.json: keyring.extracted_files[] debe tener path/sha256/size_bytes exactos")
+    name = item["path"]
+    if name not in keyring_expected or name in keyring_files:
+        fail(f"ARCH-SNAPSHOT.json: archivo de keyring inesperado/duplicado: {name!r}")
+    digest = item["sha256"]
+    size = item["size_bytes"]
+    if not isinstance(digest, str) or not HEX64_RE.fullmatch(digest):
+        fail(f"ARCH-SNAPSHOT.json: keyring {name} sha256 inválido")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        fail(f"ARCH-SNAPSHOT.json: keyring {name} size_bytes inválido")
+    rel = f"{keyring_dir_rel}/{name}"
+    full = os.path.join(snapshot_real, rel)
+    real = os.path.realpath(full)
+    if not real.startswith(snapshot_real + os.sep):
+        fail(f"Snapshot: archivo de keyring fuera del snapshot: {rel}")
+    if not os.path.isfile(real) or os.path.islink(full):
+        fail(f"Snapshot: falta archivo de keyring regular {rel}")
+    if os.path.getsize(real) != size:
+        fail(f"Snapshot: tamaño de keyring {rel} no coincide con el manifiesto")
+    if sha256_file(real) != digest:
+        fail(f"Snapshot: sha256 de keyring {rel} no coincide con el manifiesto")
+    keyring_files[name] = {"sha256": digest, "size_bytes": size, "rel": rel}
+if set(keyring_files) != keyring_expected:
+    fail("ARCH-SNAPSHOT.json: keyring.extracted_files incompleto")
+
 # checksums.sha256: sintaxis estricta y entradas mínimas de identidad.
 try:
     checksums_text = open(checksums_path, "r", encoding="utf-8").read()
@@ -564,6 +626,41 @@ for repo_name in ("core", "extra"):
     rel = f"repos/{repo_name}/os/x86_64/{entry['db_filename']}"
     if checksum_entries.get(rel) != entry["db_sha256"]:
         fail(f"checksums.sha256 no fija la DB {rel} con el hash del manifiesto")
+for name, info in keyring_files.items():
+    if checksum_entries.get(info["rel"]) != info["sha256"]:
+        fail(f"checksums.sha256 no fija el archivo de keyring {info['rel']} con su hash")
+
+# Árbol exacto del snapshot: sin symlinks, faltantes ni extras; hashes completos.
+def walk_snapshot_tree(root):
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = os.path.join(dirpath)
+        for dirname in dirnames:
+            candidate = os.path.join(current, dirname)
+            if os.path.islink(candidate) or not os.path.isdir(candidate):
+                fail(f"Snapshot: entrada no regular/symlink no permitido: {os.path.relpath(candidate, root)}")
+        for filename in filenames:
+            candidate = os.path.join(current, filename)
+            rel = os.path.relpath(candidate, root).replace(os.sep, "/")
+            if os.path.islink(candidate) or not os.path.isfile(candidate):
+                fail(f"Snapshot: archivo no regular/symlink no permitido: {rel}")
+            found.add(rel)
+    return found
+
+
+actual_tree = walk_snapshot_tree(snapshot_real)
+allowed_tree = set(checksum_entries) | {"checksums.sha256", "checksums.sha256.sig"}
+required_tree = set(checksum_entries) | {"checksums.sha256"}
+missing_tree = sorted(required_tree - actual_tree)
+extra_tree = sorted(actual_tree - allowed_tree)
+if missing_tree or extra_tree:
+    fail(
+        "Snapshot: conjunto de archivos no coincide con checksums.sha256: "
+        f"faltan={missing_tree} sobran={extra_tree}"
+    )
+for rel, expected_digest in checksum_entries.items():
+    if sha256_file(os.path.join(snapshot_real, rel)) != expected_digest:
+        fail(f"Snapshot: checksum no coincide: {rel}")
 
 # pacman.conf estricto (snapshot D/ZK-032).
 try:
@@ -788,15 +885,79 @@ PY
         SNAPSHOT_CHECKSUMS_SHA256="$(sha256sum "$SNAPSHOT_DIR/checksums.sha256" | awk '{print $1}')"
         SNAPSHOT_CONF_SHA256="$(sha256sum "$SNAPSHOT_CONF" | awk '{print $1}')"
         SNAPSHOT_LABEL="$SNAPSHOT_ID"
+        if ! kr_eval="$(python3 - "$SNAPSHOT_DIR/ARCH-SNAPSHOT.json" <<'PY'
+import json
+import shlex
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    manifest = json.load(handle)
+keyring = manifest["keyring"]
+files = {item["path"]: item["sha256"] for item in keyring["extracted_files"]}
+print(f"SNAPSHOT_KEYRING_VERSION={shlex.quote(keyring['version'])}")
+print(f"SNAPSHOT_KEYRING_REL_DIR={shlex.quote(keyring['extracted_directory'])}")
+print(f"SNAPSHOT_KEYRING_GPG_SHA256={shlex.quote(files['archlinux.gpg'])}")
+print(f"SNAPSHOT_KEYRING_TRUSTED_SHA256={shlex.quote(files['archlinux-trusted'])}")
+print(f"SNAPSHOT_KEYRING_REVOKED_SHA256={shlex.quote(files['archlinux-revoked'])}")
+PY
+)"; then
+            die "No se pudo extraer la identidad del keyring fijado del snapshot"
+        fi
+        eval "$kr_eval"
         ;;
 esac
 
-# Fail-closed: sin verificador disponible no se admite snapshot autenticado ni release.
+# Fail-closed: sin verificador y pin versionado no se admite snapshot experimental.
 VERIFY_BIN=""
-if [ "$MODE" != "rolling-experimental" ]; then
-    VERIFY_BIN="$(command -v verify-arch-snapshot 2>/dev/null || true)"
+VERIFIER_PIN="$ROOT/config/verify-arch-snapshot.sha256"
+if [ "$MODE" = "snapshot-experimental" ]; then
+    if [ -n "${ZANKOURIA_VERIFIER_PATH:-}" ]; then
+        VERIFY_BIN="$ZANKOURIA_VERIFIER_PATH"
+    elif [ -f "$ROOT/tools/zk032/verify-arch-snapshot" ]; then
+        VERIFY_BIN="$ROOT/tools/zk032/verify-arch-snapshot"
+    else
+        VERIFY_BIN="$(command -v verify-arch-snapshot 2>/dev/null || true)"
+    fi
     [ -n "$VERIFY_BIN" ] || \
-        die "El modo $MODE falla cerrado: falta el verificador 'verify-arch-snapshot' en PATH (interfaz ZK-032/ZK-030 no integrada/disponible)"
+        die "El modo $MODE falla cerrado: falta el verificador 'verify-arch-snapshot' (tools/zk032/verify-arch-snapshot o ZANKOURIA_VERIFIER_PATH)"
+    [ -f "$VERIFY_BIN" ] && [ ! -d "$VERIFY_BIN" ] || \
+        die "El verificador no es un archivo regular: $VERIFY_BIN"
+    [ -x "$VERIFY_BIN" ] || die "El verificador no es ejecutable: $VERIFY_BIN"
+    VERIFY_BIN="$(cd "$(dirname "$VERIFY_BIN")" && pwd -P)/$(basename "$VERIFY_BIN")"
+    VERIFIER_SHA256="$(sha256sum "$VERIFY_BIN" | awk '{print $1}')"
+    [ -f "$VERIFIER_PIN" ] && [ ! -L "$VERIFIER_PIN" ] || \
+        die "Falta pin versionado del verificador: $VERIFIER_PIN (fallo cerrado)"
+    if ! VERIFIER_PIN_VALUE="$(python3 - "$VERIFIER_PIN" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+try:
+    raw = open(path, "rb").read()
+except OSError as exc:
+    raise SystemExit(f"STOP: pin del verificador ilegible: {exc}")
+if raw.startswith(b"\xef\xbb\xbf"):
+    raise SystemExit("STOP: pin del verificador: BOM UTF-8 no permitido")
+try:
+    text = raw.decode("utf-8")
+except UnicodeDecodeError as exc:
+    raise SystemExit(f"STOP: pin del verificador no es UTF-8 válido: {exc}")
+if text.endswith("\n"):
+    text = text[:-1]
+if not text or text.strip() != text or not re.fullmatch(r"[0-9a-f]{64}", text):
+    raise SystemExit(
+        "STOP: pin del verificador vacío, placeholder o con formato inválido "
+        "(se espera una línea con SHA-256 hex de 64 caracteres)"
+    )
+print(text)
+PY
+)"; then
+        die "Pin versionado del verificador inválido: $VERIFIER_PIN (fallo cerrado)"
+    fi
+    if [ "$VERIFIER_PIN_VALUE" != "$VERIFIER_SHA256" ]; then
+        die "El SHA-256 del verificador ($VERIFIER_SHA256) no coincide con el pin versionado ($VERIFIER_PIN_VALUE): $VERIFY_BIN"
+    fi
+    VERIFIER_PIN_FILE_SHA256="$(sha256sum "$VERIFIER_PIN" | awk '{print $1}')"
 fi
 
 command -v docker >/dev/null 2>&1 || die "Docker no está instalado"
@@ -858,14 +1019,110 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-if [ "$MODE" != "rolling-experimental" ]; then
+# Staging exacto de inputs declarados: solo lo inventariado llega al contenedor.
+INPUTS_DIR="$BUILD_PATH/inputs"
+mkdir -p "$INPUTS_DIR/sources" "$INPUTS_DIR/config"
+cp -a "$PKGS/." "$INPUTS_DIR/sources/zankouria-packages/"
+cp -a "$BRANDING/." "$INPUTS_DIR/sources/zankouria-branding/"
+rm -rf "$INPUTS_DIR/sources/zankouria-packages/.git" "$INPUTS_DIR/sources/zankouria-branding/.git"
+install -m 0644 "$ROOT/dependencies.lock" "$INPUTS_DIR/config/dependencies.lock"
+if [ -f "$DEV_KEY" ]; then
+    keyring_pkg_dir="$INPUTS_DIR/sources/zankouria-packages/packages/keyring/zankouria-keyring"
+    if [ -e "$keyring_pkg_dir/zankouria-dev.gpg" ] && \
+       ! cmp -s "$DEV_KEY" "$keyring_pkg_dir/zankouria-dev.gpg"; then
+        die "El checkout ya contiene zankouria-dev.gpg distinto de ZANKOURIA_DEV_KEY_FILE"
+    fi
+    mkdir -p "$keyring_pkg_dir"
+    install -m 0644 "$DEV_KEY" "$keyring_pkg_dir/zankouria-dev.gpg"
+fi
+if [ "$MODE" = "snapshot-experimental" ]; then
+    install -m 0644 "$SNAPSHOT_LOCK" "$INPUTS_DIR/config/arch-snapshot.lock"
+    install -m 0644 "$SNAPSHOT_CONF" "$INPUTS_DIR/config/pacman.conf"
+    mkdir -p "$INPUTS_DIR/verifier"
+    install -m 0755 "$VERIFY_BIN" "$INPUTS_DIR/verifier/verify-arch-snapshot"
+    install -m 0644 "$VERIFIER_PIN" "$INPUTS_DIR/config/verify-arch-snapshot.sha256"
+fi
+BUILDER_SCRIPTS_JSON="$(python3 - "$ROOT" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+names = [
+    "scripts/build-packages.sh",
+    "scripts/build-packages-inner.sh",
+    "scripts/build-inputs.py",
+    "scripts/check-effective-pacman.py",
+    "scripts/fetch-dependencies.sh",
+]
+result = {}
+for rel in names:
+    path = root / rel
+    if not path.is_file():
+        raise SystemExit(f"STOP: falta script del builder: {rel}")
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    result[rel] = digest.hexdigest()
+print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+PY
+)"
+if [ "$MODE" = "snapshot-experimental" ]; then
+    env \
+        ZK_BI_MODE="$MODE" \
+        ZK_BI_DEPS_LOCK_SHA="$LOCK_SHA" \
+        ZK_BI_PACKAGES_COMMIT="$LOCK_PACKAGES_SHA" \
+        ZK_BI_BRANDING_COMMIT="$LOCK_BRANDING_SHA" \
+        ZK_BI_BUILDER_IMAGE_REF="$IMAGE" \
+        ZK_BI_BUILDER_IMAGE_DIGEST="${BUILDER_IMAGE_DIGEST:-}" \
+        ZK_BI_BUILDER_SCRIPTS="$BUILDER_SCRIPTS_JSON" \
+        ZK_BI_SNAPSHOT_ID="$SNAPSHOT_ID" \
+        ZK_BI_SNAPSHOT_LOCK_SHA256="$SNAPSHOT_LOCK_SHA256" \
+        ZK_BI_SNAPSHOT_MANIFEST_SHA256="$SNAPSHOT_MANIFEST_SHA256" \
+        ZK_BI_SNAPSHOT_CHECKSUMS_SHA256="$SNAPSHOT_CHECKSUMS_SHA256" \
+        ZK_BI_SNAPSHOT_PACMAN_CONF_SHA256="$SNAPSHOT_CONF_SHA256" \
+        ZK_BI_SNAPSHOT_KEYRING_VERSION="$SNAPSHOT_KEYRING_VERSION" \
+        ZK_BI_SNAPSHOT_KEYRING_DIRECTORY="$SNAPSHOT_KEYRING_REL_DIR" \
+        ZK_BI_SNAPSHOT_KEYRING_GPG_SHA256="$SNAPSHOT_KEYRING_GPG_SHA256" \
+        ZK_BI_SNAPSHOT_KEYRING_TRUSTED_SHA256="$SNAPSHOT_KEYRING_TRUSTED_SHA256" \
+        ZK_BI_SNAPSHOT_KEYRING_REVOKED_SHA256="$SNAPSHOT_KEYRING_REVOKED_SHA256" \
+        ZK_BI_VERIFIER_SHA256="$VERIFIER_SHA256" \
+        ZK_BI_VERIFIER_PIN_VALUE="$VERIFIER_PIN_VALUE" \
+        ZK_BI_VERIFIER_PIN_FILE_SHA256="$VERIFIER_PIN_FILE_SHA256" \
+        python3 "$ROOT/scripts/build-inputs.py" create \
+            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.json" >/dev/null
+else
+    env \
+        ZK_BI_MODE="$MODE" \
+        ZK_BI_DEPS_LOCK_SHA="$LOCK_SHA" \
+        ZK_BI_PACKAGES_COMMIT="$LOCK_PACKAGES_SHA" \
+        ZK_BI_BRANDING_COMMIT="$LOCK_BRANDING_SHA" \
+        ZK_BI_BUILDER_IMAGE_REF="$IMAGE" \
+        ZK_BI_BUILDER_IMAGE_DIGEST="${BUILDER_IMAGE_DIGEST:-}" \
+        ZK_BI_BUILDER_SCRIPTS="$BUILDER_SCRIPTS_JSON" \
+        python3 "$ROOT/scripts/build-inputs.py" create \
+            --inputs "$INPUTS_DIR" --output "$BUILD_PATH/build-inputs.json" >/dev/null
+fi
+HOST_INPUTS_SHA256="$(sha256sum "$BUILD_PATH/build-inputs.json" | awk '{print $1}')"
+python3 "$ROOT/scripts/build-inputs.py" verify \
+    --inputs "$INPUTS_DIR" \
+    --manifest "$BUILD_PATH/build-inputs.json" \
+    --expected-sha256 "$HOST_INPUTS_SHA256" >/dev/null
+
+if [ "$MODE" = "snapshot-experimental" ]; then
     VERIFIER_REPORT="$BUILD_PATH/arch-snapshot-verification.json"
+    if [ -e "$VERIFIER_REPORT" ] || [ -L "$VERIFIER_REPORT" ]; then
+        die "El reporte del verificador ya existe y no se reutiliza: $VERIFIER_REPORT"
+    fi
     set +e
     "$VERIFY_BIN" \
         --snapshot-dir "$SNAPSHOT_DIR" \
         --snapshot-id "$SNAPSHOT_ID" \
         --lock "$SNAPSHOT_LOCK" \
         --trust-domain "$TRUST_DOMAIN" \
+        --allow-pending-zk-030 \
         --report "$VERIFIER_REPORT" 2>&1 | tee "$BUILD_PATH/logs/verifier.log"
     vrc=${PIPESTATUS[0]}
     set -e
@@ -873,30 +1130,177 @@ if [ "$MODE" != "rolling-experimental" ]; then
         mark_failed "$vrc" "snapshot-verifier-failed"
         die "verify-arch-snapshot falló (rc=$vrc) para $SNAPSHOT_ID; el modo $MODE no continúa sin verificación"
     fi
-    if [ ! -s "$VERIFIER_REPORT" ]; then
+    if [ ! -s "$VERIFIER_REPORT" ] || [ -L "$VERIFIER_REPORT" ]; then
         mark_failed 1 "snapshot-verifier-report-missing"
-        die "verify-arch-snapshot terminó 0 pero no generó el reporte $VERIFIER_REPORT"
+        die "verify-arch-snapshot terminó 0 pero no generó el reporte regular $VERIFIER_REPORT"
     fi
-    if ! python3 - "$VERIFIER_REPORT" <<'PY'
+    if ! verifier_meta="$(VERIFIER_MAX_AGE="${ZANKOURIA_VERIFIER_MAX_AGE_SECONDS:-300}" python3 - \
+        "$VERIFIER_REPORT" "$SNAPSHOT_ID" "$SNAPSHOT_LOCK_SHA256" \
+        "$VERIFIER_SHA256" "$VERIFIER_PIN_VALUE" <<'PY'
+import datetime
+import hashlib
 import json
+import re
+import shlex
 import sys
+
+report_path, expected_snapshot_id, expected_lock_sha, verifier_file_sha, pin_value = sys.argv[1:6]
+max_age_raw = __import__("os").environ.get("VERIFIER_MAX_AGE", "300")
+if not re.fullmatch(r"[0-9]+", max_age_raw or ""):
+    raise SystemExit("STOP: ZANKOURIA_VERIFIER_MAX_AGE_SECONDS debe ser entero >= 0")
+max_age = int(max_age_raw)
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+RFC3339Z_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$"
+)
+
+
+def fail(message):
+    raise SystemExit(f"STOP: reporte verify-arch-snapshot: {message}")
+
+
+class DuplicateKeyError(Exception):
+    pass
+
+
+def no_duplicates(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateKeyError(key)
+        result[key] = value
+    return result
+
+
+def reject_constant(token):
+    raise ValueError(f"constante JSON no permitida: {token}")
+
+
+def reject_float(token):
+    raise ValueError(f"número no entero no permitido: {token}")
+
+
+raw = open(report_path, "rb").read()
+if raw.startswith(b"\xef\xbb\xbf"):
+    fail("BOM UTF-8 no permitido")
 try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        report = json.load(handle)
+    text = raw.decode("utf-8")
+except UnicodeDecodeError as exc:
+    fail(f"UTF-8 inválido: {exc}")
+try:
+    report = json.loads(
+        text,
+        object_pairs_hook=no_duplicates,
+        parse_constant=reject_constant,
+        parse_float=reject_float,
+    )
+except DuplicateKeyError as exc:
+    fail(f"clave duplicada: {exc}")
 except Exception as exc:
-    print(f"STOP: reporte de verify-arch-snapshot inválido: {exc}", file=sys.stderr)
-    raise SystemExit(1)
+    fail(f"JSON inválido: {exc}")
 if not isinstance(report, dict):
-    print("STOP: reporte de verify-arch-snapshot no es un objeto JSON", file=sys.stderr)
-    raise SystemExit(1)
+    fail("debe ser un objeto JSON")
+
+TOP_KEYS = {
+    "schema_version",
+    "result",
+    "scope",
+    "trust_domain",
+    "snapshot_id",
+    "lock_sha256",
+    "generated_at",
+    "verification",
+    "release_ready",
+    "blockers",
+}
+if set(report) != TOP_KEYS:
+    missing = sorted(TOP_KEYS - set(report))
+    extra = sorted(set(report) - TOP_KEYS)
+    fail(f"claves de nivel superior inválidas (faltan={missing}, extra={extra})")
+if type(report["schema_version"]) is not int or report["schema_version"] != 1:
+    fail("schema_version debe ser entero 1")
+if report["result"] != "pass":
+    fail(f"result debe ser 'pass' (recibido: {report['result']!r})")
+if report["scope"] != "experimental":
+    fail(f"scope debe ser 'experimental' (recibido: {report['scope']!r})")
+if report["trust_domain"] != "upstream-arch":
+    fail(f"trust_domain debe ser 'upstream-arch' (recibido: {report['trust_domain']!r})")
+if report["snapshot_id"] != expected_snapshot_id:
+    fail("snapshot_id no coincide con el snapshot actual")
+if not isinstance(report["lock_sha256"], str) or not HEX64_RE.fullmatch(report["lock_sha256"]):
+    fail("lock_sha256 debe ser SHA-256 hex de 64 caracteres")
+if report["lock_sha256"] != expected_lock_sha:
+    fail("lock_sha256 no coincide con arch-snapshot.lock actual")
+
+verification = report["verification"]
+if not isinstance(verification, dict) or set(verification) != {"performed", "verifier", "checks"}:
+    fail("verification debe tener exactamente performed/verifier/checks")
+if verification["performed"] is not True:
+    fail("verification.performed debe ser true booleano")
+verifier = verification["verifier"]
+if not isinstance(verifier, dict) or set(verifier) != {"name", "version", "sha256"}:
+    fail("verification.verifier debe tener exactamente name/version/sha256")
+if verifier["name"] != "verify-arch-snapshot":
+    fail(f"verifier.name debe ser 'verify-arch-snapshot' (recibido: {verifier['name']!r})")
+if not isinstance(verifier["version"], str) or not verifier["version"].strip():
+    fail("verifier.version debe ser cadena no vacía")
+if any(ord(ch) < 32 for ch in verifier["version"]):
+    fail("verifier.version contiene caracteres de control")
+if not isinstance(verifier["sha256"], str) or not HEX64_RE.fullmatch(verifier["sha256"]):
+    fail("verifier.sha256 debe ser SHA-256 hex de 64 caracteres")
+if verifier["sha256"] != verifier_file_sha:
+    fail("verifier.sha256 no coincide con el SHA-256 calculado del ejecutable del verificador")
+if verifier["sha256"] != pin_value:
+    fail("verifier.sha256 no coincide con el pin versionado del verificador")
+checks = verification["checks"]
+check_keys = {"lock_schema", "file_hashes", "package_signatures", "database_integrity"}
+if not isinstance(checks, dict) or set(checks) != check_keys:
+    fail(f"verification.checks debe tener exactamente {sorted(check_keys)}")
+for check_name in sorted(check_keys):
+    if checks[check_name] is not True:
+        fail(f"verification.checks.{check_name} debe ser true booleano")
+if report["release_ready"] is not False:
+    fail("release_ready debe ser false booleano; release_ready=true se rechaza")
+blockers = report["blockers"]
+if not isinstance(blockers, list) or not all(isinstance(item, str) and item for item in blockers):
+    fail("blockers debe ser lista de cadenas no vacías")
+if len(set(blockers)) != len(blockers):
+    fail("blockers contiene duplicados")
+for required_blocker in ("ZK-030", "ZK-007"):
+    if required_blocker not in blockers:
+        fail(f"blockers debe contener {required_blocker}")
+generated_at = report["generated_at"]
+if not isinstance(generated_at, str) or not RFC3339Z_RE.fullmatch(generated_at):
+    fail("generated_at debe ser RFC3339 UTC con sufijo Z")
+try:
+    generated_dt = datetime.datetime.fromisoformat(
+        generated_at[:-1] + "+00:00"
+    )
+except ValueError as exc:
+    fail(f"generated_at inválido: {exc}")
+now = datetime.datetime.now(datetime.timezone.utc)
+if generated_dt > now:
+    fail("generated_at está en el futuro; no se acepta informe futuro")
+age = now - generated_dt
+if age > datetime.timedelta(seconds=max_age):
+    fail(
+        f"generated_at antiguo ({int(age.total_seconds())} s > ventana máxima {max_age} s); "
+        "no se reutiliza reportes viejos"
+    )
+
+print(f"VERIFIER_VERSION={shlex.quote(verifier['version'])}")
+print(f"VERIFIER_REPORT_SHA256={shlex.quote(hashlib.sha256(raw).hexdigest())}")
+print(f"VERIFIER_GENERATED_AT={shlex.quote(generated_at)}")
+print(f"VERIFIER_BLOCKERS_JSON={shlex.quote(json.dumps(blockers, ensure_ascii=False, separators=(',', ':')))}")
+print(f"VERIFIER_CHECKS_JSON={shlex.quote(json.dumps(checks, sort_keys=True, separators=(',', ':')))}")
 PY
-    then
+)"; then
         mark_failed 1 "snapshot-verifier-report-invalid"
-        die "reporte de verify-arch-snapshot inválido: $VERIFIER_REPORT"
+        die "reporte de verify-arch-snapshot no cumple el contrato experimental v1: $VERIFIER_REPORT"
     fi
-    VERIFIER_SHA256="$(sha256sum "$VERIFY_BIN" | awk '{print $1}')"
-    VERIFIED_AT_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    SNAPSHOT_VERIFICATION_STATUS="pass"
+    eval "$verifier_meta"
+    VERIFIED_AT_UTC="$VERIFIER_GENERATED_AT"
+    SNAPSHOT_VERIFICATION_STATUS="experimental-pass"
 fi
 
 docker volume create "$VOLUME" >/dev/null
@@ -919,10 +1323,12 @@ else
 fi
 docker_args+=(
     -v "$OUT:/out"
-    -v "$PKGS:/sources/packages:ro"
-    -v "$BRANDING:/sources/branding:ro"
+    -v "$INPUTS_DIR:/inputs:ro"
+    -v "$BUILD_PATH/build-inputs.json:/build-inputs.json:ro"
     -v "$VOLUME:/var/tmp/zankouria-build"
     -v "$ROOT/scripts/build-packages-inner.sh:/usr/local/bin/zankouria-build-packages-inner.sh:ro"
+    -v "$ROOT/scripts/build-inputs.py:/usr/local/bin/zankouria-build-inputs.py:ro"
+    -v "$ROOT/scripts/check-effective-pacman.py:/usr/local/bin/zankouria-check-effective-pacman.py:ro"
     -e "BUILD_ID=$BUILD_ID"
     -e "BUILDER_IMAGE=$IMAGE"
     -e "BUILDER_IMAGE_DIGEST=$BUILDER_IMAGE_DIGEST"
@@ -930,6 +1336,7 @@ docker_args+=(
     -e "HOST_UID=$(id -u)"
     -e "HOST_GID=$(id -g)"
     -e "BUILD_MODE=$MODE"
+    -e "BUILD_INPUTS_HOST_SHA256=$HOST_INPUTS_SHA256"
     -e "TRUST_DOMAIN=$TRUST_DOMAIN"
     -e "ZANKOURIA_TRUST_DOMAIN=$TRUST_DOMAIN"
     -e "SNAPSHOT_CONF_IN=$SNAPSHOT_CONF_IN_VALUE"
@@ -940,6 +1347,11 @@ docker_args+=(
     -e "SNAPSHOT_CHECKSUMS_SHA256=$SNAPSHOT_CHECKSUMS_SHA256"
     -e "SNAPSHOT_VERIFICATION_STATUS=$SNAPSHOT_VERIFICATION_STATUS"
     -e "VERIFIER_SHA256=$VERIFIER_SHA256"
+    -e "VERIFIER_VERSION=$VERIFIER_VERSION"
+    -e "VERIFIER_REPORT_SHA256=$VERIFIER_REPORT_SHA256"
+    -e "VERIFIER_GENERATED_AT=$VERIFIER_GENERATED_AT"
+    -e "VERIFIER_BLOCKERS_JSON=$VERIFIER_BLOCKERS_JSON"
+    -e "VERIFIER_CHECKS_JSON=$VERIFIER_CHECKS_JSON"
     -e "VERIFIED_AT_UTC=$VERIFIED_AT_UTC"
     -e "SNAPSHOT_DIR_HOST=$SNAPSHOT_DIR"
     -e "ARCH_SNAPSHOT_ID=$SNAPSHOT_ID"
@@ -947,7 +1359,6 @@ docker_args+=(
     -e "ONLY_PACKAGE=$ONLY_PACKAGE"
     -e "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
     -e "PACKAGER=$PACKAGER"
-    -e "DEV_KEY_IN="
     -e "DEV_KEY_SHA256=$DEV_KEY_SHA"
     -e "LOCK_PACKAGES_SHA=$LOCK_PACKAGES_SHA"
     -e "LOCK_BRANDING_SHA=$LOCK_BRANDING_SHA"
@@ -961,12 +1372,8 @@ if [ "$MODE" != "rolling-experimental" ]; then
     docker_args+=(-v "$SNAPSHOT_DIR:/arch-snapshot:ro")
 fi
 
-if [ -f "$DEV_KEY" ]; then
-    docker_args+=(-v "$DEV_KEY:/keys/zankouria-dev-key.gpg:ro" -e "DEV_KEY_IN=/keys/zankouria-dev-key.gpg")
-fi
-
-# La caché compartida solo se permite en rolling experimental; snapshot/release
-# usan la caché efímera del contenedor aislado (sin fuga de caché host).
+# La caché compartida solo se permite en rolling experimental; snapshot-experimental
+# usa caché efímera del contenedor aislado (sin fuga de caché host ni red).
 if [ "$MODE" = "rolling-experimental" ] && [ -n "$CACHE_VOLUME" ]; then
     docker_args+=(-v "$CACHE_VOLUME:/var/cache/pacman/pkg")
 fi
@@ -983,7 +1390,8 @@ else
         echo "checksums_sha256=$SNAPSHOT_CHECKSUMS_SHA256"
         echo "pacman_conf_sha256=$SNAPSHOT_CONF_SHA256"
         echo "snapshot_dir=$SNAPSHOT_DIR"
-        echo "verificador=verify-arch-snapshot sha256=$VERIFIER_SHA256 result=pass"
+        echo "build_inputs_sha256=$HOST_INPUTS_SHA256 (host)"
+        echo "verificador=verify-arch-snapshot sha256=$VERIFIER_SHA256 pin=$VERIFIER_PIN_VALUE scope=experimental result=pass release_ready=false blockers=ZK-030,ZK-007"
         echo "Este build no es release firmado ni declara reproducibilidad binaria; ZK-020 sigue PARTIAL."
     } | tee "$BUILD_PATH/logs/orchestrator-preamble.log" >/dev/null
 fi
@@ -1006,6 +1414,10 @@ snapshot_hashes_unchanged() {
     [ "$now" = "$SNAPSHOT_CHECKSUMS_SHA256" ] || return 1
     now="$(sha256sum "$SNAPSHOT_CONF" | awk '{print $1}')"
     [ "$now" = "$SNAPSHOT_CONF_SHA256" ] || return 1
+    if [ -n "$VERIFIER_REPORT_SHA256" ]; then
+        now="$(sha256sum "$VERIFIER_REPORT" | awk '{print $1}')"
+        [ "$now" = "$VERIFIER_REPORT_SHA256" ] || return 1
+    fi
     return 0
 }
 
@@ -1023,8 +1435,24 @@ if [ "$rc" -ne 0 ]; then
 fi
 if [ "$immutable_ok" -ne 1 ]; then
     mark_failed 1 "snapshot-immutability-changed"
-    die "El snapshot, lock, manifiesto, checksums o pacman.conf cambió durante el build; se rechaza publicar"
+    die "El snapshot, lock, manifiesto, checksums, pacman.conf o reporte del verificador cambió durante el build; se rechaza publicar"
 fi
+
+if ! python3 "$ROOT/scripts/build-inputs.py" verify \
+        --inputs "$INPUTS_DIR" \
+        --manifest "$BUILD_PATH/build-inputs.json" \
+        --expected-sha256 "$HOST_INPUTS_SHA256" > "$BUILD_PATH/logs/inputs-postcheck.log" 2>&1; then
+    mark_failed 1 "build-inputs-changed"
+    die "Los inputs de build (staging o build-inputs.json host) cambiaron durante el build; se rechaza publicar"
+fi
+
+[ -f "$BUILD_PATH/build-inputs.json" ] || die "Falta build-inputs.json final en $BUILD_PATH"
+[ -f "$BUILD_PATH/build-inputs.sha256" ] || die "Falta build-inputs.sha256 en $BUILD_PATH"
+( cd "$BUILD_PATH" && sha256sum -c build-inputs.sha256 >/dev/null ) || die "Hash de build-inputs.json inválido"
+FINAL_INPUTS_SHA256="$(sha256sum "$BUILD_PATH/build-inputs.json" | awk '{print $1}')"
+[ "$(awk '{print $1}' "$BUILD_PATH/build-inputs.sha256")" = "$FINAL_INPUTS_SHA256" ] || \
+    die "build-inputs.sha256 no coincide con build-inputs.json"
+[[ "$FINAL_INPUTS_SHA256" =~ ^[0-9a-f]{64}$ ]] || die "build_inputs_sha256 final inválido"
 
 [ -f "$BUILD_PATH/manifest.json" ] || die "Falta manifest.json en $BUILD_PATH"
 [ -f "$BUILD_PATH/SHA256SUMS" ] || die "Falta SHA256SUMS en $BUILD_PATH"
@@ -1035,11 +1463,13 @@ else
     die "Falta manifest.sha256 en $BUILD_PATH"
 fi
 
-if ! python3 - "$BUILD_PATH/manifest.json" "$MODE" "${TRUST_DOMAIN:-}" <<'PY'
+if ! python3 - "$BUILD_PATH/manifest.json" "$MODE" "${TRUST_DOMAIN:-}" \
+        "$FINAL_INPUTS_SHA256" "${VERIFIER_SHA256:-}" <<'PY'
 import json
+import re
 import sys
 
-manifest_path, mode, trust_domain = sys.argv[1:4]
+manifest_path, mode, trust_domain, final_inputs_sha, verifier_sha = sys.argv[1:6]
 try:
     with open(manifest_path, encoding="utf-8") as handle:
         manifest = json.load(handle)
@@ -1051,6 +1481,12 @@ if not isinstance(manifest, dict):
     raise SystemExit(1)
 if manifest.get("mode") != mode:
     print(f"STOP: manifest.mode={manifest.get('mode')!r} != {mode!r}", file=sys.stderr)
+    raise SystemExit(1)
+if not re.fullmatch(r"[0-9a-f]{64}", final_inputs_sha or ""):
+    print("STOP: build_inputs_sha256 final inválido", file=sys.stderr)
+    raise SystemExit(1)
+if manifest.get("build_inputs_sha256") != final_inputs_sha:
+    print("STOP: manifest.build_inputs_sha256 no coincide con build-inputs.json final", file=sys.stderr)
     raise SystemExit(1)
 arch_snapshot = manifest.get("arch_snapshot")
 if not isinstance(arch_snapshot, dict):
@@ -1073,8 +1509,21 @@ else:
             file=sys.stderr,
         )
         raise SystemExit(1)
-    if arch_snapshot.get("verification_status") != "pass":
-        print("STOP: manifest snapshot sin verification_status=pass", file=sys.stderr)
+    if arch_snapshot.get("verification_status") != "experimental-pass":
+        print("STOP: manifest snapshot sin verification_status=experimental-pass", file=sys.stderr)
+        raise SystemExit(1)
+    if manifest.get("release_ready") is not False or arch_snapshot.get("release_ready") is not False:
+        print("STOP: manifest experimental debe declarar release_ready=false", file=sys.stderr)
+        raise SystemExit(1)
+    blockers = manifest.get("blockers")
+    if not isinstance(blockers, list) or "ZK-030" not in blockers or "ZK-007" not in blockers:
+        print("STOP: manifest experimental debe incluir blockers ZK-030 y ZK-007", file=sys.stderr)
+        raise SystemExit(1)
+    if arch_snapshot.get("verifier_result") != "pass" or arch_snapshot.get("verifier_scope") != "experimental":
+        print("STOP: manifest sin verifier result=pass/scope=experimental", file=sys.stderr)
+        raise SystemExit(1)
+    if arch_snapshot.get("verifier_sha256") != verifier_sha:
+        print("STOP: manifest verifier_sha256 no coincide con el verificador validado", file=sys.stderr)
         raise SystemExit(1)
 PY
 then

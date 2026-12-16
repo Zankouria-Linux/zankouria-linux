@@ -22,8 +22,11 @@ help:
 	@echo "  make clean             Elimina out/ y work/"
 	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR,"
 	@echo "         ZANKOURIA_ARCH_SNAPSHOT_LOCK y ZANKOURIA_TRUST_DOMAIN (snapshot D;"
-	@echo "         exige verify-arch-snapshot) o, solo para prueba,"
-	@echo "         ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE)."
+	@echo "         exige verify-arch-snapshot con contrato experimental v1, pin"
+	@echo "         config/verify-arch-snapshot.sha256 e inputs exactos) o, solo"
+	@echo "         para prueba, ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1"
+	@echo "         (NON-REPRODUCIBLE). release-candidate/production-release fallan"
+	@echo "         cerrado mientras falte la cadena de confianza (ZK-030/ZK-007)."
 
 deps:
 	bash scripts/fetch-dependencies.sh

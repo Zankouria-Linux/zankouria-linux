@@ -16,6 +16,19 @@ CHROOT_ROOT="$CHROOT_STAGE/root"
 SRC_STAGE="$WORK/sources"
 BUILD_OUT="/out/builds/$BUILD_ID"
 SNAPSHOT_MOUNT_OPTS=""
+INPUTS_DIR="/inputs"
+BUILD_INPUTS_MANIFEST="/build-inputs.json"
+BUILD_INPUTS_TOOL="/usr/local/bin/zankouria-build-inputs.py"
+EFFECTIVE_PACMAN_CHECK_TOOL="/usr/local/bin/zankouria-check-effective-pacman.py"
+BUILD_INPUTS_SHA=""
+SNAPSHOT_KEYRING_VERSION=""
+SNAPSHOT_KEYRING_REL_DIR=""
+SNAPSHOT_KEYRING_GPG_SHA256=""
+SNAPSHOT_KEYRING_TRUSTED_SHA256=""
+SNAPSHOT_KEYRING_REVOKED_SHA256=""
+KEYRING_SOURCE=""
+GPG_DIR_CONTAINER=""
+GPG_DIR_PROBE=""
 
 EXPECTED_PACKAGES=(
     zankouria-base
@@ -30,9 +43,26 @@ die() { echo "STOP: $*" >&2; exit 1; }
 
 case "${BUILD_MODE:-}" in
     rolling-experimental) IS_SNAPSHOT_MODE=0 ;;
-    snapshot-authenticated|release-candidate|release-production) IS_SNAPSHOT_MODE=1 ;;
+    snapshot-experimental) IS_SNAPSHOT_MODE=1 ;;
+    release-candidate|production-release)
+        die "El modo $BUILD_MODE falla cerrado: cadena de confianza de producción no aprobada (ZK-030, ZK-007)"
+        ;;
     *) die "BUILD_MODE inválido: ${BUILD_MODE:-}" ;;
 esac
+
+require_ro_mount() {
+    local path="$1" label="$2" opts=""
+    if command -v findmnt >/dev/null 2>&1; then
+        opts="$(findmnt -n -o OPTIONS "$path" 2>/dev/null | head -n1 || true)"
+    fi
+    if [ -z "$opts" ] && [ -r /proc/self/mountinfo ]; then
+        opts="$(awk -v p="$path" '$5 == p {print $6; exit}' /proc/self/mountinfo 2>/dev/null || true)"
+    fi
+    case ",$opts," in
+        *,ro,*) ;;
+        *) die "$label no está montado read-only (mount options: ${opts:-desconocidas})" ;;
+    esac
+}
 
 check_posix_fs() {
     local path="$1" label="$2" fs fs_lower
@@ -124,6 +154,27 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ] && [ -d /arch-snapshot ]; then
     check_posix_fs /arch-snapshot "El snapshot montado"
 fi
 
+# Verificación exacta del staging de inputs y del manifiesto host.
+[ -f "$BUILD_INPUTS_TOOL" ] || die "Falta herramienta de inputs $BUILD_INPUTS_TOOL"
+[ -f "$EFFECTIVE_PACMAN_CHECK_TOOL" ] || die "Falta validador de pacman efectivo $EFFECTIVE_PACMAN_CHECK_TOOL"
+[ -f "$BUILD_INPUTS_MANIFEST" ] || die "Falta $BUILD_INPUTS_MANIFEST"
+[ -n "${BUILD_INPUTS_HOST_SHA256:-}" ] && [[ "$BUILD_INPUTS_HOST_SHA256" =~ ^[0-9a-f]{64}$ ]] || \
+    die "Falta BUILD_INPUTS_HOST_SHA256 válido"
+HOST_INPUTS_ACTUAL_SHA="$(sha256sum "$BUILD_INPUTS_MANIFEST" | awk '{print $1}')"
+[ "$HOST_INPUTS_ACTUAL_SHA" = "$BUILD_INPUTS_HOST_SHA256" ] || \
+    die "build-inputs.json host alterado en el contenedor"
+python3 "$BUILD_INPUTS_TOOL" verify \
+    --inputs "$INPUTS_DIR" \
+    --manifest "$BUILD_INPUTS_MANIFEST" \
+    --expected-sha256 "$BUILD_INPUTS_HOST_SHA256" 2>&1 | tee "$LOG_STAGE/build-inputs-verify.log"
+require_ro_mount "$INPUTS_DIR" "El staging de inputs /inputs"
+if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
+    [ -d /arch-snapshot ] || die "Falta snapshot montado en /arch-snapshot"
+    require_ro_mount /arch-snapshot "El snapshot /arch-snapshot"
+    require_ro_mount /arch-pacman.conf "El pacman.conf del snapshot"
+    require_ro_mount /arch-snapshot.lock "El lock del snapshot"
+fi
+
 if [ ! -s /etc/machine-id ]; then
     systemd-machine-id-setup >/dev/null 2>&1 || echo "0123456789abcdef0123456789abcdef" > /etc/machine-id
 fi
@@ -140,6 +191,10 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
     PACMAN_CONF_SOURCE_SHA="$(sha256sum "$PACMAN_CONF_SRC" | awk '{print $1}')"
     [ "$PACMAN_CONF_SOURCE_SHA" = "$SNAPSHOT_CONF_SHA256" ] || \
         die "pacman.conf cambió entre la validación del host y el contenedor"
+    [ "$(sha256sum "$INPUTS_DIR/config/pacman.conf" | awk '{print $1}')" = "$SNAPSHOT_CONF_SHA256" ] || \
+        die "pacman.conf del staging de inputs no coincide con el hash validado"
+    [ "$(sha256sum "$INPUTS_DIR/config/arch-snapshot.lock" | awk '{print $1}')" = "${SNAPSHOT_LOCK_SHA256:-}" ] || \
+        die "arch-snapshot.lock del staging de inputs no coincide con el hash validado"
     if grep -vE '^[[:space:]]*#' "$PACMAN_CONF_SRC" | grep -iE 'TrustAll|(^|[[:space:]])Never([[:space:]]|$)|(^|[[:space:]])Optional([[:space:]]|$)|^[[:space:]]*Include|^[[:space:]]*Server[[:space:]]*=[[:space:]]*(https?|ftp)://' >/dev/null; then
         die "El pacman.conf del snapshot contiene SigLevel debilitado, Include o Server remoto"
     fi
@@ -201,39 +256,11 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         upstream-arch) die "ZANKOURIA_TRUST_DOMAIN='upstream-arch' es incompatible con snapshot Zankouria" ;;
         *) die "ZANKOURIA_TRUST_DOMAIN desconocido: $ZANKOURIA_TRUST_DOMAIN" ;;
     esac
-    [ -n "${SNAPSHOT_LOCK_IN:-}" ] && [ -f "$SNAPSHOT_LOCK_IN" ] || \
-        die "Falta arch-snapshot.lock montado para validar en el builder"
+    [ -n "${SNAPSHOT_LOCK_IN:-}" ] && [ -f "$SNAPSHOT_LOCK_IN" ] && [ ! -L "$SNAPSHOT_LOCK_IN" ] || \
+        die "Falta arch-snapshot.lock regular montado para validar en el builder"
     LOCK_INNER_SHA="$(sha256sum "$SNAPSHOT_LOCK_IN" | awk '{print $1}')"
     [ "$LOCK_INNER_SHA" = "${SNAPSHOT_LOCK_SHA256:-}" ] || \
         die "arch-snapshot.lock cambió entre la validación del host y el contenedor"
-    LOCK_TRUST_DOMAIN="$(python3 - "$SNAPSHOT_LOCK_IN" "$ARCH_SNAPSHOT_ID" "$ZANKOURIA_TRUST_DOMAIN" <<'PY'
-import json
-import sys
-
-lock_path, expected_id, expected_domain = sys.argv[1:4]
-try:
-    with open(lock_path, encoding="utf-8") as handle:
-        lock = json.load(handle)
-except Exception as exc:
-    raise SystemExit(f"STOP: arch-snapshot.lock montado ilegible: {exc}")
-if not isinstance(lock, dict):
-    raise SystemExit("STOP: arch-snapshot.lock montado no es objeto JSON")
-if lock.get("schema_version") != "1.0" or lock.get("kind") != "zankouria.arch-snapshot.lock":
-    raise SystemExit("STOP: arch-snapshot.lock montado no cumple kind/schema_version D")
-if lock.get("architecture") != "x86_64" or lock.get("manifest_role") != "release-manifest":
-    raise SystemExit("STOP: arch-snapshot.lock montado con architecture/manifest_role inválidos")
-if lock.get("arch_snapshot_id") != expected_id:
-    raise SystemExit("STOP: arch_snapshot_id del lock no coincide con ARCH_SNAPSHOT_ID")
-domain = lock.get("trust_domain")
-if domain not in {"zankouria-test", "zankouria-production"}:
-    raise SystemExit(f"STOP: lock.trust_domain inválido: {domain!r}")
-if domain != expected_domain:
-    raise SystemExit(f"STOP: lock.trust_domain={domain!r} != ZANKOURIA_TRUST_DOMAIN={expected_domain!r}")
-print(domain)
-PY
-)"
-    cp "$SNAPSHOT_LOCK_IN" "$META_STAGE/arch-snapshot.lock"
-
     [ -n "${SNAPSHOT_MANIFEST_SHA256:-}" ] && [[ "$SNAPSHOT_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || \
         die "Falta SNAPSHOT_MANIFEST_SHA256 válido"
     [ -n "${SNAPSHOT_CHECKSUMS_SHA256:-}" ] && [[ "$SNAPSHOT_CHECKSUMS_SHA256" =~ ^[0-9a-f]{64}$ ]] || \
@@ -242,49 +269,359 @@ PY
         die "Falta ARCH-SNAPSHOT.json regular en el snapshot montado"
     [ -f /arch-snapshot/checksums.sha256 ] && [ ! -L /arch-snapshot/checksums.sha256 ] || \
         die "Falta checksums.sha256 regular en el snapshot montado"
-    [ "$(sha256sum /arch-snapshot/ARCH-SNAPSHOT.json | awk '{print $1}')" = "$SNAPSHOT_MANIFEST_SHA256" ] || \
-        die "ARCH-SNAPSHOT.json montado no coincide con el hash validado en el host"
-    [ "$(sha256sum /arch-snapshot/checksums.sha256 | awk '{print $1}')" = "$SNAPSHOT_CHECKSUMS_SHA256" ] || \
-        die "checksums.sha256 montado no coincide con el hash validado en el host"
-    python3 - /arch-snapshot/ARCH-SNAPSHOT.json "$ARCH_SNAPSHOT_ID" "$ZANKOURIA_TRUST_DOMAIN" <<'PY'
+    if ! snapshot_eval="$(python3 - \
+        "$SNAPSHOT_LOCK_IN" "$INPUTS_DIR/config/arch-snapshot.lock" \
+        "$PACMAN_CONF" "$INPUTS_DIR/config/pacman.conf" \
+        "$SNAPSHOT_DIR_HOST" /arch-snapshot \
+        /arch-snapshot/ARCH-SNAPSHOT.json /arch-snapshot/checksums.sha256 \
+        "$ARCH_SNAPSHOT_ID" "$ZANKOURIA_TRUST_DOMAIN" \
+        "$SNAPSHOT_LOCK_SHA256" "$SNAPSHOT_CONF_SHA256" \
+        "$SNAPSHOT_MANIFEST_SHA256" "$SNAPSHOT_CHECKSUMS_SHA256" <<'PY'
+import hashlib
 import json
+import posixpath
+import re
+import shlex
+import stat
 import sys
 
-manifest_path, expected_id, expected_domain = sys.argv[1:4]
-try:
-    with open(manifest_path, encoding="utf-8") as handle:
-        manifest = json.load(handle)
-except Exception as exc:
-    raise SystemExit(f"STOP: ARCH-SNAPSHOT.json ilegible: {exc}")
-if not isinstance(manifest, dict):
-    raise SystemExit("STOP: ARCH-SNAPSHOT.json no es un objeto JSON")
-if manifest.get("schema_version") != "1.0" or manifest.get("kind") != "zankouria.arch-snapshot":
-    raise SystemExit("STOP: ARCH-SNAPSHOT.json no cumple kind/schema_version")
-if manifest.get("architecture") != "x86_64":
-    raise SystemExit("STOP: ARCH-SNAPSHOT.json con architecture inválida")
-if manifest.get("arch_snapshot_id") != expected_id:
-    raise SystemExit("STOP: ARCH-SNAPSHOT.json con arch_snapshot_id distinto")
-if manifest.get("trust_domain") is not None and manifest.get("trust_domain") != expected_domain:
-    raise SystemExit("STOP: ARCH-SNAPSHOT.json con trust_domain incoherente")
-PY
+(
+    lock_path,
+    inputs_lock_path,
+    conf_path,
+    inputs_conf_path,
+    snapshot_dir_host,
+    snapshot_root,
+    manifest_path,
+    checksums_path,
+    expected_id,
+    expected_domain,
+    expected_lock_sha,
+    expected_conf_sha,
+    expected_manifest_sha,
+    expected_checksums_sha,
+) = sys.argv[1:15]
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
-    if command -v findmnt >/dev/null 2>&1; then
-        SNAPSHOT_MOUNT_OPTS="$(findmnt -n -o OPTIONS /arch-snapshot 2>/dev/null || true)"
-    else
-        SNAPSHOT_MOUNT_OPTS="$(awk '$5=="/arch-snapshot" {print $6}' /proc/self/mountinfo 2>/dev/null || true)"
+
+def fail(message):
+    raise SystemExit(f"STOP: {message}")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+class DuplicateKeyError(Exception):
+    pass
+
+
+def no_duplicates(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateKeyError(key)
+        result[key] = value
+    return result
+
+
+def load_json_strict(path, label):
+    raw = open(path, "rb").read()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        fail(f"{label}: BOM UTF-8 no permitido")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"{label} no es UTF-8 válido: {exc}")
+    try:
+        value = json.loads(text, object_pairs_hook=no_duplicates)
+    except DuplicateKeyError as exc:
+        fail(f"{label}: clave duplicada '{exc}'")
+    except Exception as exc:
+        fail(f"{label}: JSON inválido ({exc})")
+    if not isinstance(value, dict):
+        fail(f"{label}: debe ser objeto JSON")
+    return value
+
+
+if sha256_file(lock_path) != expected_lock_sha:
+    fail("arch-snapshot.lock cambió entre la validación del host y el contenedor")
+if sha256_file(inputs_lock_path) != expected_lock_sha:
+    fail("arch-snapshot.lock del staging no coincide con el hash validado")
+if sha256_file(conf_path) != expected_conf_sha:
+    fail("pacman.conf cambió entre la validación del host y el contenedor")
+if sha256_file(inputs_conf_path) != expected_conf_sha:
+    fail("pacman.conf del staging no coincide con el hash validado")
+if sha256_file(manifest_path) != expected_manifest_sha:
+    fail("ARCH-SNAPSHOT.json montado no coincide con el hash validado en el host")
+if sha256_file(checksums_path) != expected_checksums_sha:
+    fail("checksums.sha256 montado no coincide con el hash validado en el host")
+
+lock = load_json_strict(lock_path, "arch-snapshot.lock")
+if lock.get("schema_version") != "1.0" or lock.get("kind") != "zankouria.arch-snapshot.lock":
+    fail("arch-snapshot.lock no cumple kind/schema_version D")
+if lock.get("architecture") != "x86_64" or lock.get("manifest_role") != "release-manifest":
+    fail("arch-snapshot.lock con architecture/manifest_role inválidos")
+if lock.get("arch_snapshot_id") != expected_id:
+    fail("arch_snapshot_id del lock no coincide con ARCH_SNAPSHOT_ID")
+domain = lock.get("trust_domain")
+if domain not in {"zankouria-test", "zankouria-production"}:
+    fail(f"lock.trust_domain inválido: {domain!r}")
+if domain != expected_domain:
+    fail(f"lock.trust_domain={domain!r} != ZANKOURIA_TRUST_DOMAIN={expected_domain!r}")
+manifest_hash_obj = lock.get("manifest_sha256")
+checksums_hash_obj = lock.get("checksums_sha256")
+if not isinstance(manifest_hash_obj, dict) or set(manifest_hash_obj) != {"algorithm", "value"}:
+    fail("lock.manifest_sha256 inválido")
+if manifest_hash_obj.get("algorithm") != "sha256" or manifest_hash_obj.get("value") != expected_manifest_sha:
+    fail("lock.manifest_sha256 no coincide con el manifiesto montado")
+if not isinstance(checksums_hash_obj, dict) or set(checksums_hash_obj) != {"algorithm", "value"}:
+    fail("lock.checksums_sha256 inválido")
+if checksums_hash_obj.get("algorithm") != "sha256" or checksums_hash_obj.get("value") != expected_checksums_sha:
+    fail("lock.checksums_sha256 no coincide con checksums.sha256 montado")
+
+manifest = load_json_strict(manifest_path, "ARCH-SNAPSHOT.json")
+if manifest.get("schema_version") != "1.0" or manifest.get("kind") != "zankouria.arch-snapshot":
+    fail("ARCH-SNAPSHOT.json no cumple kind/schema_version")
+if manifest.get("architecture") != "x86_64":
+    fail("ARCH-SNAPSHOT.json con architecture inválida")
+if manifest.get("arch_snapshot_id") != expected_id:
+    fail("ARCH-SNAPSHOT.json con arch_snapshot_id distinto")
+if manifest.get("trust_domain") is not None and manifest.get("trust_domain") != expected_domain:
+    fail("ARCH-SNAPSHOT.json con trust_domain incoherente")
+
+raw_repos = manifest.get("repositories")
+if not isinstance(raw_repos, list) or not raw_repos:
+    fail("ARCH-SNAPSHOT.json sin repositories")
+repos = {}
+for entry in raw_repos:
+    if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+        fail("ARCH-SNAPSHOT.json repositories[] inválido")
+    name = entry["name"]
+    if name in repos:
+        fail(f"ARCH-SNAPSHOT.json repositorio duplicado: {name}")
+    repos[name] = entry
+for required_repo in ("core", "extra"):
+    if required_repo not in repos:
+        fail(f"ARCH-SNAPSHOT.json sin repositorio {required_repo}")
+root_real = os.path.realpath(snapshot_root)
+db_expected = {}
+for repo_name in ("core", "extra"):
+    entry = repos[repo_name]
+    db_filename = entry.get("db_filename")
+    db_sha = entry.get("db_sha256")
+    db_size = entry.get("db_size_bytes")
+    if not isinstance(db_filename, str) or not db_filename or "/" in db_filename or db_filename in {".", ".."}:
+        fail(f"ARCH-SNAPSHOT.json db_filename inválido en {repo_name}")
+    if not isinstance(db_sha, str) or not HEX64.fullmatch(db_sha):
+        fail(f"ARCH-SNAPSHOT.json db_sha256 inválido en {repo_name}")
+    if not isinstance(db_size, int) or isinstance(db_size, bool) or db_size <= 0:
+        fail(f"ARCH-SNAPSHOT.json db_size_bytes inválido en {repo_name}")
+    rel = f"repos/{repo_name}/os/x86_64/{db_filename}"
+    full = os.path.join(root_real, rel)
+    if os.path.islink(full):
+        fail(f"Snapshot: DB symlink no permitido: {rel}")
+    if not os.path.isfile(full):
+        fail(f"Snapshot: falta DB regular {rel}")
+    real = os.path.realpath(full)
+    if not real.startswith(root_real + os.sep):
+        fail(f"Snapshot: DB fuera del snapshot: {rel}")
+    if os.path.getsize(real) != db_size:
+        fail(f"Snapshot: tamaño de DB {rel} no coincide con el manifiesto")
+    if sha256_file(real) != db_sha:
+        fail(f"Snapshot: sha256 de DB {rel} no coincide con el manifiesto")
+    db_expected[rel] = db_sha
+
+keyring = manifest.get("keyring")
+if not isinstance(keyring, dict):
+    fail("ARCH-SNAPSHOT.json sin keyring fijado")
+if keyring.get("package") != "archlinux-keyring":
+    fail("ARCH-SNAPSHOT.json keyring.package inválido")
+key_version = keyring.get("version")
+if not isinstance(key_version, str) or not key_version.strip():
+    fail("ARCH-SNAPSHOT.json keyring.version inválido")
+key_dir_rel = keyring.get("extracted_directory")
+if not isinstance(key_dir_rel, str) or not key_dir_rel or key_dir_rel.startswith("/") or "\\" in key_dir_rel:
+    fail("ARCH-SNAPSHOT.json keyring.extracted_directory inválido")
+parts = key_dir_rel.split("/")
+if any(part in ("", ".", "..") for part in parts) or posixpath.normpath(key_dir_rel) != key_dir_rel:
+    fail("ARCH-SNAPSHOT.json keyring.extracted_directory insegura")
+raw_files = keyring.get("extracted_files")
+if not isinstance(raw_files, list) or len(raw_files) != 3:
+    fail("ARCH-SNAPSHOT.json keyring.extracted_files inválido")
+required_names = {"archlinux.gpg", "archlinux-trusted", "archlinux-revoked"}
+key_hashes = {}
+for item in raw_files:
+    if not isinstance(item, dict) or set(item) != {"path", "sha256", "size_bytes"}:
+        fail("ARCH-SNAPSHOT.json keyring.extracted_files[] con claves inválidas")
+    name = item["path"]
+    digest = item["sha256"]
+    size = item["size_bytes"]
+    if name not in required_names or name in key_hashes:
+        fail(f"ARCH-SNAPSHOT.json archivo de keyring inesperado/duplicado: {name!r}")
+    if not isinstance(digest, str) or not HEX64.fullmatch(digest):
+        fail(f"ARCH-SNAPSHOT.json keyring {name} sha256 inválido")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        fail(f"ARCH-SNAPSHOT.json keyring {name} size_bytes inválido")
+    rel = f"{key_dir_rel}/{name}"
+    full = os.path.join(root_real, rel)
+    if os.path.islink(full) or not os.path.isfile(full):
+        fail(f"Snapshot: falta archivo de keyring regular {rel}")
+    if os.path.getsize(full) != size:
+        fail(f"Snapshot: tamaño de keyring {rel} no coincide con el manifiesto")
+    if sha256_file(full) != digest:
+        fail(f"Snapshot: sha256 de keyring {rel} no coincide con el manifiesto")
+    key_hashes[name] = digest
+if set(key_hashes) != required_names:
+    fail("ARCH-SNAPSHOT.json keyring incompleto")
+
+try:
+    checksums_raw = open(checksums_path, "rb").read()
+except OSError as exc:
+    fail(f"checksums.sha256 ilegible: {exc}")
+if checksums_raw.startswith(b"\xef\xbb\xbf"):
+    fail("checksums.sha256: BOM UTF-8 no permitido")
+try:
+    checksums_text = checksums_raw.decode("utf-8")
+except UnicodeDecodeError as exc:
+    fail(f"checksums.sha256 UTF-8 inválido: {exc}")
+checksum_entries = {}
+line_re = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
+for lineno, line in enumerate(checksums_text.splitlines(), 1):
+    if not line.strip():
+        continue
+    match = line_re.fullmatch(line)
+    if not match:
+        fail(f"checksums.sha256:{lineno}: formato inválido")
+    digest, rel = match.groups()
+    if rel.startswith("/") or ".." in rel.split("/") or rel in checksum_entries:
+        fail(f"checksums.sha256:{lineno}: ruta inválida/duplicada: {rel}")
+    checksum_entries[rel] = digest
+if checksum_entries.get("ARCH-SNAPSHOT.json") != expected_manifest_sha:
+    fail("checksums.sha256 no fija ARCH-SNAPSHOT.json con el hash del lock")
+for rel, digest in db_expected.items():
+    if checksum_entries.get(rel) != digest:
+        fail(f"checksums.sha256 no fija la DB {rel} con el hash del manifiesto")
+for name, digest in key_hashes.items():
+    rel = f"{key_dir_rel}/{name}"
+    if checksum_entries.get(rel) != digest:
+        fail(f"checksums.sha256 no fija el keyring {rel} con su hash")
+
+
+def walk_tree(root):
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        for dirname in dirnames:
+            candidate = os.path.join(dirpath, dirname)
+            info = os.lstat(candidate)
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                fail(f"Snapshot: entrada no regular/symlink: {os.path.relpath(candidate, root)}")
+        for filename in filenames:
+            candidate = os.path.join(dirpath, filename)
+            rel = os.path.relpath(candidate, root).replace(os.sep, "/")
+            info = os.lstat(candidate)
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                fail(f"Snapshot: archivo no regular/symlink: {rel}")
+            found.add(rel)
+    return found
+
+
+actual_tree = walk_tree(root_real)
+allowed_tree = set(checksum_entries) | {"checksums.sha256", "checksums.sha256.sig"}
+required_tree = set(checksum_entries) | {"checksums.sha256"}
+missing_tree = sorted(required_tree - actual_tree)
+extra_tree = sorted(actual_tree - allowed_tree)
+if missing_tree or extra_tree:
+    fail(
+        "Snapshot: árbol no coincide con checksums.sha256: "
+        f"faltan={missing_tree} sobran={extra_tree}"
+    )
+for rel, digest in checksum_entries.items():
+    if sha256_file(os.path.join(root_real, rel)) != digest:
+        fail(f"Snapshot: checksum no coincide: {rel}")
+
+print(f"LOCK_TRUST_DOMAIN={shlex.quote(domain)}")
+print(f"SNAPSHOT_KEYRING_VERSION={shlex.quote(key_version)}")
+print(f"SNAPSHOT_KEYRING_REL_DIR={shlex.quote(key_dir_rel)}")
+print(f"SNAPSHOT_KEYRING_GPG_SHA256={shlex.quote(key_hashes['archlinux.gpg'])}")
+print(f"SNAPSHOT_KEYRING_TRUSTED_SHA256={shlex.quote(key_hashes['archlinux-trusted'])}")
+print(f"SNAPSHOT_KEYRING_REVOKED_SHA256={shlex.quote(key_hashes['archlinux-revoked'])}")
+PY
+)"; then
+        die "Snapshot/keyring/lock inválidos dentro del contenedor; fallo cerrado"
     fi
+    eval "$snapshot_eval"
+    cp "$SNAPSHOT_LOCK_IN" "$META_STAGE/arch-snapshot.lock"
+    SNAPSHOT_MOUNT_OPTS="$(findmnt -n -o OPTIONS /arch-snapshot 2>/dev/null || true)"
     case ",$SNAPSHOT_MOUNT_OPTS," in
         *,ro,*) ;;
         *) die "El snapshot montado en /arch-snapshot no es read-only (mount options: ${SNAPSHOT_MOUNT_OPTS:-desconocidas})" ;;
     esac
 fi
 
-pacman-key --init >/dev/null 2>&1
-pacman-key --populate archlinux >/dev/null 2>&1 || die "No se pudo poblar el keyring archlinux del contenedor"
+# Keyring: snapshot-experimental usa exclusivamente el keyring fijado del snapshot.
+GPG_DIR_CONTAINER="$(pacman-conf --config "$PACMAN_CONF" GPGDir 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+[ -n "$GPG_DIR_CONTAINER" ] || die "No se pudo resolver GPGDir de pacman.conf"
+case "$GPG_DIR_CONTAINER" in
+    /*) ;;
+    *) die "GPGDir efectivo no es absoluto: $GPG_DIR_CONTAINER" ;;
+esac
+if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
+    KEYRING_SRC="/arch-snapshot/$SNAPSHOT_KEYRING_REL_DIR"
+    [ -d "$KEYRING_SRC" ] || die "Falta directorio de keyring fijado en el snapshot: $KEYRING_SRC"
+    key_hashes=(
+        "archlinux.gpg:$SNAPSHOT_KEYRING_GPG_SHA256"
+        "archlinux-trusted:$SNAPSHOT_KEYRING_TRUSTED_SHA256"
+        "archlinux-revoked:$SNAPSHOT_KEYRING_REVOKED_SHA256"
+    )
+    for item in "${key_hashes[@]}"; do
+        name="${item%%:*}"
+        expected="${item##*:}"
+        [ -f "$KEYRING_SRC/$name" ] && [ ! -L "$KEYRING_SRC/$name" ] || \
+            die "Falta archivo regular de keyring fijado: $KEYRING_SRC/$name"
+        [ "$(sha256sum "$KEYRING_SRC/$name" | awk '{print $1}')" = "$expected" ] || \
+            die "Hash de keyring fijado no coincide: $name"
+        install -m 0644 "$KEYRING_SRC/$name" "/usr/share/pacman/keyrings/$name"
+    done
+    KEYRING_SOURCE="snapshot-pinned"
+    for probe_dir in "$GPG_DIR_CONTAINER" /etc/pacman.d/gnupg; do
+        probe_dir="${probe_dir%/}"
+        [ -n "$probe_dir" ] || continue
+        if [ "$probe_dir" = "$GPG_DIR_PROBE" ] && [ -n "$GPG_DIR_PROBE" ]; then
+            continue
+        fi
+        GPG_DIR_PROBE="$probe_dir"
+        rm -rf "$probe_dir"
+        install -d -m 700 "$probe_dir"
+        pacman-key --gpgdir "$probe_dir" --init >/dev/null 2>&1 || \
+            die "No se pudo inicializar GPGDir $probe_dir con keyring fijado"
+        pacman-key --gpgdir "$probe_dir" --populate-from /usr/share/pacman/keyrings --populate archlinux \
+            >/dev/null 2>&1 || die "No se pudo poblar GPGDir $probe_dir desde keyring fijado"
+    done
+else
+    KEYRING_SOURCE="rolling-image-experimental"
+    rm -rf "$GPG_DIR_CONTAINER"
+    install -d -m 700 "$GPG_DIR_CONTAINER"
+    pacman-key --gpgdir "$GPG_DIR_CONTAINER" --init >/dev/null 2>&1 || die "No se pudo inicializar GPGDir rolling"
+    pacman-key --gpgdir "$GPG_DIR_CONTAINER" --populate archlinux >/dev/null 2>&1 || \
+        die "No se pudo poblar el keyring archlinux del contenedor"
+fi
 
 echo "== Instalando devtools y utilidades en el contenedor =="
+command -v makepkg >/dev/null 2>&1 || die "Falta makepkg en el contenedor builder"
+MAKEPKG_VERSION="$(makepkg --version 2>/dev/null | head -n1 || true)"
+[ -n "$MAKEPKG_VERSION" ] || die "No se pudo leer la versión de makepkg"
+makepkg --help 2>/dev/null | grep -q -- '--verifysource' || \
+    die "makepkg del contenedor no soporta --verifysource (versión: $MAKEPKG_VERSION)"
+MAKEPKG_CONF_SHA256="$(sha256sum /etc/makepkg.conf | awk '{print $1}')"
 pacman -Sy --noconfirm --needed --config "$PACMAN_CONF" \
     devtools dbus namcap btrfs-progs libarchive 2>&1 | tee "$LOG_STAGE/tools-install.log"
+DEVTOOLS_VERSION="$(pacman -Q devtools 2>/dev/null | awk '{print $2}')"
+[ -n "$DEVTOOLS_VERSION" ] || die "No se pudo verificar la versión de devtools instalada"
 
 mkdir -p /run/systemd/nspawn /run/dbus
 dbus-daemon --system --fork
@@ -301,42 +638,53 @@ chmod +x /usr/local/bin/systemd-nspawn
 if ! id builder >/dev/null 2>&1; then
     useradd -m -u "$HOST_UID" -s /bin/bash builder
 fi
+BUILDER_UID="$(id -u builder)"
+[ "$BUILDER_UID" != "0" ] || die "El usuario de build no puede ser root"
 export SUDO_USER=builder
 
-{
-    echo "builder_image=${BUILDER_IMAGE:-unknown}"
-    echo "builder_image_digest=${BUILDER_IMAGE_DIGEST:-}"
-    echo "build_context=${BUILD_CONTEXT:-local}"
-    echo "mode=$BUILD_MODE"
-    echo "trust_domain=${TRUST_DOMAIN:-}"
-    echo "zankouria_trust_domain=${ZANKOURIA_TRUST_DOMAIN:-}"
-    echo "lock_trust_domain=$LOCK_TRUST_DOMAIN"
-    echo "arch_snapshot_id=${ARCH_SNAPSHOT_ID:-}"
-    echo "snapshot_label=${SNAPSHOT_LABEL:-}"
-    echo "snapshot_dir_host=${SNAPSHOT_DIR_HOST:-}"
-    echo "snapshot_lock_sha256=$LOCK_INNER_SHA"
-    echo "snapshot_manifest_sha256=${SNAPSHOT_MANIFEST_SHA256:-}"
-    echo "snapshot_checksums_sha256=${SNAPSHOT_CHECKSUMS_SHA256:-}"
-    echo "snapshot_verification_status=${SNAPSHOT_VERIFICATION_STATUS:-}"
-    echo "verifier_sha256=${VERIFIER_SHA256:-}"
-    echo "verified_at_utc=${VERIFIED_AT_UTC:-}"
-    echo "snapshot_mount_options=$SNAPSHOT_MOUNT_OPTS"
-    echo "container_id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"' | head -n1)"
-    echo "container_pretty_name=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | tr -d '"' | head -n1)"
-    echo "container_build_id=$(sed -n 's/^BUILD_ID=//p' /etc/os-release | head -n1)"
-    echo "pacman_version=$(pacman -Q pacman 2>/dev/null | awk '{print $2}')"
-    echo "gpg_version=$(gpg --version 2>/dev/null | awk 'NR==1{print $3}')"
-    echo "devtools_version=$(pacman -Q devtools 2>/dev/null || echo unknown)"
-    echo "fakeroot_version=$(pacman -Q fakeroot 2>/dev/null || echo unknown)"
-    echo "namcap_version=$(pacman -Q namcap 2>/dev/null || echo unknown)"
-    echo "btrfs_progs_version=$(pacman -Q btrfs-progs 2>/dev/null || echo unknown)"
-    echo "archlinux_keyring_version=$(pacman -Q archlinux-keyring 2>/dev/null || echo unknown)"
-    echo "pacman_conf_sha256=$PACMAN_CONF_SOURCE_SHA"
-    echo "effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA"
-    echo "container_pacman_conf_sha256=$CONTAINER_PACMAN_CONF_SHA"
-    echo "snapshot_dir_mounted=$([ -d /arch-snapshot ] && echo 1 || echo 0)"
-    echo "snapshot_conf_present=$([ -f /arch-pacman.conf ] && echo 1 || echo 0)"
-} > "$META_STAGE/arch-environment.txt"
+cat > "$META_STAGE/arch-environment.txt" <<EOF
+builder_image=${BUILDER_IMAGE:-unknown}
+builder_image_digest=${BUILDER_IMAGE_DIGEST:-}
+build_context=${BUILD_CONTEXT:-local}
+mode=$BUILD_MODE
+trust_domain=${TRUST_DOMAIN:-}
+zankouria_trust_domain=${ZANKOURIA_TRUST_DOMAIN:-}
+lock_trust_domain=$LOCK_TRUST_DOMAIN
+arch_snapshot_id=${ARCH_SNAPSHOT_ID:-}
+snapshot_label=${SNAPSHOT_LABEL:-}
+snapshot_dir_host=${SNAPSHOT_DIR_HOST:-}
+snapshot_lock_sha256=$LOCK_INNER_SHA
+snapshot_manifest_sha256=${SNAPSHOT_MANIFEST_SHA256:-}
+snapshot_checksums_sha256=${SNAPSHOT_CHECKSUMS_SHA256:-}
+snapshot_verification_status=${SNAPSHOT_VERIFICATION_STATUS:-}
+verifier_sha256=${VERIFIER_SHA256:-}
+verifier_version=${VERIFIER_VERSION:-}
+verifier_report_sha256=${VERIFIER_REPORT_SHA256:-}
+verifier_generated_at=${VERIFIER_GENERATED_AT:-}
+verified_at_utc=${VERIFIED_AT_UTC:-}
+snapshot_mount_options=$SNAPSHOT_MOUNT_OPTS
+keyring_source=${KEYRING_SOURCE:-}
+keyring_archlinux_gpg_sha256=${SNAPSHOT_KEYRING_GPG_SHA256:-}
+keyring_archlinux_trusted_sha256=${SNAPSHOT_KEYRING_TRUSTED_SHA256:-}
+keyring_archlinux_revoked_sha256=${SNAPSHOT_KEYRING_REVOKED_SHA256:-}
+pacman_conf_sha256=$PACMAN_CONF_SOURCE_SHA
+effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA
+container_pacman_conf_sha256=$CONTAINER_PACMAN_CONF_SHA
+container_id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"' | head -n1)
+container_pretty_name=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | tr -d '"' | head -n1)
+container_build_id=$(sed -n 's/^BUILD_ID=//p' /etc/os-release | head -n1)
+pacman_version=$(pacman -Q pacman 2>/dev/null | awk '{print $2}')
+makepkg_version=$MAKEPKG_VERSION
+makepkg_conf_sha256=$MAKEPKG_CONF_SHA256
+gpg_version=$(gpg --version 2>/dev/null | awk 'NR==1{print $3}')
+devtools_version=$DEVTOOLS_VERSION
+fakeroot_version=$(pacman -Q fakeroot 2>/dev/null || echo unknown)
+namcap_version=$(pacman -Q namcap 2>/dev/null || echo unknown)
+btrfs_progs_version=$(pacman -Q btrfs-progs 2>/dev/null || echo unknown)
+archlinux_keyring_version=$(pacman -Q archlinux-keyring 2>/dev/null || echo unknown)
+snapshot_dir_mounted=$([ -d /arch-snapshot ] && echo 1 || echo 0)
+snapshot_conf_present=$([ -f /arch-pacman.conf ] && echo 1 || echo 0)
+EOF
 
 if [ -d /arch-snapshot ]; then
     find /arch-snapshot -type f \( \
@@ -349,12 +697,16 @@ if [ "$BUILD_MODE" = "rolling-experimental" ]; then
 fi
 
 echo "== Estageando fuentes fijadas en volumen POSIX =="
-cp -a /sources/packages "$SRC_STAGE/zankouria-packages"
-cp -a /sources/branding "$SRC_STAGE/zankouria-branding"
-rm -rf "$SRC_STAGE/zankouria-packages/.git" "$SRC_STAGE/zankouria-branding/.git"
-if [ -n "${DEV_KEY_IN:-}" ] && [ -f "$DEV_KEY_IN" ]; then
-    cp "$DEV_KEY_IN" "$SRC_STAGE/zankouria-packages/packages/keyring/zankouria-keyring/zankouria-dev.gpg"
-fi
+cp -a "$INPUTS_DIR/sources/zankouria-packages" "$SRC_STAGE/zankouria-packages"
+cp -a "$INPUTS_DIR/sources/zankouria-branding" "$SRC_STAGE/zankouria-branding"
+python3 "$BUILD_INPUTS_TOOL" verify-tree \
+    --manifest "$BUILD_INPUTS_MANIFEST" \
+    --prefix "sources/zankouria-packages" \
+    --dir "$SRC_STAGE/zankouria-packages"
+python3 "$BUILD_INPUTS_TOOL" verify-tree \
+    --manifest "$BUILD_INPUTS_MANIFEST" \
+    --prefix "sources/zankouria-branding" \
+    --dir "$SRC_STAGE/zankouria-branding"
 chown -R "$HOST_UID:$HOST_GID" "$SRC_STAGE"
 
 declare -A pkg_dir_of
@@ -381,6 +733,46 @@ mkarchroot -C "$PACMAN_CONF" -f "$PACMAN_CONF:/etc/pacman.conf" \
 [ -f "$CHROOT_ROOT/etc/pacman.conf" ] || die "mkarchroot no dejó /etc/pacman.conf"
 cp "$PACMAN_CONF" "$CHROOT_ROOT/etc/pacman.conf"
 rm -f "$CHROOT_ROOT/etc/pacman.conf.pacnew"
+
+# Keyring fijado del snapshot dentro del chroot (nunca el de la imagen base en snapshot).
+if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
+    install -d -m 0755 "$CHROOT_ROOT/usr/share/pacman/keyrings"
+    for item in "${key_hashes[@]}"; do
+        name="${item%%:*}"
+        install -m 0644 "$KEYRING_SRC/$name" "$CHROOT_ROOT/usr/share/pacman/keyrings/$name"
+    done
+fi
+CHROOT_GPG_DIR="$CHROOT_ROOT${GPG_DIR_CONTAINER%/}"
+rm -rf "$CHROOT_GPG_DIR"
+install -d -m 700 "$CHROOT_GPG_DIR"
+install -d -m 700 "$CHROOT_ROOT/etc/pacman.d/gnupg"
+arch-nspawn "$CHROOT_ROOT" pacman-key --gpgdir "${GPG_DIR_CONTAINER%/}" --init \
+    > "$LOG_STAGE/chroot-keyring-init.log" 2>&1 || die "No se pudo inicializar el keyring del chroot"
+arch-nspawn "$CHROOT_ROOT" pacman-key --gpgdir "${GPG_DIR_CONTAINER%/}" \
+    --populate-from /usr/share/pacman/keyrings --populate archlinux \
+    > "$LOG_STAGE/chroot-keyring-populate.log" 2>&1 || \
+    die "No se pudo poblar el keyring del chroot"
+CHROOT_MAKEPKG_VERSION="$(arch-nspawn "$CHROOT_ROOT" makepkg --version 2>/dev/null | head -n1 || true)"
+[ -n "$CHROOT_MAKEPKG_VERSION" ] || die "No se pudo leer la versión de makepkg del chroot"
+[ "$CHROOT_MAKEPKG_VERSION" = "$MAKEPKG_VERSION" ] || \
+    die "Versión de makepkg del chroot ('$CHROOT_MAKEPKG_VERSION') no coincide con la del contenedor ('$MAKEPKG_VERSION')"
+CHROOT_PACMAN_VERSION="$(arch-nspawn "$CHROOT_ROOT" pacman -Q pacman 2>/dev/null | awk '{print $2}' || true)"
+[ -n "$CHROOT_PACMAN_VERSION" ] || die "No se pudo verificar pacman dentro del chroot"
+CHROOT_MAKEPKG_CONF_SHA256="$(sha256sum "$CHROOT_ROOT/etc/makepkg.conf" | awk '{print $1}')"
+# Validación de la configuración efectiva real dentro del chroot.
+arch-nspawn "$CHROOT_ROOT" pacman-conf > "$LOG_STAGE/effective-pacman-conf.txt" 2> "$LOG_STAGE/effective-pacman-conf.err"
+python3 "$EFFECTIVE_PACMAN_CHECK_TOOL" \
+    --mode "$BUILD_MODE" \
+    --input "$LOG_STAGE/effective-pacman-conf.txt" \
+    --source-conf "$PACMAN_CONF" 2>&1 | tee "$LOG_STAGE/effective-pacman-validation.log"
+cp "$CHROOT_ROOT/etc/pacman.conf" "$LOG_STAGE/effective-chroot-pacman.conf"
+CHROOT_PACMAN_CONF_EFFECTIVE_SHA="$(sha256sum "$CHROOT_ROOT/etc/pacman.conf" | awk '{print $1}')"
+cat >> "$META_STAGE/arch-environment.txt" <<EOF
+chroot_pacman_version=$CHROOT_PACMAN_VERSION
+chroot_makepkg_version=$CHROOT_MAKEPKG_VERSION
+chroot_makepkg_conf_sha256=$CHROOT_MAKEPKG_CONF_SHA256
+effective_chroot_pacman_conf_sha256=$CHROOT_PACMAN_CONF_EFFECTIVE_SHA
+EOF
 
 declare -A pkg_version_of pkg_arch_of pkg_file_of pkg_repo_of pkg_commit_of pkg_relpath_of
 
@@ -410,14 +802,48 @@ for name in "${build_names[@]}"; do
 
     pkg_out="$WORK/pkgout/$name"
     rm -rf "$pkg_out"
-    mkdir -p "$pkg_out/pkg" "$pkg_out/log" "$pkg_out/srcpkg" "$pkg_out/src"
+    mkdir -p "$pkg_out/pkg" "$pkg_out/log" "$pkg_out/srcpkg" "$pkg_out/src" \
+        "$pkg_out/verify-build" "$pkg_out/verify-log"
     chown -R "$HOST_UID:$HOST_GID" "$pkg_out"
+
+    python3 "$BUILD_INPUTS_TOOL" verify-tree \
+        --manifest "$BUILD_INPUTS_MANIFEST" \
+        --prefix "sources/$rel_path" \
+        --dir "$pkg_dir"
+    chmod -R a-w "$pkg_dir"
+
+    echo "== Verificación de fuentes con makepkg --verifysource (usuario builder no root): $name =="
+    set +e
+    (
+        cd "$pkg_dir"
+        runuser -u builder -- env \
+            HOME=/home/builder \
+            CARCH=x86_64 \
+            PKGDEST="$pkg_out/pkg" \
+            LOGDEST="$pkg_out/verify-log" \
+            SRCPKGDEST="$pkg_out/srcpkg" \
+            SRCDEST="$pkg_out/src" \
+            BUILDDIR="$pkg_out/verify-build" \
+            SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
+            PACKAGER="$PACKAGER" \
+            makepkg --noconfirm --verifysource
+    ) 2>&1 | tee "$LOG_STAGE/verifysource-$name.log"
+    vrc=${PIPESTATUS[0]}
+    set -e
+    if [ "$vrc" -ne 0 ]; then
+        die "makepkg --verifysource falló para $name (rc=$vrc); no se ejecuta makechrootpkg"
+    fi
+    python3 "$BUILD_INPUTS_TOOL" verify-tree \
+        --manifest "$BUILD_INPUTS_MANIFEST" \
+        --prefix "sources/$rel_path" \
+        --dir "$pkg_dir"
 
     extra_args=()
     if [ "$src_repo" = "zankouria-branding" ]; then
         extra_args=(-D "$SRC_STAGE/zankouria-branding/branding:/branding")
     fi
 
+    set +e
     (
         cd "$pkg_dir"
         env \
@@ -431,6 +857,9 @@ for name in "${build_names[@]}"; do
             makechrootpkg -c -T -r "$CHROOT_STAGE" -l "work-$name" \
                 "${extra_args[@]}" -- --syncdeps --noconfirm
     ) 2>&1 | tee "$LOG_STAGE/build-$name.log"
+    brc=${PIPESTATUS[0]}
+    set -e
+    [ "$brc" -eq 0 ] || die "makechrootpkg falló para $name (rc=$brc)"
 
     expected_file="${name}-${e_pkgver}-${e_pkgrel}-${e_arch}.pkg.tar.zst"
     mapfile -t produced < <(find "$pkg_out/pkg" -maxdepth 1 -name '*.pkg.tar.zst' -printf '%f\n' | sort)
@@ -563,6 +992,14 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         [ "$(sha256sum /arch-snapshot/ARCH-SNAPSHOT.json | awk '{print $1}')" = "$SNAPSHOT_MANIFEST_SHA256" ] || die "ARCH-SNAPSHOT.json cambió durante el build (inmutabilidad)"
         [ "$(sha256sum /arch-snapshot/checksums.sha256 | awk '{print $1}')" = "$SNAPSHOT_CHECKSUMS_SHA256" ] || die "checksums.sha256 cambió durante el build (inmutabilidad)"
         [ "$(sha256sum "$SNAPSHOT_CONF_IN" | awk '{print $1}')" = "$SNAPSHOT_CONF_SHA256" ] || die "pacman.conf cambió durante el build (inmutabilidad)"
+        [ "$(sha256sum "$INPUTS_DIR/config/pacman.conf" | awk '{print $1}')" = "$SNAPSHOT_CONF_SHA256" ] || die "pacman.conf del staging cambió durante el build (inmutabilidad)"
+        [ "$(sha256sum "$INPUTS_DIR/config/arch-snapshot.lock" | awk '{print $1}')" = "$SNAPSHOT_LOCK_SHA256" ] || die "lock del staging cambió durante el build (inmutabilidad)"
+        for item in "${key_hashes[@]}"; do
+            name="${item%%:*}"
+            expected="${item##*:}"
+            [ "$(sha256sum "/arch-snapshot/$SNAPSHOT_KEYRING_REL_DIR/$name" | awk '{print $1}')" = "$expected" ] || \
+                die "keyring fijado $name cambió durante el build (inmutabilidad)"
+        done
         echo "snapshot_immutability_check=ok"
     } > "$LOG_STAGE/snapshot-immutability.log"
 fi
@@ -583,7 +1020,7 @@ reason=ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 con repos Arch rolling sin snapsho
 Uso permitido: prueba técnica de ZK-020. No usar como release ni como evidencia de reproducibilidad.
 EOF
         ;;
-    snapshot-authenticated|release-candidate|release-production)
+    snapshot-experimental)
         classification="$BUILD_MODE"
         ;;
     *)
@@ -591,8 +1028,59 @@ EOF
         ;;
 esac
 
+python3 - "$META_STAGE/arch-environment.txt" "$WORK/container-inputs.json" <<'PY'
+import json
+import pathlib
+import sys
+
+
+def read_kv(path):
+    data = {}
+    for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            data[key.strip()] = value.strip()
+    return data
+
+
+env = read_kv(sys.argv[1])
+container = {
+    "toolchain": {
+        "pacman_version": env.get("pacman_version", ""),
+        "devtools_version": env.get("devtools_version", ""),
+        "makepkg_version": env.get("makepkg_version", ""),
+        "gpg_version": env.get("gpg_version", ""),
+        "chroot_pacman_version": env.get("chroot_pacman_version", ""),
+        "chroot_makepkg_version": env.get("chroot_makepkg_version", ""),
+    },
+    "makepkg_conf_sha256": env.get("makepkg_conf_sha256", ""),
+    "chroot_makepkg_conf_sha256": env.get("chroot_makepkg_conf_sha256", ""),
+    "pacman_conf_sha256": env.get("pacman_conf_sha256", ""),
+    "effective_pacman_conf_sha256": env.get("effective_pacman_conf_sha256", ""),
+    "effective_chroot_pacman_conf_sha256": env.get(
+        "effective_chroot_pacman_conf_sha256", ""
+    ),
+    "container_pacman_conf_sha256": env.get("container_pacman_conf_sha256", ""),
+    "keyring_source": env.get("keyring_source", ""),
+    "source_verification": "makepkg-verifysource-non-root",
+}
+pathlib.Path(sys.argv[2]).write_text(
+    json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+    encoding="utf-8",
+)
+PY
+BUILD_INPUTS_SHA="$(python3 "$BUILD_INPUTS_TOOL" finalize \
+    --manifest "$BUILD_INPUTS_MANIFEST" \
+    --container-json "$WORK/container-inputs.json" \
+    --output "$STAGE/build-inputs.json" \
+    --expected-host-sha256 "$BUILD_INPUTS_HOST_SHA256")"
+[[ "$BUILD_INPUTS_SHA" =~ ^[0-9a-f]{64}$ ]] || die "No se pudo finalizar build_inputs_sha256"
+printf '%s  build-inputs.json\n' "$BUILD_INPUTS_SHA" > "$STAGE/build-inputs.sha256"
+( cd "$STAGE" && sha256sum -c build-inputs.sha256 >/dev/null ) || \
+    die "build-inputs.sha256 no verifica build-inputs.json"
+
 echo "== Generando manifiesto y checksums =="
-python3 - "$STAGE" <<'PY'
+BUILD_INPUTS_SHA="$BUILD_INPUTS_SHA" python3 - "$STAGE" <<'PY'
 import hashlib
 import json
 import os
@@ -673,8 +1161,24 @@ def extracted_hash(raw_keyring, filename):
 
 arch_env = read_kv(stage / "pkgmeta" / "arch-environment.txt")
 mode = os.environ["BUILD_MODE"]
-if mode not in {"rolling-experimental", "snapshot-authenticated", "release-candidate", "release-production"}:
+if mode not in {"rolling-experimental", "snapshot-experimental"}:
     raise SystemExit(f"STOP: BUILD_MODE inválido en manifiesto: {mode}")
+try:
+    release_ready = False
+    blockers = json.loads(os.environ.get("VERIFIER_BLOCKERS_JSON", "[]"))
+    verifier_checks = json.loads(os.environ.get("VERIFIER_CHECKS_JSON", "{}"))
+except Exception as exc:
+    raise SystemExit(f"STOP: metadatos del verificador inválidos: {exc}")
+if mode == "snapshot-experimental":
+    if not isinstance(blockers, list) or "ZK-030" not in blockers or "ZK-007" not in blockers:
+        raise SystemExit("STOP: blockers experimentales ZK-030/ZK-007 ausentes")
+    if not isinstance(verifier_checks, dict) or set(verifier_checks) != {
+        "lock_schema", "file_hashes", "package_signatures", "database_integrity"
+    } or not all(value is True for value in verifier_checks.values()):
+        raise SystemExit("STOP: checks del verificador incompletos")
+else:
+    blockers = []
+    verifier_checks = {}
 packages = []
 for meta_file in sorted((stage / "pkgmeta").glob("*.meta")):
     meta = read_kv(meta_file)
@@ -723,8 +1227,8 @@ if mode != "rolling-experimental":
     if expected_domain not in {"zankouria-test", "zankouria-production"}:
         raise SystemExit(f"STOP: ZANKOURIA_TRUST_DOMAIN inválido en contenedor: {expected_domain!r}")
     verification_status = os.environ.get("SNAPSHOT_VERIFICATION_STATUS", "")
-    if verification_status != "pass":
-        raise SystemExit("STOP: snapshot/release sin SNAPSHOT_VERIFICATION_STATUS=pass")
+    if verification_status != "experimental-pass":
+        raise SystemExit("STOP: snapshot sin SNAPSHOT_VERIFICATION_STATUS=experimental-pass")
     lock_path = stage / "pkgmeta" / "arch-snapshot.lock"
     if not lock_path.is_file():
         raise SystemExit("STOP: falta copia de arch-snapshot.lock en el staging")
@@ -740,8 +1244,6 @@ if mode != "rolling-experimental":
         raise SystemExit(f"STOP: lock.trust_domain inválido: {trust_domain!r}")
     if trust_domain != expected_domain:
         raise SystemExit("STOP: lock.trust_domain no coincide con ZANKOURIA_TRUST_DOMAIN")
-    if mode in {"release-candidate", "release-production"} and trust_domain != "zankouria-production":
-        raise SystemExit(f"STOP: {mode} no acepta dominio {trust_domain}")
 
     snap_manifest_path = pathlib.Path("/arch-snapshot/ARCH-SNAPSHOT.json")
     if not snap_manifest_path.is_file():
@@ -841,6 +1343,14 @@ if mode != "rolling-experimental":
         "snapshot_mount_options": arch_env.get("snapshot_mount_options", ""),
         "verification_status": verification_status,
         "verifier_sha256": os.environ.get("VERIFIER_SHA256") or None,
+        "verifier_version": os.environ.get("VERIFIER_VERSION") or None,
+        "verifier_result": "pass",
+        "verifier_scope": "experimental",
+        "verifier_report_sha256": os.environ.get("VERIFIER_REPORT_SHA256") or None,
+        "verifier_generated_at": os.environ.get("VERIFIER_GENERATED_AT") or None,
+        "verifier_checks": verifier_checks,
+        "release_ready": False,
+        "blockers": blockers,
         "verified_at_utc": os.environ.get("VERIFIED_AT_UTC") or None,
         "immutability_verified": True,
     }
@@ -864,12 +1374,20 @@ if mode != "rolling-experimental":
         "keyring": keyring,
         "closure": closure,
         "verification_status": verification_status,
+        "release_ready": False,
+        "blockers": blockers,
         "verifier": {
             "name": "verify-arch-snapshot",
-            "version": None,
+            "version": os.environ.get("VERIFIER_VERSION") or None,
             "sha256": os.environ.get("VERIFIER_SHA256") or None,
-            "result": verification_status,
+            "result": "pass",
+            "scope": "experimental",
+            "trust_domain": "upstream-arch",
+            "report_sha256": os.environ.get("VERIFIER_REPORT_SHA256") or None,
+            "generated_at": os.environ.get("VERIFIER_GENERATED_AT") or None,
+            "checks": verifier_checks,
         },
+        "build_inputs_sha256": os.environ.get("BUILD_INPUTS_SHA", ""),
         "build_environment": {
             "builder": arch_env.get("build_context") or os.environ.get("BUILD_CONTEXT", "local"),
             "image_digest": arch_env.get("builder_image_digest") or None,
@@ -904,9 +1422,7 @@ else:
 
 classification_map = {
     "rolling-experimental": "NON-REPRODUCIBLE/experimental",
-    "snapshot-authenticated": "snapshot-authenticated",
-    "release-candidate": "release-candidate",
-    "release-production": "release-production",
+    "snapshot-experimental": "snapshot-experimental",
 }
 classification = classification_map[mode]
 manifest = {
@@ -915,6 +1431,10 @@ manifest = {
     "classification": classification,
     "reproducibility_status": "not-claimed" if mode == "rolling-experimental" else "not-evaluated",
     "mode": mode,
+    "release_ready": False,
+    "blockers": blockers,
+    "build_inputs_sha256": os.environ.get("BUILD_INPUTS_SHA", ""),
+    "build_inputs_file": "build-inputs.json",
     "complete_set": complete_set and not os.environ.get("ONLY_PACKAGE", ""),
     "only_package": os.environ.get("ONLY_PACKAGE", ""),
     "arch_snapshot": arch_snapshot,
@@ -933,6 +1453,16 @@ manifest = {
         "packager": os.environ.get("PACKAGER", ""),
         "clean_chroot": True,
         "tool": "mkarchroot + makechrootpkg --syncdeps",
+        "source_verification": "makepkg --verifysource como usuario builder no root; staging de PKGBUILD read-only",
+        "makechrootpkg_internal_skipinteg": True,
+        "makepkg_version": arch_env.get("makepkg_version", ""),
+        "chroot_makepkg_version": arch_env.get("chroot_makepkg_version", ""),
+        "pacman_version": arch_env.get("pacman_version", ""),
+        "devtools_version": arch_env.get("devtools_version", ""),
+        "makepkg_conf_sha256": arch_env.get("makepkg_conf_sha256", ""),
+        "chroot_makepkg_conf_sha256": arch_env.get("chroot_makepkg_conf_sha256", ""),
+        "keyring_source": arch_env.get("keyring_source", ""),
+        "package_staging_readonly": True,
     },
     "packages": packages,
     "logs": logs,
@@ -948,10 +1478,9 @@ for sub in ("packages", "logs", "pkgmeta"):
         for path in sorted(root.rglob("*")):
             if path.is_file():
                 checksum_lines.append(f"{sha256(path)}  {path.relative_to(stage).as_posix()}")
-if (stage / "arch-build-reference.json").is_file():
-    checksum_lines.append(
-        f"{sha256(stage / 'arch-build-reference.json')}  arch-build-reference.json"
-    )
+for root_file in ("arch-build-reference.json", "build-inputs.json", "build-inputs.sha256"):
+    if (stage / root_file).is_file():
+        checksum_lines.append(f"{sha256(stage / root_file)}  {root_file}")
 (stage / "SHA256SUMS").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 (stage / "manifest.sha256").write_text(f"{sha256(stage / 'manifest.json')}  manifest.json\n", encoding="utf-8")
 PY
@@ -964,7 +1493,8 @@ mkdir -p "$BUILD_OUT/logs" "$BUILD_OUT/packages" "$BUILD_OUT/pkgmeta"
 cp -a "$PKG_STAGE/." "$BUILD_OUT/packages/"
 cp -a "$LOG_STAGE/." "$BUILD_OUT/logs/"
 cp -a "$META_STAGE/." "$BUILD_OUT/pkgmeta/"
-cp -a "$STAGE/manifest.json" "$STAGE/SHA256SUMS" "$STAGE/manifest.sha256" "$BUILD_OUT/"
+cp -a "$STAGE/manifest.json" "$STAGE/SHA256SUMS" "$STAGE/manifest.sha256" \
+    "$STAGE/build-inputs.json" "$STAGE/build-inputs.sha256" "$BUILD_OUT/"
 if [ -f "$STAGE/arch-build-reference.json" ]; then
     cp -a "$STAGE/arch-build-reference.json" "$BUILD_OUT/"
 fi

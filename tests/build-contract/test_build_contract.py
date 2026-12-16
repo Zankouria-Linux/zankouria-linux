@@ -8,6 +8,7 @@ modifies dependencies.lock.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -28,10 +29,20 @@ TMP_BASE = "/tmp/opencode" if Path("/tmp/opencode").is_dir() else None
 SNAPSHOT_ID = "arch-x86_64-2026-12-10-" + "a" * 64
 BUNDLE_SHA = "b" * 64
 IMAGE_DIGEST = "archlinux@sha256:" + "d" * 64
+KEYRING_DIR = "keyring/archlinux-keyring-20261204-1"
+KEYRING_FILES = {
+    "archlinux.gpg": b"archlinux-gpg-fixture",
+    "archlinux-trusted": b"0123456789ABCDEF0123456789ABCDEF01234567:4:\n",
+    "archlinux-revoked": b"0123456789ABCDEF\n",
+}
 
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Harness:
@@ -39,8 +50,16 @@ class Harness:
         self._tmp = tempfile.TemporaryDirectory(prefix="zk03-", dir=TMP_BASE)
         self.root = Path(self._tmp.name)
         (self.root / "scripts").mkdir()
+        (self.root / "config").mkdir()
+        (self.root / "tools" / "zk032").mkdir(parents=True)
         (self.root / "out").mkdir()
-        for name in ("build-packages.sh", "build-packages-inner.sh", "fetch-dependencies.sh"):
+        for name in (
+            "build-packages.sh",
+            "build-packages-inner.sh",
+            "fetch-dependencies.sh",
+            "build-inputs.py",
+            "check-effective-pacman.py",
+        ):
             shutil.copy2(SCRIPTS / name, self.root / "scripts" / name)
         shutil.copy2(ROOT / "dependencies.lock", self.root / "dependencies.lock")
         (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"dev-public-key-fixture")
@@ -68,6 +87,9 @@ case "${{1:-}}" in
         if [ -n "${{FAKE_DOCKER_TOUCH:-}}" ]; then
             printf 'mutated\\n' >> "$FAKE_DOCKER_TOUCH"
         fi
+        if [ -n "${{FAKE_DOCKER_TOUCH_INPUT:-}}" ]; then
+            printf 'mutated\\n' >> "$FAKE_DOCKER_TOUCH_INPUT"
+        fi
         if [ -n "${{FAKE_DOCKER_SLEEP:-}}" ]; then
             sleep "$FAKE_DOCKER_SLEEP"
         fi
@@ -78,10 +100,17 @@ esac
 """,
         )
 
+        self.verifier_path = self.root / "tools" / "zk032" / "verify-arch-snapshot"
+        self.pin_path = self.root / "config" / "verify-arch-snapshot.sha256"
         if verifier:
-            self._write_executable(
-                self.fakebin / "verify-arch-snapshot",
-                f"""#!/usr/bin/env bash
+            self._write_verifier(verifier_rc=verifier_rc, verifier_report=verifier_report)
+        self.snapshot = self.root / "snapshot"
+        self.lock = self.root / "arch-snapshot.lock"
+        self.conf = self.root / "pacman.conf"
+        self.report_fixture = self.root / "report-fixture.json"
+
+    def _write_verifier(self, *, verifier_rc=0, verifier_report=True):
+        content = f"""#!/usr/bin/env bash
 log="${{FAKE_VERIFIER_LOG:?}}"
 printf 'ARGV:' >> "$log"; printf ' %s' "$@" >> "$log"; printf '\\n' >> "$log"
 for a in "$@"; do printf 'ARG:%s\\n' "$a" >> "$log"; done
@@ -97,16 +126,19 @@ if [ "${{FAKE_VERIFIER_WRITE_REPORT:-{1 if verifier_report else 0}}}" = "1" ]; t
         previous="$a"
     done
     if [ -n "$report" ]; then
-        printf '{{"verifier":"fake-controlled-double","result":"pass"}}\\n' > "$report"
+        if [ -n "${{FAKE_VERIFIER_REPORT_FIXTURE:-}}" ]; then
+            cp "$FAKE_VERIFIER_REPORT_FIXTURE" "$report"
+        else
+            printf '{{}}\\n' > "$report"
+        fi
     fi
 fi
 echo "verificador doble: pass controlado"
 exit 0
-""",
-            )
-        self.snapshot = self.root / "snapshot"
-        self.lock = self.snapshot / "lock.json"
-        self.conf = self.snapshot / "pacman.conf"
+"""
+        for path in (self.fakebin / "verify-arch-snapshot", self.verifier_path):
+            self._write_executable(path, content)
+        self.pin_path.write_text(sha256_bytes(content.encode()) + "\n", encoding="utf-8")
 
     @staticmethod
     def _write_executable(path: Path, content: str) -> None:
@@ -115,6 +147,52 @@ exit 0
 
     def close(self):
         self._tmp.cleanup()
+
+    def valid_report(self, **overrides):
+        lock_sha = sha256_bytes(self.lock.read_bytes()) if self.lock.exists() else "0" * 64
+        verifier_sha = sha256_bytes(self.verifier_path.read_bytes()) if self.verifier_path.exists() else "0" * 64
+        report = {
+            "schema_version": 1,
+            "result": "pass",
+            "scope": "experimental",
+            "trust_domain": "upstream-arch",
+            "snapshot_id": SNAPSHOT_ID,
+            "lock_sha256": lock_sha,
+            "generated_at": utc_now(),
+            "verification": {
+                "performed": True,
+                "verifier": {
+                    "name": "verify-arch-snapshot",
+                    "version": "0.2.0-test",
+                    "sha256": verifier_sha,
+                },
+                "checks": {
+                    "lock_schema": True,
+                    "file_hashes": True,
+                    "package_signatures": True,
+                    "database_integrity": True,
+                },
+            },
+            "release_ready": False,
+            "blockers": ["ZK-030", "ZK-007"],
+        }
+        for key, value in overrides.items():
+            if key == "verification":
+                report["verification"].update(value)
+            else:
+                report[key] = value
+        return report
+
+    def write_report_fixture(self, mutator=None, raw_bytes=None, name="report-fixture.json"):
+        path = self.root / name
+        if raw_bytes is not None:
+            path.write_bytes(raw_bytes)
+        else:
+            report = self.valid_report()
+            if mutator is not None:
+                mutator(report)
+            path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        return path
 
     def make_snapshot(
         self,
@@ -135,10 +213,19 @@ exit 0
         extra_path = snap / "repos" / "extra" / "os" / "x86_64" / "extra.db"
         core_path.write_bytes(core_db)
         extra_path.write_bytes(extra_db)
+        zankouria_db = b"zankouria-db-fixture"
         if include_zankouria:
             zdir = snap / "repos" / "zankouria" / "os" / "x86_64"
             zdir.mkdir(parents=True, exist_ok=True)
-            (zdir / "zankouria.db").write_bytes(b"zankouria-db-fixture")
+            (zdir / "zankouria.db").write_bytes(zankouria_db)
+        keyring_dir = snap / KEYRING_DIR
+        keyring_dir.mkdir(parents=True, exist_ok=True)
+        keyring_entries = []
+        for name, data in KEYRING_FILES.items():
+            (keyring_dir / name).write_bytes(data)
+            keyring_entries.append(
+                {"path": name, "sha256": sha256_bytes(data), "size_bytes": len(data)}
+            )
 
         manifest = {
             "schema_version": "1.0",
@@ -166,23 +253,27 @@ exit 0
             "keyring": {
                 "package": "archlinux-keyring",
                 "version": "20261204-1",
-                "sha256": "c" * 64,
-                "signature": {"sha256": "e" * 64},
-                "extracted_files": [
-                    {"path": "archlinux.gpg", "sha256": "1" * 64},
-                    {"path": "archlinux-trusted", "sha256": "2" * 64},
-                    {"path": "archlinux-revoked", "sha256": "3" * 64},
-                ],
+                "extracted_directory": KEYRING_DIR,
+                "extracted_files": keyring_entries,
             },
             "scope": {"mode": "selected", "package_count": 0, "closure_sha256": "4" * 64},
         }
         manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode()
         (snap / "ARCH-SNAPSHOT.json").write_bytes(manifest_bytes)
-        checksums = (
-            f"{sha256_bytes(manifest_bytes)}  ARCH-SNAPSHOT.json\n"
-            f"{sha256_bytes(core_db)}  repos/core/os/x86_64/core.db\n"
-            f"{sha256_bytes(extra_db)}  repos/extra/os/x86_64/extra.db\n"
-        ).encode()
+        checksum_lines = [
+            f"{sha256_bytes(manifest_bytes)}  ARCH-SNAPSHOT.json",
+            f"{sha256_bytes(core_db)}  repos/core/os/x86_64/core.db",
+            f"{sha256_bytes(extra_db)}  repos/extra/os/x86_64/extra.db",
+        ]
+        for name, data in KEYRING_FILES.items():
+            checksum_lines.append(
+                f"{sha256_bytes(data)}  {KEYRING_DIR}/{name}"
+            )
+        if include_zankouria:
+            checksum_lines.append(
+                f"{sha256_bytes(zankouria_db)}  repos/zankouria/os/x86_64/zankouria.db"
+            )
+        checksums = ("\n".join(checksum_lines) + "\n").encode()
         (snap / "checksums.sha256").write_bytes(checksums)
 
         lock = {
@@ -264,8 +355,15 @@ exit 0
     ):
         env = os.environ.copy()
         for key in list(env):
-            if key.startswith("ZANKOURIA_") or key in {"CI", "PACMAN_CONF"}:
+            if key.startswith("ZANKOURIA_") or key in {
+                "CI",
+                "PACMAN_CONF",
+                "FAKE_VERIFIER_REPORT_FIXTURE",
+            }:
                 env.pop(key, None)
+        # Default fresh contract report fixture for each invocation.
+        default_fixture = self.write_report_fixture(name="report-fixture-default.json")
+        env["FAKE_VERIFIER_REPORT_FIXTURE"] = str(default_fixture)
         path_parts = []
         if fake_stat:
             stat_dir = self.stat_bin / fake_stat
@@ -292,6 +390,8 @@ exit 0
         env["ZANKOURIA_DEV_KEY_FILE"] = str(self.root / "out" / "zankouria-dev-key.gpg")
         env["FAKE_DOCKER_LOG"] = str(self.docker_log)
         env["FAKE_VERIFIER_LOG"] = str(self.verifier_log)
+        if not include_verifier:
+            env["ZANKOURIA_VERIFIER_PATH"] = str(self.root / "missing-verifier")
         if use_snapshot:
             env.update(
                 {
@@ -422,31 +522,56 @@ class BuildContractTests(unittest.TestCase):
         self._assert_negative(result, "ZANKOURIA_BUILD_MODE desconocido", "modo desconocido")
 
     def test_snapshot_mode_without_inputs_fails(self):
-        result = self.h.run(use_snapshot=False, mode="snapshot-authenticated")
+        result = self.h.run(use_snapshot=False, mode="snapshot-experimental")
         self._assert_negative(result, "faltan variables de snapshot", "sin inputs")
 
-    def test_snapshot_authenticated_positive_mounts_isolated_and_cleans_up(self):
+    def test_snapshot_experimental_positive_mounts_isolated_and_cleans_up(self):
         self.h.make_snapshot(offline_available=False, offline_packages=False)
         result = self.h.run(extra={"FAKE_DOCKER_RUN_RC": "1"})
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-        self.h.assert_docker_started(result, "snapshot-authenticated")
+        self.h.assert_docker_started(result, "snapshot-experimental")
         docker_text = self.h.docker_text
         self.assertIn("--network none", docker_text)
+        self.assertNotIn("--network host", docker_text)
         self.assertNotIn("zankouria-pacman-cache", docker_text)
         self.assertIn(f"{self.h.snapshot}:/arch-snapshot:ro", docker_text)
         self.assertIn(f"{self.h.conf}:/arch-pacman.conf:ro", docker_text)
         self.assertIn(f"{self.h.lock}:/arch-snapshot.lock:ro", docker_text)
+        self.assertIn(":/inputs:ro", docker_text)
+        self.assertIn(":/build-inputs.json:ro", docker_text)
+        self.assertNotIn(":/sources/", docker_text)
         self.assertIn("ZANKOURIA_TRUST_DOMAIN=zankouria-test", docker_text)
-        self.assertIn("SNAPSHOT_VERIFICATION_STATUS=pass", docker_text)
-        self.assertIn("BUILD_MODE=snapshot-authenticated", docker_text)
+        self.assertIn("SNAPSHOT_VERIFICATION_STATUS=experimental-pass", docker_text)
+        self.assertIn("VERIFIER_VERSION=0.2.0-test", docker_text)
+        self.assertIn("VERIFIER_BLOCKERS_JSON=[\"ZK-030\",\"ZK-007\"]", docker_text)
+        self.assertIn("BUILD_MODE=snapshot-experimental", docker_text)
         verifier_text = self.h.verifier_text
         self.assertIn(f"--snapshot-dir {self.h.snapshot}", verifier_text)
         self.assertIn(f"--snapshot-id {SNAPSHOT_ID}", verifier_text)
         self.assertIn(f"--lock {self.h.lock}", verifier_text)
         self.assertIn("--trust-domain zankouria-test", verifier_text)
+        self.assertIn("--allow-pending-zk-030", verifier_text)
         self.assertIn("--report", verifier_text)
         self.assertIn("ARGV: rm -f", docker_text)
         self.assertIn("ARGV: volume rm -f", docker_text)
+        builds = list((self.h.root / "out" / "builds").glob("*/inputs"))
+        self.assertEqual(len(builds), 1)
+        self.assertTrue((builds[0].parent / "build-inputs.json").is_file())
+        manifest = json.loads((builds[0].parent / "build-inputs.json").read_text())
+        kinds = {entry["kind"] for entry in manifest["inputs"]}
+        self.assertIn("pkgbuild", kinds)
+        self.assertIn("dependencies_lock", kinds)
+        self.assertIn("snapshot_lock", kinds)
+        self.assertIn("pacman_conf", kinds)
+        self.assertIn("verifier", kinds)
+        self.assertIn("verifier_pin", kinds)
+
+    def test_snapshot_authenticated_legacy_alias_maps_to_experimental(self):
+        self.h.make_snapshot()
+        result = self.h.run(mode="snapshot-authenticated", extra={"FAKE_DOCKER_RUN_RC": "1"})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "alias snapshot-authenticated")
+        self.assertIn("BUILD_MODE=snapshot-experimental", self.h.docker_text)
 
     def test_snapshot_with_zankouria_repo_required_database_required_positive(self):
         self.h.make_snapshot(include_zankouria=True)
@@ -518,6 +643,224 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("ARGV: rm -f", self.h.docker_text)
         self.assertIn("ARGV: volume rm -f", self.h.docker_text)
 
+    # --- Contrato experimental v1 del reporte del verificador ---
+
+    def _report_negative(self, mutate=None, *, needle="contrato experimental v1", raw=None, extra=None):
+        self.h.make_snapshot()
+        fixture = self.h.write_report_fixture(mutator=mutate, raw_bytes=raw)
+        run_extra = {"FAKE_VERIFIER_REPORT_FIXTURE": str(fixture)}
+        if extra:
+            run_extra.update(extra)
+        result = self.h.run(extra=run_extra)
+        self._assert_negative(result, needle, "reporte contrato v1")
+        failed = list((self.h.root / "out" / "builds").glob("*/FAILED"))
+        if failed and needle == "contrato experimental v1":
+            self.assertIn("reason=snapshot-verifier-report-invalid", failed[0].read_text())
+
+    def test_report_rejects_rc0_with_malformed_or_duplicate_json(self):
+        self._report_negative(raw=b"{not-json")
+        self.h.close(); self.h = Harness()
+        self._report_negative(
+            raw=b'{"schema_version":1,"schema_version":1,"result":"pass"}\n'
+        )
+
+    def test_report_rejects_extra_or_missing_keys(self):
+        cases = [
+            lambda r: r.update({"extra_key": "x"}),
+            lambda r: r.pop("generated_at"),
+            lambda r: r["verification"].update({"extra": True}),
+            lambda r: r["verification"]["verifier"].update({"extra": "x"}),
+            lambda r: r["verification"]["checks"].update({"extra_check": True}),
+        ]
+        for mutate in cases:
+            with self.subTest(mutate=mutate):
+                self.h.close(); self.h = Harness()
+                self._report_negative(mutate)
+
+    def test_report_rejects_bad_scalar_fields_and_checks(self):
+        cases = [
+            lambda r: r.update({"schema_version": "1"}),
+            lambda r: r.update({"result": "fail"}),
+            lambda r: r.update({"scope": "release"}),
+            lambda r: r.update({"trust_domain": "zankouria-production"}),
+            lambda r: r["verification"].update({"performed": False}),
+            lambda r: r["verification"]["checks"].update({"lock_schema": False}),
+            lambda r: r["verification"]["checks"].update({"file_hashes": False}),
+            lambda r: r["verification"]["checks"].update({"package_signatures": False}),
+            lambda r: r["verification"]["checks"].update({"database_integrity": False}),
+            lambda r: r.update({"release_ready": True}),
+            lambda r: r.update({"blockers": ["ZK-030"]}),
+            lambda r: r.update({"blockers": ["ZK-007"]}),
+            lambda r: r.update({"snapshot_id": SNAPSHOT_ID.replace("a" * 64, "f" * 64)}),
+            lambda r: r.update({"lock_sha256": "0" * 64}),
+        ]
+        for mutate in cases:
+            with self.subTest(mutate=mutate):
+                self.h.close(); self.h = Harness()
+                self._report_negative(mutate)
+
+    def test_report_rejects_nonfresh_and_future_generated_at(self):
+        old = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(seconds=600)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self._report_negative(lambda r: r.update({"generated_at": old}))
+        self.h.close(); self.h = Harness()
+        future = (
+            datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(seconds=60)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self._report_negative(lambda r: r.update({"generated_at": future}))
+        self.h.close(); self.h = Harness()
+        self._report_negative(lambda r: r.update({"generated_at": "2026-12-15 00:00:00"}))
+        self.h.close(); self.h = Harness()
+        recent = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(seconds=20)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self._report_negative(
+            lambda r: r.update({"generated_at": recent}),
+            extra={"ZANKOURIA_VERIFIER_MAX_AGE_SECONDS": "10"},
+        )
+
+    def test_report_accepts_rfc3339_fractional_generated_at(self):
+        self.h.make_snapshot()
+        fractional = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%S.%fZ"
+        )
+        fixture = self.h.write_report_fixture(
+            mutator=lambda r: r.update({"generated_at": fractional})
+        )
+        result = self.h.run(
+            extra={
+                "FAKE_VERIFIER_REPORT_FIXTURE": str(fixture),
+                "FAKE_DOCKER_RUN_RC": "1",
+            }
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "fractional generated_at")
+
+    def test_report_rejects_bad_verifier_identity(self):
+        cases = [
+            lambda r: r["verification"]["verifier"].update({"name": "otro"}),
+            lambda r: r["verification"]["verifier"].update({"version": ""}),
+            lambda r: r["verification"]["verifier"].update({"version": "   "}),
+            lambda r: r["verification"]["verifier"].update({"sha256": "0" * 64}),
+            lambda r: r["verification"]["verifier"].update({"sha256": "abc"}),
+        ]
+        for mutate in cases:
+            with self.subTest(mutate=mutate):
+                self.h.close(); self.h = Harness()
+                self._report_negative(mutate)
+
+    def test_verifier_pin_fail_closed_cases(self):
+        mutations = [
+            ("missing", lambda p: p.unlink()),
+            ("empty", lambda p: p.write_text("", encoding="utf-8")),
+            ("placeholder", lambda p: p.write_text("<PENDIENTE>\n", encoding="utf-8")),
+            ("mismatch", lambda p: p.write_text("0" * 64 + "\n", encoding="utf-8")),
+            ("multiple", lambda p: p.write_text(("a" * 64) + "\n" + ("b" * 64) + "\n", encoding="utf-8")),
+        ]
+        for label, mutate in mutations:
+            with self.subTest(pin=label):
+                self.h.close(); self.h = Harness()
+                self.h.make_snapshot()
+                mutate(self.h.pin_path)
+                result = self.h.run()
+                self._assert_negative(result, "pin", f"pin {label}")
+                self.assertEqual(self.h.verifier_text, "", "pin inválido no debe ejecutar verificador")
+
+    # --- Inputs de build / staging ---
+
+    def test_build_inputs_staging_exact_and_canonical(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"FAKE_DOCKER_RUN_RC": "1", "ZANKOURIA_BUILD_ID": "bi-test"})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        build_dir = self.h.root / "out" / "builds" / "bi-test-snapshot-experimental"
+        manifest_path = build_dir / "build-inputs.json"
+        self.assertTrue(manifest_path.is_file())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema_version"], 1)
+        entries = {entry["path"]: entry for entry in manifest["inputs"]}
+        inputs_dir = build_dir / "inputs"
+        actual = sorted(
+            p.relative_to(inputs_dir).as_posix()
+            for p in inputs_dir.rglob("*")
+            if p.is_file()
+        )
+        self.assertEqual(sorted(entries), actual)
+        self.assertEqual(manifest["external_inputs"]["snapshot"]["arch_snapshot_id"], SNAPSHOT_ID)
+        self.assertEqual(
+            manifest["external_inputs"]["snapshot"]["lock_sha256"],
+            sha256_bytes(self.h.lock.read_bytes()),
+        )
+        self.assertEqual(
+            manifest["external_inputs"]["verifier"]["sha256"],
+            sha256_bytes(self.h.verifier_path.read_bytes()),
+        )
+        kinds = {entry["kind"] for entry in entries.values()}
+        for expected_kind in (
+            "pkgbuild",
+            "source_file",
+            "dependencies_lock",
+            "snapshot_lock",
+            "pacman_conf",
+            "verifier",
+            "verifier_pin",
+            "dev_public_key",
+        ):
+            self.assertIn(expected_kind, kinds)
+        verify = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "verify",
+                "--inputs",
+                str(inputs_dir),
+                "--manifest",
+                str(manifest_path),
+                "--expected-sha256",
+                sha256_bytes(manifest_path.read_bytes()),
+            ],
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(verify.returncode, 0, verify.stderr + verify.stdout)
+
+    def test_build_inputs_tamper_during_build_fails_closed(self):
+        self.h.make_snapshot()
+        build_id = "bi-tamper-snapshot-experimental"
+        target = self.h.root / "out" / "builds" / build_id / "inputs" / "config" / "dependencies.lock"
+        result = self.h.run(
+            extra={
+                "ZANKOURIA_BUILD_ID": "bi-tamper",
+                "FAKE_DOCKER_RUN_RC": "0",
+                "FAKE_DOCKER_TOUCH_INPUT": str(target),
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("inputs de build", result.stdout + result.stderr)
+        failed = list((self.h.root / "out" / "builds").glob("*/FAILED"))
+        self.assertTrue(failed)
+        self.assertIn("reason=build-inputs-changed", failed[0].read_text())
+
+    def test_snapshot_rejects_keyring_or_tree_tamper(self):
+        self.h.make_snapshot()
+        key = self.h.snapshot / KEYRING_DIR / "archlinux.gpg"
+        key.write_bytes(b"tampered-keyring")
+        result = self.h.run()
+        self._assert_negative(result, "keyring", "keyring tamper")
+        self.h.close(); self.h = Harness()
+        self.h.make_snapshot()
+        (self.h.snapshot / "extra-unlisted.txt").write_text("extra\n", encoding="utf-8")
+        result = self.h.run()
+        self._assert_negative(result, "no coincide", "snapshot extra file")
+        self.h.close(); self.h = Harness()
+        self.h.make_snapshot()
+        (self.h.snapshot / KEYRING_DIR / "archlinux-trusted").unlink()
+        result = self.h.run()
+        self._assert_negative(result, "keyring", "keyring missing")
+
     def test_trust_domain_missing_fails(self):
         self.h.make_snapshot()
         result = self.h.run(extra={"ZANKOURIA_TRUST_DOMAIN": ""})
@@ -553,87 +896,35 @@ class BuildContractTests(unittest.TestCase):
         result = self.h.run(trust_domain="upstream-arch")
         self._assert_negative(result, "upstream-arch", "lock upstream-arch")
 
-    def test_test_domain_never_release_candidate(self):
-        self.h.make_snapshot(
-            domain="zankouria-test",
-            offline_available=True,
-            offline_packages=True,
-            anchor=True,
-        )
+    def test_release_modes_fail_closed_pending_zk030_zk007(self):
+        for mode in ("release-candidate", "production-release", "release-production"):
+            with self.subTest(mode=mode):
+                self.h.close()
+                self.h = Harness()
+                self.h.make_snapshot(
+                    domain="zankouria-production",
+                    offline_available=True,
+                    offline_packages=True,
+                    anchor=True,
+                )
+                result = self.h.run(
+                    mode=mode,
+                    trust_domain="zankouria-production",
+                    extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST},
+                )
+                self._assert_negative(result, "ZK-030", f"{mode} cadena confianza")
+                combined = result.stdout + result.stderr
+                self.assertIn("ZK-007", combined)
+                self.assertIn("release_ready=false", combined)
+                self.assertEqual(self.h.verifier_text, "", "no debe invocar verificador en release modo bloqueado")
+
+    def test_release_mode_ignores_release_ready_false_authorization(self):
+        self.h.make_snapshot()
         result = self.h.run(
-            mode="release-candidate",
+            mode="production-release",
             extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST},
         )
-        self._assert_negative(result, "nunca se acepta", "test domain release-candidate")
-
-    def test_test_domain_never_release_production(self):
-        self.h.make_snapshot(
-            domain="zankouria-test",
-            offline_available=True,
-            offline_packages=True,
-            anchor=True,
-        )
-        result = self.h.run(
-            mode="release-production",
-            extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST},
-        )
-        self._assert_negative(result, "nunca se acepta", "test domain release-production")
-
-    def test_release_candidate_requires_digest_image(self):
-        self.h.make_snapshot(
-            domain="zankouria-production",
-            offline_available=True,
-            offline_packages=True,
-            anchor=True,
-        )
-        result = self.h.run(mode="release-candidate", trust_domain="zankouria-production")
-        self._assert_negative(result, "digest", "imagen mutable")
-
-    def test_release_candidate_requires_offline_bundle(self):
-        self.h.make_snapshot(
-            domain="zankouria-production",
-            offline_available=False,
-            offline_packages=False,
-            anchor=True,
-        )
-        result = self.h.run(
-            mode="release-candidate",
-            trust_domain="zankouria-production",
-            extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST},
-        )
-        self._assert_negative(result, "offline_bundle", "sin bundle offline")
-
-    def test_release_candidate_positive_reaches_docker(self):
-        self.h.make_snapshot(
-            domain="zankouria-production",
-            offline_available=True,
-            offline_packages=True,
-            anchor=True,
-        )
-        result = self.h.run(
-            mode="release-candidate",
-            trust_domain="zankouria-production",
-            extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST, "FAKE_DOCKER_RUN_RC": "1"},
-        )
-        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-        self.h.assert_docker_started(result, "release-candidate")
-        self.assertIn("BUILD_MODE=release-candidate", self.h.docker_text)
-        self.assertIn("ZANKOURIA_TRUST_DOMAIN=zankouria-production", self.h.docker_text)
-        self.assertIn("--network none", self.h.docker_text)
-
-    def test_release_production_fails_closed_without_anchor(self):
-        self.h.make_snapshot(
-            domain="zankouria-production",
-            offline_available=True,
-            offline_packages=True,
-            anchor=True,
-        )
-        result = self.h.run(
-            mode="release-production",
-            trust_domain="zankouria-production",
-            extra={"ZANKOURIA_BUILDER_IMAGE": IMAGE_DIGEST},
-        )
-        self._assert_negative(result, "release-production falla cerrado", "release-production sin ancla")
+        self._assert_negative(result, "cadena de confianza", "release no autorizado")
 
     def test_snapshot_id_invalid_and_alias_mismatch(self):
         self.h.make_snapshot()
@@ -887,17 +1178,423 @@ class BuildContractTests(unittest.TestCase):
             "El snapshot montado",
             "trap 'exit 143' TERM",
             "SNAPSHOT_VERIFICATION_STATUS",
-            "release-candidate",
-            "release-production",
+            "release-candidate|production-release",
             "SNAPSHOT_CONF_SHA256",
+            "makepkg --noconfirm --verifysource",
+            "runuser -u builder",
+            "chmod -R a-w",
+            "SNAPSHOT_KEYRING_REL_DIR",
+            "archlinux-trusted",
+            "chroot_makepkg_version",
+            "effective-pacman-conf.txt",
+            "zankouria-check-effective-pacman.py",
+            "BUILD_INPUTS_HOST_SHA256",
+            "verify-tree",
+            "build-inputs.sha256",
         ):
             self.assertIn(needle, inner, needle)
         # The old inconsistent mode names must not remain accepted.
         self.assertNotIn("snapshot-lock-shape-validated", inner)
         self.assertNotIn("experimental-rolling", inner)
         self.assertNotIn("not-verified-by-a", inner)
+        # No se pasan flags inseguros a makepkg ni se usa el keyring base en snapshot.
+        for script_name in ("build-packages.sh", "build-packages-inner.sh"):
+            script_text = (SCRIPTS / script_name).read_text(encoding="utf-8")
+            for forbidden in ("--skipinteg", "--skippgpcheck", "--skipchecksums"):
+                self.assertNotIn(forbidden, script_text, f"{forbidden} en {script_name}")
         result = subprocess.run(["bash", "-n", str(SCRIPTS / "build-packages-inner.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class BuildInputsHelperTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="zkbi-", dir=TMP_BASE)
+        self.root = Path(self._tmp.name)
+        self.inputs = self.root / "inputs"
+        (self.inputs / "sources" / "pkg").mkdir(parents=True)
+        (self.inputs / "config").mkdir(parents=True)
+        (self.inputs / "sources" / "pkg" / "PKGBUILD").write_text("pkgname=x\n", encoding="utf-8")
+        (self.inputs / "sources" / "pkg" / "foo.tar.gz").write_bytes(b"tarball")
+        (self.inputs / "sources" / "pkg" / "fix.patch").write_text("---\n", encoding="utf-8")
+        (self.inputs / "config" / "dependencies.lock").write_text("A=1\n", encoding="utf-8")
+        self.manifest = self.root / "build-inputs.json"
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "ZK_BI_MODE": "snapshot-experimental",
+                "ZK_BI_DEPS_LOCK_SHA": "a" * 64,
+                "ZK_BI_PACKAGES_COMMIT": "b" * 40,
+                "ZK_BI_BRANDING_COMMIT": "c" * 40,
+                "ZK_BI_BUILDER_IMAGE_REF": "archlinux:latest",
+                "ZK_BI_BUILDER_IMAGE_DIGEST": "",
+                "ZK_BI_BUILDER_SCRIPTS": json.dumps(
+                    {"scripts/build-inputs.py": "d" * 64}, separators=(",", ":")
+                ),
+                "ZK_BI_SNAPSHOT_ID": SNAPSHOT_ID,
+                "ZK_BI_SNAPSHOT_LOCK_SHA256": "e" * 64,
+                "ZK_BI_SNAPSHOT_MANIFEST_SHA256": "f" * 64,
+                "ZK_BI_SNAPSHOT_CHECKSUMS_SHA256": "1" * 64,
+                "ZK_BI_SNAPSHOT_PACMAN_CONF_SHA256": "2" * 64,
+                "ZK_BI_SNAPSHOT_KEYRING_VERSION": "20261204-1",
+                "ZK_BI_SNAPSHOT_KEYRING_DIRECTORY": KEYRING_DIR,
+                "ZK_BI_SNAPSHOT_KEYRING_GPG_SHA256": "3" * 64,
+                "ZK_BI_SNAPSHOT_KEYRING_TRUSTED_SHA256": "4" * 64,
+                "ZK_BI_SNAPSHOT_KEYRING_REVOKED_SHA256": "5" * 64,
+                "ZK_BI_VERIFIER_SHA256": "6" * 64,
+                "ZK_BI_VERIFIER_PIN_VALUE": "6" * 64,
+                "ZK_BI_VERIFIER_PIN_FILE_SHA256": "7" * 64,
+            }
+        )
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "create",
+                "--inputs",
+                str(self.inputs),
+                "--output",
+                str(self.manifest),
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.host_sha = sha256_bytes(self.manifest.read_bytes())
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _verify(self, inputs=None):
+        return subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "verify",
+                "--inputs",
+                str(inputs or self.inputs),
+                "--manifest",
+                str(self.manifest),
+                "--expected-sha256",
+                self.host_sha,
+            ],
+            text=True,
+            capture_output=True,
+        )
+
+    def test_missing_extra_altered_and_symlink_inputs_rejected(self):
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        kinds = {entry["kind"] for entry in manifest["inputs"]}
+        self.assertIn("pkgbuild", kinds)
+        self.assertIn("source_archive", kinds)
+        self.assertIn("patch", kinds)
+        self.assertEqual(self._verify().returncode, 0)
+        target = self.inputs / "sources" / "pkg" / "foo.tar.gz"
+        original = target.read_bytes()
+        target.unlink()
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input faltante", result.stderr)
+        target.write_bytes(original)
+        extra = self.inputs / "sources" / "pkg" / "extra.txt"
+        extra.write_text("extra", encoding="utf-8")
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input extra", result.stderr)
+        extra.unlink()
+        target.write_bytes(b"altered")
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input alterado", result.stderr)
+        target.write_bytes(original)
+        symlink = self.inputs / "sources" / "pkg" / "link"
+        symlink.symlink_to("PKGBUILD")
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("enlace simbólico", result.stderr)
+
+    def test_verify_tree_staging_and_manifest_hash(self):
+        tree = self.root / "staged-tree"
+        shutil.copytree(self.inputs / "sources" / "pkg", tree)
+        base = [
+            "python3",
+            str(SCRIPTS / "build-inputs.py"),
+            "verify-tree",
+            "--manifest",
+            str(self.manifest),
+            "--prefix",
+            "sources/pkg",
+            "--dir",
+            str(tree),
+        ]
+        result = subprocess.run(base, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (tree / "fix.patch").write_text("changed\n", encoding="utf-8")
+        result = subprocess.run(base, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input alterado", result.stderr)
+        bad_sha = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "verify",
+                "--inputs",
+                str(self.inputs),
+                "--manifest",
+                str(self.manifest),
+                "--expected-sha256",
+                "0" * 64,
+            ],
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(bad_sha.returncode, 0)
+        self.assertIn("alterado", bad_sha.stderr)
+
+    def test_finalize_is_stable_and_non_circular(self):
+        container = self.root / "container.json"
+        container.write_text(
+            json.dumps(
+                {
+                    "toolchain": {"makepkg_version": "makepkg (pacman) 7.1.0"},
+                    "makepkg_conf_sha256": "9" * 64,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        output = self.root / "final-build-inputs.json"
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "finalize",
+                "--manifest",
+                str(self.manifest),
+                "--container-json",
+                str(container),
+                "--output",
+                str(output),
+                "--expected-host-sha256",
+                self.host_sha,
+            ],
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        digest = result.stdout.strip()
+        self.assertEqual(digest, sha256_bytes(output.read_bytes()))
+        final = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(final["inputs"], json.loads(self.manifest.read_text())["inputs"])
+        self.assertEqual(final["container_inputs"]["makepkg_conf_sha256"], "9" * 64)
+
+
+class EffectivePacmanCheckerTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="zkpc-", dir=TMP_BASE)
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    @staticmethod
+    def source_conf(*, include_zankouria=False, gpgdir="/etc/pacman.d/gnupg", repo_server=None):
+        lines = [
+            "[options]",
+            "Architecture = x86_64",
+            "SigLevel = Required DatabaseOptional",
+            "LocalFileSigLevel = Required",
+            "RemoteFileSigLevel = Required",
+            f"GPGDir = {gpgdir}",
+            "DBPath = /var/lib/pacman",
+            "CacheDir = /var/cache/pacman/pkg",
+            "LogFile = /var/log/pacman.log",
+            "HookDir = /etc/pacman.d/hooks",
+            "",
+            "[core]",
+            "SigLevel = Required DatabaseOptional",
+            "Server = file:///arch-snapshot/repos/$repo/os/$arch",
+            "",
+            "[extra]",
+            "SigLevel = Required DatabaseOptional",
+            "Server = file:///arch-snapshot/repos/$repo/os/$arch",
+            "",
+        ]
+        if include_zankouria:
+            lines.extend(
+                [
+                    "[zankouria]",
+                    "SigLevel = Required DatabaseRequired",
+                    "Server = file:///arch-snapshot/repos/$repo/os/$arch",
+                    "",
+                ]
+            )
+        if repo_server:
+            lines = [line.replace("Server = file:///arch-snapshot/repos/$repo/os/$arch", repo_server) for line in lines]
+        return "\n".join(lines)
+
+    @staticmethod
+    def effective_output(
+        *,
+        options_sig=("PackageRequired", "PackageTrustedOnly", "DatabaseOptional", "DatabaseTrustedOnly"),
+        local_sig=("PackageRequired", "PackageTrustedOnly"),
+        remote_sig=("PackageRequired", "PackageTrustedOnly"),
+        gpgdir="/etc/pacman.d/gnupg",
+        cachedirs=("/var/cache/pacman/pkg",),
+        core_sig=("PackageRequired", "PackageTrustedOnly", "DatabaseOptional", "DatabaseTrustedOnly"),
+        zankouria_sig=None,
+        core_server="file:///arch-snapshot/repos/core/os/x86_64",
+        extra_server="file:///arch-snapshot/repos/extra/os/x86_64",
+        extra_repo=True,
+        include_zankouria=False,
+    ):
+        lines = [
+            "[options]",
+            "RootDir = /",
+            "DBPath = /var/lib/pacman",
+            "HookDir = /etc/pacman.d/hooks",
+            f"GPGDir = {gpgdir}",
+            "LogFile = /var/log/pacman.log",
+            "HoldPkg = pacman",
+            "Architecture = x86_64",
+            "CheckSpace",
+        ]
+        for token in options_sig:
+            lines.append(f"SigLevel = {token}")
+        for token in local_sig:
+            lines.append(f"LocalFileSigLevel = {token}")
+        for token in remote_sig:
+            lines.append(f"RemoteFileSigLevel = {token}")
+        for cache in cachedirs:
+            lines.append(f"CacheDir = {cache}")
+        lines.extend(["[core]", "Usage = All"])
+        for token in core_sig:
+            lines.append(f"SigLevel = {token}")
+        lines.append(f"Server = {core_server}")
+        if extra_repo:
+            lines.extend(
+                [
+                    "[extra]",
+                    "Usage = All",
+                    "SigLevel = PackageRequired",
+                    "SigLevel = PackageTrustedOnly",
+                    "SigLevel = DatabaseOptional",
+                    "SigLevel = DatabaseTrustedOnly",
+                    f"Server = {extra_server}",
+                ]
+            )
+        if include_zankouria:
+            sig = zankouria_sig or (
+                "PackageRequired",
+                "PackageTrustedOnly",
+                "DatabaseRequired",
+                "DatabaseTrustedOnly",
+            )
+            lines.extend(["[zankouria]", "Usage = All"])
+            for token in sig:
+                lines.append(f"SigLevel = {token}")
+            lines.append("Server = file:///arch-snapshot/repos/zankouria/os/x86_64")
+        return "\n".join(lines) + "\n"
+
+    def _run(self, effective_text, source_text=None, mode="snapshot-experimental"):
+        eff = self.root / "effective.txt"
+        eff.write_text(effective_text, encoding="utf-8")
+        args = [
+            "python3",
+            str(SCRIPTS / "check-effective-pacman.py"),
+            "--mode",
+            mode,
+            "--input",
+            str(eff),
+        ]
+        if source_text is not None:
+            src = self.root / "source.conf"
+            src.write_text(source_text, encoding="utf-8")
+            args += ["--source-conf", str(src)]
+        return subprocess.run(args, text=True, capture_output=True)
+
+    def test_valid_snapshot_and_rolling_outputs(self):
+        result = self._run(self.effective_output(), self.source_conf())
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        result = self._run(
+            self.effective_output(
+                cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/core", "/arch-snapshot/repos/extra"),
+                include_zankouria=True,
+            ),
+            self.source_conf(include_zankouria=True),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rolling_source = self.source_conf().replace(
+            "Server = file:///arch-snapshot/repos/$repo/os/$arch",
+            "Include = /etc/pacman.d/mirrorlist",
+        )
+        result = self._run(
+            self.effective_output(
+                core_server="https://geo.mirror.pkgbuild.com/core/os/x86_64",
+                extra_server="https://geo.mirror.pkgbuild.com/extra/os/x86_64",
+            ),
+            rolling_source,
+            mode="rolling-experimental",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_negative_effective_policy_cases(self):
+        cases = [
+            (
+                self.effective_output(
+                    options_sig=("PackageRequired", "PackageTrustedOnly", "DatabaseOptional", "DatabaseTrustedOnly"),
+                    core_sig=("PackageOptional", "PackageTrustedOnly", "DatabaseOptional", "DatabaseTrustedOnly"),
+                ),
+                "Debilitado",
+            ),
+            (
+                self.effective_output(
+                    include_zankouria=True,
+                    zankouria_sig=("PackageRequired", "PackageTrustedOnly", "DatabaseOptional", "DatabaseTrustedOnly"),
+                ),
+                "DatabaseRequired",
+            ),
+            (
+                self.effective_output(core_server="https://geo.mirror.pkgbuild.com/core/os/x86_64"),
+                "Server no autorizado",
+            ),
+            (
+                self.effective_output(gpgdir="/home/carlos/gnupg"),
+                "host no aislada",
+            ),
+            (
+                self.effective_output(cachedirs=("/var/cache/pacman/pkg", "/tmp/evil-cache")),
+                "CacheDir adicional",
+            ),
+            (
+                self.effective_output(extra_repo=False),
+                "falta repositorio requerido [extra]",
+            ),
+            (
+                self.effective_output(local_sig=("PackageOptional", "PackageTrustedOnly")),
+                "LocalFileSigLevel",
+            ),
+        ]
+        for text, needle in cases:
+            with self.subTest(needle=needle):
+                result = self._run(text, self.source_conf(include_zankouria="zankouria" in text))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(needle.lower(), (result.stderr + result.stdout).lower())
+
+    def test_source_mismatch_and_include_rejected(self):
+        source = self.source_conf(gpgdir="/etc/pacman.d/gnupg")
+        result = self._run(self.effective_output(gpgdir="/var/lib/other-gnupg"), source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no coincide con la fuente", result.stderr)
+        bad_source = self.source_conf().replace(
+            "Server = file:///arch-snapshot/repos/$repo/os/$arch",
+            "Include = /etc/pacman.d/mirrorlist",
+            1,
+        )
+        result = self._run(self.effective_output(), bad_source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Include", result.stderr)
 
 
 if __name__ == "__main__":
