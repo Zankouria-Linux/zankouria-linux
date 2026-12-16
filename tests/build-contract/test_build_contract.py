@@ -61,6 +61,11 @@ class Harness:
             "check-effective-pacman.py",
         ):
             shutil.copy2(SCRIPTS / name, self.root / "scripts" / name)
+        shutil.copytree(
+            ROOT / "builder-image",
+            self.root / "builder-image",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
         shutil.copy2(ROOT / "dependencies.lock", self.root / "dependencies.lock")
         (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"dev-public-key-fixture")
 
@@ -73,6 +78,17 @@ class Harness:
         self.success_script = self.root / "simulate_inner_success.py"
         self.success_script.write_text(self._simulator_source(), encoding="utf-8")
         self.success_script.chmod(0o755)
+        self.builder_lock = json.loads(
+            (ROOT / "builder-image" / "builder-image.lock.json").read_text(encoding="utf-8")
+        )
+        self.default_inspect_json = self.root / "default-docker-inspect.json"
+        self.default_inspect_json.write_text(
+            json.dumps([self._inspect_fixture()]) + "\n", encoding="utf-8"
+        )
+        self.default_probe_json = self.root / "default-docker-probe.json"
+        self.default_probe_json.write_text(
+            json.dumps(self._probe_fixture(), sort_keys=True) + "\n", encoding="utf-8"
+        )
 
         self._write_executable(
             self.fakebin / "docker",
@@ -84,10 +100,34 @@ case "${{1:-}}" in
     info) exit 0 ;;
     image)
         if [ "${{FAKE_DOCKER_IMAGE_FAIL:-0}}" = "1" ]; then exit 1; fi
-        printf '%s\\n' "${{FAKE_DOCKER_DIGEST:-{IMAGE_DIGEST}}}"; exit 0 ;;
+        fmt=""
+        prev=""
+        for a in "$@"; do
+            if [ "$prev" = "--format" ]; then fmt="$a"; fi
+            prev="$a"
+        done
+        if [[ "$fmt" == *RepoDigests* ]]; then
+            printf '%s\\n' "${{FAKE_DOCKER_DIGEST:-{IMAGE_DIGEST}}}"; exit 0
+        fi
+        if [ -n "$fmt" ]; then
+            printf '%s\\n' "${{FAKE_DOCKER_IMAGE_ID:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["Id"])' "${{FAKE_DOCKER_INSPECT_JSON:?}}")}}"; exit 0
+        fi
+        cat "${{FAKE_DOCKER_INSPECT_JSON:?}}"; exit 0 ;;
     volume) exit 0 ;;
     rm) exit 0 ;;
     run)
+        is_inner=0
+        for a in "$@"; do
+            if [ "$a" = "/usr/local/bin/zankouria-build-packages-inner.sh" ]; then is_inner=1; fi
+        done
+        if [ "$is_inner" = "0" ]; then
+            if [ "${{FAKE_DOCKER_PROBE_FAIL:-0}}" = "1" ]; then
+                echo "probe falló (doble controlado)" >&2
+                exit 1
+            fi
+            cat "${{FAKE_DOCKER_PROBE_JSON:?}}"
+            exit 0
+        fi
         printf 'RUN_STARTED\\n' >> "$log"
         if [ "${{FAKE_DOCKER_SIMULATE_SUCCESS:-0}}" = "1" ]; then
             exec python3 "${{FAKE_DOCKER_SUCCESS_SCRIPT:?}}" "$@"
@@ -147,6 +187,86 @@ exit 0
         for path in (self.fakebin / "verify-arch-snapshot", self.verifier_path):
             self._write_executable(path, content)
         self.pin_path.write_text(sha256_bytes(content.encode()) + "\n", encoding="utf-8")
+
+    def _inspect_fixture(self) -> dict:
+        lock = self.builder_lock
+        result = lock["build_result"]
+        return {
+            "Id": result["image_id"],
+            "RepoTags": [lock["image"]["tag"]],
+            "RepoDigests": result["repo_digests"],
+            "Created": result["created"],
+            "Architecture": "amd64",
+            "Os": "linux",
+            "Size": result["size_bytes"],
+            "RootFS": {"Type": "layers", "Layers": list(result["layers"])},
+            "Config": {
+                "User": result["config_user"],
+                "Labels": {
+                    "org.zankouria.builder-image.name": lock["image"]["name"],
+                    "org.zankouria.builder-image.version": lock["image"]["version"],
+                    "org.zankouria.builder-image.experimental": "true",
+                    "org.zankouria.builder-image.release-ready": "false",
+                    "org.zankouria.builder-image.base-digest": lock["base_image"]["digest"],
+                    "org.zankouria.builder-image.snapshot-id": lock["snapshot"]["arch_snapshot_id"],
+                    "org.zankouria.builder-image.definition-sha256": lock["definition"]["definition_sha256"],
+                },
+                "Env": [
+                    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    f"LANG={lock['environment']['LANG']}",
+                    f"LC_ALL={lock['environment']['LC_ALL']}",
+                    f"TZ={lock['environment']['TZ']}",
+                    f"SOURCE_DATE_EPOCH={lock['environment']['SOURCE_DATE_EPOCH']}",
+                    f"HOME={lock['environment']['HOME']}",
+                ],
+            },
+        }
+
+    def _probe_fixture(self) -> dict:
+        lock = self.builder_lock
+        return {
+            "machine": "x86_64",
+            "env": {
+                "LC_ALL": lock["environment"]["LC_ALL"],
+                "LANG": lock["environment"]["LANG"],
+                "TZ": lock["environment"]["TZ"],
+                "SOURCE_DATE_EPOCH": str(lock["environment"]["SOURCE_DATE_EPOCH"]),
+                "HOME": lock["environment"]["HOME"],
+            },
+            "python_version": "Python " + lock["toolchain"]["python"]["binary_version"],
+            "makepkg_version": lock["toolchain"]["makepkg"]["version_line"],
+            "pacman_q_rc": 0,
+            "packages": {entry["name"]: entry["version"] for entry in lock["packages"]},
+            "hashes": {
+                "pacman_conf": lock["pacman_conf"]["sha256"],
+                "packages_sha256": lock["packages_sha256"]["sha256"],
+                "makepkg_conf": lock["toolchain"]["makepkg_conf_sha256"],
+            },
+            "missing_tools": [],
+            "builder_user": {
+                "exists": True,
+                "uid": lock["builder_user"]["uid"],
+                "gid": lock["builder_user"]["gid"],
+                "home": lock["builder_user"]["home"],
+                "shell": lock["builder_user"]["shell"],
+                "password_field": "!!",
+            },
+            "sudo_present": False,
+        }
+
+    def write_inspect_variant(self, name: str, mutate) -> Path:
+        data = self._inspect_fixture()
+        mutate(data)
+        path = self.root / name
+        path.write_text(json.dumps([data]) + "\n", encoding="utf-8")
+        return path
+
+    def write_probe_variant(self, name: str, mutate) -> Path:
+        data = self._probe_fixture()
+        mutate(data)
+        path = self.root / name
+        path.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+        return path
 
     @staticmethod
     def _simulator_source() -> str:
@@ -600,6 +720,8 @@ sys.exit(0)
         env["ZANKOURIA_DEV_KEY_FILE"] = str(self.root / "out" / "zankouria-dev-key.gpg")
         env["FAKE_DOCKER_LOG"] = str(self.docker_log)
         env["FAKE_DOCKER_SUCCESS_SCRIPT"] = str(self.success_script)
+        env["FAKE_DOCKER_INSPECT_JSON"] = str(self.default_inspect_json)
+        env["FAKE_DOCKER_PROBE_JSON"] = str(self.default_probe_json)
         env["FAKE_VERIFIER_LOG"] = str(self.verifier_log)
         if not include_verifier:
             env["ZANKOURIA_VERIFIER_PATH"] = str(self.root / "missing-verifier")
@@ -1740,6 +1862,347 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("https://github.com/Zankouria-Linux/zankouria-packages.git", (SCRIPTS / "fetch-dependencies.sh").read_text(encoding="utf-8"))
         result = subprocess.run(["bash", "-n", str(SCRIPTS / "build-packages-inner.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless((DEPS_PKGS / ".git").exists() and (DEPS_BRANDING / ".git").exists(), "deps no descargadas; ejecuta make deps")
+class BuilderImageOperationalLockTests(unittest.TestCase):
+    def setUp(self):
+        self.h = Harness()
+
+    def tearDown(self):
+        self.h.close()
+
+    def _negative(self, result, needle, msg=""):
+        self.assertNotEqual(result.returncode, 0, msg)
+        combined = result.stdout + result.stderr
+        self.assertIn(needle.lower(), combined.lower(), f"{msg}\n{combined}")
+        self.h.assert_docker_not_started(result, msg)
+
+    def test_locked_builder_image_positive_uses_immutable_id_and_records_lock(self):
+        self.h.make_snapshot()
+        lock = json.loads(
+            (self.h.root / "builder-image" / "builder-image.lock.json").read_text(encoding="utf-8")
+        )
+        image_id = lock["build_result"]["image_id"]
+        tag = lock["image"]["tag"]
+        result = self.h.run(
+            extra={"FAKE_DOCKER_RUN_RC": "1", "ZANKOURIA_BUILD_ID": "bi-locked"}
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "imagen builder fijada")
+        text = self.h.docker_text
+        self.assertIn(f"ARGV: image inspect {tag}", text)
+        inner_lines = [
+            line
+            for line in text.splitlines()
+            if line.startswith("ARGV: run ") and "zankouria-build-packages-inner.sh" in line
+        ]
+        self.assertEqual(len(inner_lines), 1, text)
+        self.assertIn(image_id, inner_lines[0])
+        self.assertNotIn("archlinux:latest", inner_lines[0])
+        build_dir = self.h.root / "out" / "builds" / "bi-locked-snapshot-experimental"
+        verify_log = (build_dir / "logs" / "builder-image-verification.log").read_text(encoding="utf-8")
+        self.assertIn('"mode": "locked-local-image"', verify_log)
+        self.assertIn(image_id, verify_log)
+        manifest = json.loads((build_dir / "build-inputs.host.json").read_text(encoding="utf-8"))
+        builder_image = manifest["external_inputs"]["builder_image"]
+        self.assertEqual(builder_image["ref"], tag)
+        self.assertEqual(builder_image["digest"], image_id)
+        preamble = (build_dir / "logs" / "orchestrator-preamble.log").read_text(encoding="utf-8")
+        self.assertIn(f"builder_image_ref={tag} image_id={image_id}", preamble)
+
+    def test_locked_builder_image_missing_rejected_without_fallback(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"FAKE_DOCKER_IMAGE_FAIL": "1"})
+        self._negative(result, "no está presente localmente", "imagen fijada ausente")
+        self.assertNotIn("--network host", self.h.docker_text)
+
+    def test_locked_builder_image_missing_oci_archive_rejected(self):
+        self.h.make_snapshot()
+        missing = self.h.root / "missing-oci-archive.tar"
+        result = self.h.run(extra={"ZANKOURIA_BUILDER_OCI_ARCHIVE": str(missing)})
+        self._negative(result, "OCI inexistente", "archivo OCI ausente")
+
+    def test_locked_builder_image_wrong_digest_rejected(self):
+        self.h.make_snapshot()
+        variant = self.h.write_inspect_variant(
+            "inspect-wrong-id.json",
+            lambda data: data.update({"Id": "sha256:" + "0" * 64}),
+        )
+        result = self.h.run(extra={"FAKE_DOCKER_INSPECT_JSON": str(variant)})
+        self._negative(result, "ID/digest", "digest de imagen incorrecto")
+
+    def test_locked_builder_image_wrong_platform_or_arch_rejected(self):
+        for field, value in (("Architecture", "arm64"), ("Os", "windows")):
+            with self.subTest(field=field):
+                self.h.close()
+                self.h = Harness()
+                self.h.make_snapshot()
+                variant = self.h.write_inspect_variant(
+                    f"inspect-wrong-{field.lower()}.json",
+                    lambda data, field=field, value=value: data.update({field: value}),
+                )
+                result = self.h.run(extra={"FAKE_DOCKER_INSPECT_JSON": str(variant)})
+                self._negative(result, "plataforma/arquitectura", field)
+
+    def test_locked_builder_image_tampered_lock_rejected(self):
+        cases = [
+            ("core", lambda lock: lock["toolchain"]["python"].update({"version": "3.13.9-1"}), "definition"),
+            (
+                "artifact",
+                lambda lock: lock["build_result"]["definition_artifacts"].update(
+                    {"build_image_sh_sha256": "0" * 64}
+                ),
+                "lock alterado",
+            ),
+            (
+                "image_id",
+                lambda lock: lock["build_result"].update({"image_id": "sha256:" + "1" * 64}),
+                "lock alterado",
+            ),
+        ]
+        for case, mutate, needle in cases:
+            with self.subTest(case=case):
+                self.h.close()
+                self.h = Harness()
+                self.h.make_snapshot()
+                lock_path = self.h.root / "builder-image" / "builder-image.lock.json"
+                lock = json.loads(lock_path.read_text(encoding="utf-8"))
+                mutate(lock)
+                lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+                result = self.h.run()
+                self._negative(result, needle, f"lock alterado {case}")
+
+    def test_locked_builder_image_wrong_python_version_rejected(self):
+        self.h.make_snapshot()
+        variant = self.h.write_probe_variant(
+            "probe-wrong-python.json",
+            lambda data: data.update({"python_version": "Python 3.13.9"}),
+        )
+        result = self.h.run(extra={"FAKE_DOCKER_PROBE_JSON": str(variant)})
+        self._negative(result, "python3 --version", "python distinto")
+
+    def test_locked_builder_image_altered_toolchain_rejected(self):
+        cases = [
+            ("devtools", lambda data: data["packages"].update({"devtools": "1:1.5.4-1"}), "devtools"),
+            ("makepkg", lambda data: data.update({"makepkg_version": "makepkg (pacman) 7.0.0"}), "makepkg --version"),
+            ("package_set", lambda data: data["packages"].update({"attacker-tool": "1-1"}), "conjunto de paquetes"),
+            ("hash", lambda data: data["hashes"].update({"pacman_conf": "0" * 64}), "hash en imagen"),
+        ]
+        for name, mutate, needle in cases:
+            with self.subTest(case=name):
+                self.h.close()
+                self.h = Harness()
+                self.h.make_snapshot()
+                variant = self.h.write_probe_variant(f"probe-{name}.json", mutate)
+                result = self.h.run(extra={"FAKE_DOCKER_PROBE_JSON": str(variant)})
+                self._negative(result, needle, name)
+
+    def test_snapshot_mode_rejects_override_and_does_not_fallback_to_rolling(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"ZANKOURIA_BUILDER_IMAGE": "archlinux:latest"})
+        self._negative(result, "no se permite sustituirla", "override archlinux:latest")
+        self.assertNotIn("--network host", self.h.docker_text)
+        with self.subTest("missing image does not auto-select rolling"):
+            self.h.close()
+            self.h = Harness()
+            self.h.make_snapshot()
+            result = self.h.run(extra={"FAKE_DOCKER_IMAGE_FAIL": "1"})
+            self._negative(result, "no está presente localmente", "sin fallback rolling")
+            self.assertNotIn("--network host", self.h.docker_text)
+            self.assertNotIn("NON-REPRODUCIBLE/experimental", result.stdout + result.stderr)
+
+    def test_rolling_explicit_remains_nonrelease_and_skips_locked_verification(self):
+        result = self.h.run(
+            use_snapshot=False,
+            extra={
+                "ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL": "1",
+                "FAKE_DOCKER_RUN_RC": "1",
+                "ZANKOURIA_BUILD_ID": "bi-rolling-explicit",
+            },
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "rolling explícito")
+        inner_lines = [
+            line
+            for line in self.h.docker_text.splitlines()
+            if line.startswith("ARGV: run ") and "zankouria-build-packages-inner.sh" in line
+        ]
+        self.assertEqual(len(inner_lines), 1)
+        self.assertIn("archlinux:latest", inner_lines[0])
+        build_dir = self.h.root / "out" / "builds" / "bi-rolling-explicit-NON-REPRODUCIBLE-experimental-rolling"
+        self.assertFalse((build_dir / "logs" / "builder-image-verification.log").exists())
+        preamble = (build_dir / "logs" / "orchestrator-preamble.log").read_text(encoding="utf-8")
+        self.assertIn("NON-REPRODUCIBLE/experimental", preamble)
+
+
+class BuilderImageOciArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="zkoci-", dir=TMP_BASE)
+        self.root = Path(self._tmp.name)
+        self.builder = self.root / "builder-image"
+        shutil.copytree(
+            ROOT / "builder-image",
+            self.builder,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        self.lock_path = self.builder / "builder-image.lock.json"
+        self.lock = json.loads(self.lock_path.read_text(encoding="utf-8"))
+        self.archive = self.root / "synthetic-oci.tar"
+        self._write_synthetic_oci()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write_synthetic_oci(self, *, arch="amd64", tamper_layer=False):
+        import io
+        import tarfile
+
+        lock = self.lock
+        definition = lock["definition"]["definition_sha256"]
+        layer = b"synthetic layer bytes\n" if not tamper_layer else b"synthetic layer bytez\n"
+        layer_hex = sha256_bytes(layer)
+        config = {
+            "architecture": arch,
+            "os": "linux",
+            "created": lock["build_result"]["created"],
+            "config": {
+                "User": "root",
+                "Labels": {
+                    "org.zankouria.builder-image.name": lock["image"]["name"],
+                    "org.zankouria.builder-image.version": lock["image"]["version"],
+                    "org.zankouria.builder-image.experimental": "true",
+                    "org.zankouria.builder-image.release-ready": "false",
+                    "org.zankouria.builder-image.base-digest": lock["base_image"]["digest"],
+                    "org.zankouria.builder-image.snapshot-id": lock["snapshot"]["arch_snapshot_id"],
+                    "org.zankouria.builder-image.definition-sha256": definition,
+                },
+                "Env": [
+                    f"LANG={lock['environment']['LANG']}",
+                    f"LC_ALL={lock['environment']['LC_ALL']}",
+                    f"TZ={lock['environment']['TZ']}",
+                    f"SOURCE_DATE_EPOCH={lock['environment']['SOURCE_DATE_EPOCH']}",
+                    f"HOME={lock['environment']['HOME']}",
+                ],
+            },
+            "rootfs": {"type": "layers", "diff_ids": ["sha256:" + layer_hex]},
+        }
+        config_raw = json.dumps(config, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        config_hex = sha256_bytes(config_raw)
+        manifest = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": "sha256:" + config_hex,
+                "size": len(config_raw),
+            },
+            "layers": [
+                {
+                    "mediaType": "application/vnd.oci.image.layer.v1.tar",
+                    "digest": "sha256:" + layer_hex,
+                    "size": len(layer),
+                }
+            ],
+        }
+        manifest_raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        manifest_hex = sha256_bytes(manifest_raw)
+        annotations = {
+            "io.containerd.image.name": "docker.io/library/zankouria-builder:2026-12-16-v1",
+            "org.opencontainers.image.ref.name": "2026-12-16-v1",
+        }
+        index = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [
+                {
+                    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "digest": "sha256:" + manifest_hex,
+                    "size": len(manifest_raw),
+                    "annotations": annotations,
+                }
+            ],
+        }
+        docker_manifest = [
+            {
+                "Config": "blobs/sha256/" + config_hex,
+                "RepoTags": [lock["image"]["tag"]],
+                "Layers": ["blobs/sha256/" + layer_hex],
+            }
+        ]
+        files = {
+            "oci-layout": b'{"imageLayoutVersion":"1.0.0"}',
+            "index.json": json.dumps(index, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+            "manifest.json": json.dumps(docker_manifest, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+            "blobs/sha256/" + manifest_hex: manifest_raw,
+            "blobs/sha256/" + config_hex: config_raw,
+            "blobs/sha256/" + layer_hex: layer,
+        }
+        with tarfile.open(self.archive, "w") as tar:
+            for name, data in sorted(files.items()):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        archive_bytes = self.archive.read_bytes()
+        br = lock["build_result"]
+        br["image_id"] = "sha256:" + config_hex
+        br["layers"] = ["sha256:" + layer_hex]
+        br["size_bytes"] = 123
+        oci = br["oci_export"]
+        oci.update(
+            {
+                "sha256": sha256_bytes(archive_bytes),
+                "size_bytes": len(archive_bytes),
+                "manifest_digest": "sha256:" + manifest_hex,
+                "manifest_size": len(manifest_raw),
+                "index_annotations": annotations,
+                "config_digest": "sha256:" + config_hex,
+                "config_size": len(config_raw),
+                "layer_descriptors": [
+                    {
+                        "media_type": "application/vnd.oci.image.layer.v1.tar",
+                        "digest": "sha256:" + layer_hex,
+                        "size_bytes": len(layer),
+                    }
+                ],
+                "docker_archive_manifest": {
+                    "config_path": "blobs/sha256/" + config_hex,
+                    "repo_tags": [lock["image"]["tag"]],
+                    "layer_paths": ["blobs/sha256/" + layer_hex],
+                },
+            }
+        )
+        self.lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+
+    def _run(self, *args):
+        return subprocess.run(
+            ["python3", str(self.builder / "verify-image.py"), *args],
+            text=True,
+            capture_output=True,
+        )
+
+    def test_valid_synthetic_oci_archive_passes(self):
+        result = self._run("--oci-archive", str(self.archive))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        summary = json.loads(result.stdout)
+        self.assertTrue(summary["oci_archive"]["ok"])
+        self.assertEqual(summary["oci_archive"]["platform"], "linux/amd64")
+        self.assertEqual(summary["oci_archive"]["sha256"], self.lock["build_result"]["oci_export"]["sha256"])
+
+    def test_missing_and_tampered_oci_archive_rejected(self):
+        missing = self._run("--oci-archive", str(self.root / "no-existe.tar"))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("OCI inexistente", missing.stderr)
+        self.archive.write_bytes(self.archive.read_bytes() + b"x")
+        tampered = self._run("--oci-archive", str(self.archive))
+        self.assertNotEqual(tampered.returncode, 0)
+        self.assertIn("OCI no coincide", tampered.stderr)
+
+    def test_wrong_oci_platform_rejected(self):
+        self._write_synthetic_oci(arch="arm64")
+        result = self._run("--oci-archive", str(self.archive))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("plataforma", result.stderr)
 
 
 class BuildInputsHelperTests(unittest.TestCase):

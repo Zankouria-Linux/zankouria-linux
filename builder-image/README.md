@@ -58,18 +58,78 @@ publicación en registry.
   `pacman.conf` renderizado del snapshot en solo lectura; este archivo es el
   default controlado de la imagen y el fallback de la prueba rolling.
 
+## Uso operativo obligatorio (lock consumido por `scripts/build-packages.sh`)
+
+La imagen construida y retenida localmente es
+`zankouria-builder:2026-12-16-v1`, con identidad inmutable
+`sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1`
+(config digest OCI y `docker image inspect .Id`; no es un digest de registry:
+`RepoDigests=[]`). Su definición de receta es
+`dd11b88302356d86fd5bf80b03f4bd21a875b7ab8785732323f75429d778d413`
+(`Containerfile` + lock canónico sin `build_result`).
+
+`build-packages.sh` en `snapshot-experimental` ya **no** usa
+`archlinux:latest`: exige `builder-image/builder-image.lock.json` y ejecuta
+`verify-image.py --locked-local-image`, que comprueba de forma independiente:
+
+1. hash de definición/receta y hashes de artefactos del builder (`Containerfile`,
+   `pacman.conf`, `packages.sha256`, `build-image.sh`, `verify-image.py`);
+2. `docker image inspect` local por el tag fijado (sin pull implícito), con
+   `Id == image_id`, plataforma `linux/amd64`, labels (definición, snapshot,
+   base, experimental/release-ready=false), `Config.User`/`Env` y
+   `RootFS.Layers` (diffIDs) idénticos a los 5 layers fijados;
+3. sondeo runtime dentro de la imagen ejecutada por `image_id` inmutable:
+   Python `3.14.10` exacto, pacman `7.1.0.r9.g54d9411-4`, makepkg
+   `makepkg (pacman) 7.1.0`, devtools `1:1.5.3-1`, los 219 paquetes del lock
+   sin faltantes/extras, hashes de `pacman.conf`/`packages.sha256`/
+   `/etc/makepkg.conf`, herramientas requeridas y usuario `builder` bloqueado;
+4. opcionalmente, si se define `ZANKOURIA_BUILDER_OCI_ARCHIVE`, verifica el
+   archivo OCI/docker-save local: SHA-256 y tamaño del tar, `oci-layout`,
+   `index.json`, digest/tamaño de manifiesto, config y layers, plataforma,
+   labels/env/rootfs y `manifest.json` híbrido de `docker save`.
+
+El lock guarda en `build_result` la identidad de la imagen local, el origen
+(`local_only`, `published=false`, `registry_pushed=false`, `repo_digests=[]`),
+el archivo OCI local (`sha256=96be30d58882d57126e36c7fdc4f8bc6ad62701d74409ef8eef59a7a86fc64db`,
+`size_bytes=1532210176`, manifiesto
+`sha256:291ab9a48b024bd3f9a31e85db0856d4b72f9466e2b98ab29aafacc7dedffdf3`,
+config `sha256:18ac9b4b...` y descriptores de los 5 layers), hashes de
+artefactos (`definition_artifacts`) y herramientas de verificación
+(`verification_tools`). El archivo OCI no se publica ni se sube a registry;
+el lock referencia el archivo local de evidencia
+`agent-04-evidence/zankouria-builder-2026-12-16-v1.docker-archive.tar`.
+
+Si falta la imagen, cambia el ID/config/layers/plataforma/definición/lock,
+falla la verificación de toolchain o se intenta sustituir por otro tag (por
+ejemplo `archlinux:latest`), el build se detiene explícitamente. No hay
+fallback automático a rolling: `rolling-experimental` solo se usa con
+`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` (o modo explícito equivalente), usa
+la imagen local indicada o `archlinux:latest` y se marca
+`NON-REPRODUCIBLE/experimental`, nunca release.
+
+**Digest inmutable vs reproducibilidad byte a byte:** el ID
+`sha256:18ac9b4b...` identifica la imagen construida y fijada; fija la
+composición y permite verificar la imagen real usada. No demuestra que dos
+`docker build` produzcan el mismo ID: el builder legacy de Docker 29.10.2
+introdujo `Created`, timestamps de history, IDs de contenedor/parent y mtimes
+de directorios/whiteouts distintos en la segunda construcción
+(`sha256:22ce555d...`), aunque el manifiesto de paquetes y el sistema de
+archivos coincidían. Se mantiene la receta sin cambiar; para reproducibilidad
+byte a byte haría falta BuildKit/buildx con timestamps reescritos, no
+disponible en este host.
+
 ## Archivos
 
 | Archivo | Uso |
 |---|---|
 | `Containerfile` | Receta con base por digest, hashes, instalación offline fijada, usuario `builder`, entorno y labels. |
-| `builder-image.lock.json` | Lock/manifiesto: base digest, snapshot, keyring, toolchain, 219 paquetes+hashes+URLs, argumentos, entorno, usuario, hashes de definición y `build_result`. |
+| `builder-image.lock.json` | Lock/manifiesto: base digest, snapshot, keyring, toolchain, 219 paquetes+hashes+URLs, argumentos, entorno, usuario, hashes de definición, `build_result` con imagen/OCI/hashes de artefactos y `verification_tools`. |
 | `packages.sha256` | 438 líneas `sha256sum` de paquetes y `.sig` relativas a la base ALA de paquetes. |
 | `pacman.conf` | Configuración pacman fijada/endurecida descrita arriba. |
 | `build-image.sh` | Construcción local `docker build --no-cache --network host` (con mirror HTTP local si se pasa `--snapshot-dir`), verificación y export opcional `docker save`. Nunca hace push. |
-| `verify-image.py` | Verificación estática de receta/lock/definición/hashes y verificación runtime dentro de la imagen (versiones exactas, herramientas, usuario, elevación, entorno, hashes, claves privadas y montajes read-only). Es un verificador del host, no se copia dentro de la imagen; construye los needles de detección de claves privadas por concatenación para no activar el escáner literal de `scripts/validate-packages.sh`. |
+| `verify-image.py` | Verificación estática de receta/lock/definición/hashes/OCI; verificación runtime completa (`--image`), verificación operativa de imagen local fijada (`--locked-local-image`) y verificación de archivo OCI (`--oci-archive`). Es un verificador del host, no se copia dentro de la imagen; construye los needles de detección de claves privadas por concatenación para no activar el escáner literal de `scripts/validate-packages.sh`. |
 
-## Reconstrucción local
+## Reconstrucción y verificación local
 
 Requisitos: Docker local con la imagen base `archlinux@sha256:7ce4...`
 disponible (se rechaza pull implícito), `python3`, `curl` en el host y, si se
@@ -79,6 +139,13 @@ usa `--snapshot-dir`, un snapshot extendido con `ARCH-SNAPSHOT.json` y
 ```bash
 # Verificación estática (falla si lock/Containerfile/hashes no coinciden)
 python3 builder-image/verify-image.py --snapshot-dir /ruta/a/snapshot-extended
+
+# Verificación operativa obligatoria de la imagen local fijada (ID/config/layers/
+# plataforma/toolchain) y del archivo OCI local opcional
+python3 builder-image/verify-image.py --locked-local-image \
+  --report /tmp/builder-image-locked-report.json
+python3 builder-image/verify-image.py --locked-local-image \
+  --oci-archive /ruta/zankouria-builder-2026-12-16-v1.docker-archive.tar
 
 # Build local desde snapshot local (mirror HTTP 127.0.0.1 temporal, sin red externa)
 builder-image/build-image.sh \
@@ -118,8 +185,9 @@ arg y `verify-image.py` lo compara con la receta.
   contenido de paquetes y la definición sean iguales. La comparación de dos
   builds y sus causas se documenta en el informe del ciclo. No se declara la
   imagen como reproducible por bytes ni release.
-- Esta receta no modifica `scripts/build-iso.sh`, `scripts/build-packages*.sh`,
-  el pin/contrato de `verify-arch-snapshot`, `dependencies.lock`, `Makefile` ni
+- `scripts/build-packages.sh` consume este lock y verifica la imagen real antes
+  de cada build `snapshot-experimental`; no modifica `scripts/build-iso.sh`, el
+  pin/contrato de `verify-arch-snapshot`, `dependencies.lock`, `Makefile` ni
   CI. La imagen preinstala las herramientas fijadas que el builder funcional
   instalaría desde el snapshot; el inner sigue usando el `pacman.conf` montado
   y su keyring fijado.

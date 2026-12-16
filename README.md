@@ -119,10 +119,15 @@ escritura a `out/`, evalúa PKGBUILDs solo como `builder` y las dependencias se
 preinstalan como root antes del build no root con `--no-new-privileges=yes`. La
 persistencia en `/out` ajusta ownership/permisos solo en los caminos
 escribibles del build y no atraviesa los montajes `:ro` internos. El contenedor
-requiere una imagen builder local que incluya `python3` (la `archlinux:latest`
-stock no lo trae; el inner falla cerrado con un preflight explícito y se
-requiere una imagen experimental derivada con `python3`, sin publicar). Los
-modos
+requiere la imagen builder local fijada por
+`builder-image/builder-image.lock.json` (`zankouria-builder:2026-12-16-v1`, ID
+`sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1`,
+definición `dd11b883…`, plataforma `linux/amd64` y 219 paquetes/toolchain
+verificados por `builder-image/verify-image.py --locked-local-image`; la
+`archlinux:latest` stock no trae `python3` y ya no es default ni fallback
+silencioso). Opcionalmente `ZANKOURIA_BUILDER_OCI_ARCHIVE` verifica el archivo
+OCI local (SHA-256/manifiesto/config/layers) contra el lock; la imagen es local
+y no se publica en registry. Los modos
 `release-candidate` y `production-release` fallan cerrado mientras no exista la
 cadena de confianza aprobada (ZK-030/ZK-007); `release_ready=false` nunca
 autoriza producción. La prueba explícita

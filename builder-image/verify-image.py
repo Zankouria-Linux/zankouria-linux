@@ -106,6 +106,172 @@ def compute_definition_sha(lock: dict, containerfile_bytes: bytes) -> str:
     return sha256_bytes(containerfile_bytes + b"\n" + canonical_json(core))
 
 
+def require_digest(value, label: str) -> str:
+    if not isinstance(value, str) or not DIGEST_RE.fullmatch(value):
+        fail(f"lock alterado: {label} debe ser sha256:<64 hex>")
+    return value
+
+
+def require_sha256(value, label: str) -> str:
+    if not isinstance(value, str) or not HEX64.fullmatch(value):
+        fail(f"lock alterado: {label} debe ser SHA-256 hex de 64 caracteres")
+    return value
+
+
+def require_positive_int(value, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        fail(f"lock alterado: {label} debe ser entero positivo")
+    return value
+
+
+def expected_labels(lock: dict, definition_sha: str) -> dict:
+    return {
+        "org.zankouria.builder-image.name": lock["image"]["name"],
+        "org.zankouria.builder-image.version": lock["image"]["version"],
+        "org.zankouria.builder-image.experimental": "true",
+        "org.zankouria.builder-image.release-ready": "false",
+        "org.zankouria.builder-image.base-digest": lock["base_image"]["digest"],
+        "org.zankouria.builder-image.snapshot-id": lock["snapshot"]["arch_snapshot_id"],
+        "org.zankouria.builder-image.definition-sha256": definition_sha,
+    }
+
+
+def expected_env_map(lock: dict) -> dict:
+    return {
+        "LC_ALL": lock["environment"]["LC_ALL"],
+        "LANG": lock["environment"]["LANG"],
+        "TZ": lock["environment"]["TZ"],
+        "SOURCE_DATE_EPOCH": str(lock["environment"]["SOURCE_DATE_EPOCH"]),
+        "HOME": lock["environment"]["HOME"],
+    }
+
+
+def verify_operational_metadata(lock: dict, definition_sha: str) -> dict:
+    result = lock.get("build_result")
+    if not isinstance(result, dict):
+        fail("lock alterado: falta build_result con la identidad operativa de la imagen")
+    if result.get("status") != "local-built-not-published":
+        fail("lock alterado: build_result.status inesperado")
+    for flag, expected in (("local_only", True), ("published", False), ("registry_pushed", False)):
+        if result.get(flag) is not expected:
+            fail(f"lock alterado: build_result.{flag} debe ser {str(expected).lower()}")
+    if result.get("tag") != lock["image"]["tag"]:
+        fail("lock alterado: build_result.tag no coincide con image.tag")
+    if result.get("definition_sha256") != definition_sha:
+        fail("lock alterado: build_result.definition_sha256 no coincide con la definición calculada")
+    image_id = require_digest(result.get("image_id"), "build_result.image_id")
+    if result.get("image_id_role") != "oci-config-digest-and-docker-image-id":
+        fail("lock alterado: build_result.image_id_role inesperado")
+    if result.get("repo_digests") != []:
+        fail("lock alterado: build_result.repo_digests debe estar vacío (imagen local, sin registry)")
+    if result.get("config_user") not in ("", "root"):
+        fail("lock alterado: build_result.config_user inesperado")
+    require_positive_int(result.get("size_bytes"), "build_result.size_bytes")
+    if not isinstance(result.get("created"), str) or not result["created"]:
+        fail("lock alterado: build_result.created inválido")
+    layers = result.get("layers")
+    if not isinstance(layers, list) or not layers:
+        fail("lock alterado: build_result.layers debe ser lista no vacía")
+    for index, digest in enumerate(layers):
+        require_digest(digest, f"build_result.layers[{index}]")
+
+    oci = result.get("oci_export")
+    if not isinstance(oci, dict):
+        fail("lock alterado: falta build_result.oci_export")
+    if oci.get("published") is not False:
+        fail("lock alterado: oci_export.published debe ser false")
+    if not isinstance(oci.get("format"), str) or not oci["format"]:
+        fail("lock alterado: oci_export.format inválido")
+    if not isinstance(oci.get("path"), str) or not oci["path"]:
+        fail("lock alterado: oci_export.path inválido")
+    require_sha256(oci.get("sha256"), "oci_export.sha256")
+    require_positive_int(oci.get("size_bytes"), "oci_export.size_bytes")
+    if oci.get("layout_version") != "1.0.0":
+        fail("lock alterado: oci_export.layout_version debe ser 1.0.0")
+    if oci.get("platform") != lock["image"]["platform"]:
+        fail("lock alterado: oci_export.platform no coincide con image.platform")
+    if oci.get("manifest_media_type") != "application/vnd.oci.image.manifest.v1+json":
+        fail("lock alterado: oci_export.manifest_media_type inesperado")
+    require_digest(oci.get("manifest_digest"), "oci_export.manifest_digest")
+    require_positive_int(oci.get("manifest_size"), "oci_export.manifest_size")
+    if oci.get("config_media_type") != "application/vnd.oci.image.config.v1+json":
+        fail("lock alterado: oci_export.config_media_type inesperado")
+    config_digest = require_digest(oci.get("config_digest"), "oci_export.config_digest")
+    if config_digest != image_id:
+        fail("lock alterado: oci_export.config_digest no coincide con build_result.image_id")
+    require_positive_int(oci.get("config_size"), "oci_export.config_size")
+    if not isinstance(oci.get("index_annotations"), dict) or not oci["index_annotations"]:
+        fail("lock alterado: oci_export.index_annotations inválido")
+    descriptors = oci.get("layer_descriptors")
+    if not isinstance(descriptors, list) or len(descriptors) != len(layers):
+        fail("lock alterado: oci_export.layer_descriptors no coincide con build_result.layers")
+    for index, descriptor in enumerate(descriptors):
+        if not isinstance(descriptor, dict) or set(descriptor) != {"media_type", "digest", "size_bytes"}:
+            fail(f"lock alterado: oci_export.layer_descriptors[{index}] inválido")
+        if descriptor["media_type"] != "application/vnd.oci.image.layer.v1.tar":
+            fail(f"lock alterado: oci_export.layer_descriptors[{index}].media_type inesperado")
+        require_digest(descriptor["digest"], f"oci_export.layer_descriptors[{index}].digest")
+        require_positive_int(descriptor["size_bytes"], f"oci_export.layer_descriptors[{index}].size_bytes")
+        if descriptor["digest"] != layers[index]:
+            fail(f"lock alterado: oci_export.layer_descriptors[{index}].digest != build_result.layers[{index}]")
+    docker_manifest = oci.get("docker_archive_manifest")
+    if not isinstance(docker_manifest, dict):
+        fail("lock alterado: falta oci_export.docker_archive_manifest")
+    if docker_manifest.get("config_path") != "blobs/sha256/" + image_id.split(":", 1)[1]:
+        fail("lock alterado: oci_export.docker_archive_manifest.config_path incoherente")
+    if docker_manifest.get("repo_tags") != [lock["image"]["tag"]]:
+        fail("lock alterado: oci_export.docker_archive_manifest.repo_tags incoherente")
+    expected_layer_paths = ["blobs/sha256/" + d.split(":", 1)[1] for d in layers]
+    if docker_manifest.get("layer_paths") != expected_layer_paths:
+        fail("lock alterado: oci_export.docker_archive_manifest.layer_paths incoherente")
+
+    artifacts = result.get("definition_artifacts")
+    if not isinstance(artifacts, dict):
+        fail("lock alterado: falta build_result.definition_artifacts")
+    expected_files = {
+        "containerfile_sha256": HERE / "Containerfile",
+        "pacman_conf_sha256": HERE / "pacman.conf",
+        "packages_sha256_file_sha256": HERE / "packages.sha256",
+        "build_image_sh_sha256": HERE / "build-image.sh",
+        "verify_image_py_sha256": Path(__file__).resolve(),
+    }
+    for key, path in expected_files.items():
+        recorded = require_sha256(artifacts.get(key), f"definition_artifacts.{key}")
+        if not path.is_file() or path.is_symlink():
+            fail(f"lock/definición: falta archivo regular {path.name}")
+        actual = sha256_file(path)
+        if actual != recorded:
+            fail(
+                f"lock alterado o script no coincide con definition_artifacts.{key}: "
+                f"{actual} != {recorded}"
+            )
+    if artifacts["containerfile_sha256"] != lock["definition"]["containerfile_sha256"]:
+        fail("lock alterado: definition_artifacts.containerfile_sha256 incoherente")
+    if artifacts["pacman_conf_sha256"] != lock["definition"]["pacman_conf_sha256"]:
+        fail("lock alterado: definition_artifacts.pacman_conf_sha256 incoherente")
+    if artifacts["packages_sha256_file_sha256"] != lock["definition"]["packages_sha256_file_sha256"]:
+        fail("lock alterado: definition_artifacts.packages_sha256_file_sha256 incoherente")
+
+    tools = result.get("verification_tools")
+    if not isinstance(tools, dict):
+        fail("lock alterado: falta build_result.verification_tools")
+    if tools.get("kind") != "zankouria.builder-image.lock-verifier":
+        fail("lock alterado: verification_tools.kind inesperado")
+    if tools.get("script") != "builder-image/verify-image.py":
+        fail("lock alterado: verification_tools.script inesperado")
+    if tools.get("mode") != "--locked-local-image" or tools.get("oci_mode") != "--oci-archive":
+        fail("lock alterado: verification_tools.mode/oci_mode inesperados")
+    return {
+        "image_id": image_id,
+        "tag": result["tag"],
+        "platform": oci["platform"],
+        "manifest_digest": oci["manifest_digest"],
+        "config_digest": config_digest,
+        "layers": layers,
+        "definition_artifacts": sorted(expected_files),
+    }
+
+
 def verify_static(lock: dict, snapshot_dir: Path | None = None) -> dict:
     checks: dict[str, object] = {}
     containerfile_bytes = CONTAINERFILE_PATH.read_bytes()
@@ -144,6 +310,10 @@ def verify_static(lock: dict, snapshot_dir: Path | None = None) -> dict:
     if not HEX64.fullmatch(defn["definition_sha256"]):
         fail("definition.definition_sha256 no es SHA-256 hex")
     checks["definition_sha256"] = computed_definition
+
+    # Operational lock metadata: local source, immutable image identity, OCI
+    # digests and hashes of the recipe scripts used to produce/verify it.
+    verify_operational_metadata(lock, computed_definition)
 
     # Environment, build args, labels, builder user and installation steps.
     env = lock["environment"]
@@ -851,19 +1021,553 @@ def verify_runtime(
     return {"ok": True, "image": meta, "runtime": checks}
 
 
+def docker_inspect_json(ref: str) -> dict:
+    try:
+        res = subprocess.run(
+            ["docker", "image", "inspect", ref],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except FileNotFoundError:
+        fail("docker no está instalado")
+    except subprocess.TimeoutExpired:
+        fail(f"docker image inspect agotó el tiempo para {ref}")
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip()
+        fail(
+            f"La imagen builder fijada no está presente localmente: {ref} "
+            f"(se rechaza pull implícito; cárgala desde el archivo OCI local o revisa el lock): {detail}"
+        )
+    try:
+        data = json.loads(res.stdout)
+        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+            fail(f"docker image inspect devolvió un JSON inesperado para {ref}")
+        return data[0]
+    except VerifyError:
+        raise
+    except Exception as exc:
+        fail(f"docker image inspect JSON inválido para {ref}: {exc}")
+
+
+def locked_probe_script(expected: dict) -> str:
+    template = r'''
+import hashlib, json, os, platform, pwd, shutil, subprocess
+
+EXPECTED = json.loads(__import__("base64").b64decode("__EXPECTED_B64__").decode("utf-8"))
+out = {}
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def run(cmd, timeout=20):
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        return {"rc": p.returncode, "stdout": p.stdout.strip(), "stderr": p.stderr.strip()}
+    except FileNotFoundError as exc:
+        return {"rc": 127, "stdout": "", "stderr": str(exc)}
+    except subprocess.TimeoutExpired:
+        return {"rc": 124, "stdout": "", "stderr": "timeout"}
+
+out["machine"] = platform.machine()
+out["env"] = {k: os.environ.get(k) for k in ("LC_ALL", "LANG", "TZ", "SOURCE_DATE_EPOCH", "HOME")}
+res = run(["python3", "--version"])
+out["python_version"] = (res["stdout"] or res["stderr"]).splitlines()[0] if (res["stdout"] or res["stderr"]) else ""
+res = run(["makepkg", "--version"])
+out["makepkg_version"] = (res["stdout"] or res["stderr"]).splitlines()[0] if (res["stdout"] or res["stderr"]) else ""
+res = run(["pacman", "-Q"])
+out["pacman_q_rc"] = res["rc"]
+packages = {}
+for line in res["stdout"].splitlines():
+    parts = line.split()
+    if len(parts) == 2:
+        packages[parts[0]] = parts[1]
+out["packages"] = packages
+out["hashes"] = {
+    "pacman_conf": sha256_file("/etc/pacman.conf") if os.path.isfile("/etc/pacman.conf") else None,
+    "packages_sha256": sha256_file("/usr/share/zankouria/builder-image/packages.sha256") if os.path.isfile("/usr/share/zankouria/builder-image/packages.sha256") else None,
+    "makepkg_conf": sha256_file("/etc/makepkg.conf") if os.path.isfile("/etc/makepkg.conf") else None,
+}
+out["missing_tools"] = [name for name in EXPECTED["required_tools"] if shutil.which(name) is None]
+try:
+    pw = pwd.getpwnam("builder")
+    out["builder_user"] = {"exists": True, "uid": pw.pw_uid, "gid": pw.pw_gid, "home": pw.pw_dir, "shell": pw.pw_shell, "password_field": next((line.split(":")[1] for line in open("/etc/shadow", encoding="utf-8") if line.startswith("builder:")), None)}
+except KeyError:
+    out["builder_user"] = {"exists": False}
+out["sudo_present"] = shutil.which("sudo") is not None
+print(json.dumps(out, sort_keys=True))
+'''
+    import base64
+
+    encoded = base64.b64encode(json.dumps(expected, sort_keys=True).encode("utf-8")).decode("ascii")
+    return template.replace("__EXPECTED_B64__", encoded)
+
+
+def verify_locked_runtime_probe(lock: dict) -> dict:
+    result = lock["build_result"]
+    image_id = result["image_id"]
+    expected = {
+        "required_tools": lock["required_tools"],
+        "packages": {entry["name"]: entry["version"] for entry in lock["packages"]},
+        "toolchain": lock["toolchain"],
+        "environment": lock["environment"],
+        "hashes": {
+            "pacman_conf": lock["pacman_conf"]["sha256"],
+            "packages_sha256": lock["packages_sha256"]["sha256"],
+            "makepkg_conf": lock["toolchain"]["makepkg_conf_sha256"],
+        },
+    }
+    script = locked_probe_script(expected)
+    try:
+        res = subprocess.run(
+            [
+                "docker", "run", "--rm", "--network", "none", "--pull=never",
+                image_id, "python3", "-c", script,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+    except FileNotFoundError:
+        fail("docker no está instalado")
+    except subprocess.TimeoutExpired:
+        fail("el sondeo de toolchain dentro de la imagen fijada agotó el tiempo")
+    if res.returncode != 0:
+        fail(
+            "falló el sondeo de toolchain/versiones dentro de la imagen fijada "
+            f"(rc={res.returncode}): {(res.stderr or res.stdout)[-2000:]}"
+        )
+    try:
+        data = json.loads(res.stdout)
+    except Exception as exc:
+        fail(f"sondeo de imagen fijada devolvió JSON inválido: {exc}: {res.stdout[-1000:]}")
+    if not isinstance(data, dict):
+        fail("sondeo de imagen fijada no devolvió objeto JSON")
+
+    platform_parts = lock["image"]["platform"].split("/")
+    expected_machine = {"amd64": "x86_64"}.get(platform_parts[-1])
+    if data.get("machine") != expected_machine:
+        fail(f"arquitectura runtime inesperada: {data.get('machine')!r} != {expected_machine!r}")
+    expected_env = expected_env_map(lock)
+    for key, value in expected_env.items():
+        if data.get("env", {}).get(key) != value:
+            fail(f"entorno runtime {key}: {data.get('env', {}).get(key)!r} != {value!r}")
+    py_expected = f"Python {lock['toolchain']['python']['binary_version']}"
+    if data.get("python_version") != py_expected:
+        fail(f"python3 --version en imagen: {data.get('python_version')!r} != {py_expected!r}")
+    if data.get("makepkg_version") != lock["toolchain"]["makepkg"]["version_line"]:
+        fail(
+            f"makepkg --version en imagen: {data.get('makepkg_version')!r} != "
+            f"{lock['toolchain']['makepkg']['version_line']!r}"
+        )
+    if data.get("pacman_q_rc") != 0:
+        fail("pacman -Q falló dentro de la imagen fijada")
+    installed = data.get("packages")
+    if not isinstance(installed, dict):
+        fail("sondeo sin mapa de paquetes instalados")
+    expected_packages = expected["packages"]
+    if set(installed) != set(expected_packages):
+        missing = sorted(set(expected_packages) - set(installed))[:10]
+        extra = sorted(set(installed) - set(expected_packages))[:10]
+        fail(f"conjunto de paquetes instalados difiere del lock: faltan={missing} sobran={extra}")
+    mismatched = [
+        f"{name}: {installed.get(name)} != {version}"
+        for name, version in expected_packages.items()
+        if installed.get(name) != version
+    ]
+    if mismatched:
+        fail("toolchain/paquetes alterados en la imagen fijada: " + "; ".join(mismatched[:20]))
+    if "sudo" in installed:
+        fail("sudo no debe estar instalado en la imagen fijada")
+    for key, expected_hash in expected["hashes"].items():
+        actual = data.get("hashes", {}).get(key)
+        if actual != expected_hash:
+            fail(f"hash en imagen {key}: {actual} != {expected_hash}")
+    if data.get("missing_tools"):
+        fail(f"herramientas requeridas ausentes en la imagen fijada: {data['missing_tools']}")
+    builder = data.get("builder_user", {})
+    if not builder.get("exists"):
+        fail("usuario builder ausente en la imagen fijada")
+    bu = lock["builder_user"]
+    for field in ("uid", "gid", "home", "shell"):
+        if builder.get(field) != bu[field]:
+            fail(f"builder {field} en imagen: {builder.get(field)!r} != {bu[field]!r}")
+    if not str(builder.get("password_field", "")).startswith("!"):
+        fail("contraseña de builder no está bloqueada en la imagen fijada")
+    if data.get("sudo_present"):
+        fail("sudo no debe existir en la imagen fijada")
+    return {
+        "machine": data["machine"],
+        "python_version": data["python_version"],
+        "makepkg_version": data["makepkg_version"],
+        "installed_packages": len(installed),
+        "pacman_conf_sha256": data["hashes"]["pacman_conf"],
+        "packages_sha256": data["hashes"]["packages_sha256"],
+        "makepkg_conf_sha256": data["hashes"]["makepkg_conf"],
+        "builder_uid": builder["uid"],
+        "builder_gid": builder["gid"],
+    }
+
+
+def verify_locked_local_image(
+    lock: dict,
+    definition_sha: str,
+    image_ref: str | None = None,
+    oci_archive: str | None = None,
+) -> dict:
+    result = lock["build_result"]
+    tag = lock["image"]["tag"]
+    image_id = result["image_id"]
+    if image_ref is None or image_ref == "":
+        ref = tag
+    elif image_ref in (tag, image_id):
+        ref = image_ref
+    else:
+        fail(
+            f"la imagen solicitada {image_ref!r} no coincide con la imagen fijada por el lock "
+            f"({tag} / {image_id}); no se permite sustituirla ni hacer fallback a otra imagen"
+        )
+    inspect = docker_inspect_json(ref)
+    inspected_id = inspect.get("Id")
+    if inspected_id != image_id:
+        fail(
+            f"ID/digest de imagen no coincide con el lock: {inspected_id!r} != {image_id!r} "
+            f"(ref={ref})"
+        )
+    platform_parts = lock["image"]["platform"].split("/")
+    if len(platform_parts) != 2:
+        fail(f"image.platform inválido en lock: {lock['image']['platform']!r}")
+    expected_os, expected_arch = platform_parts
+    if inspect.get("Os") != expected_os or inspect.get("Architecture") != expected_arch:
+        fail(
+            "plataforma/arquitectura de imagen no coincide con el lock: "
+            f"{inspect.get('Os')}/{inspect.get('Architecture')} != {lock['image']['platform']}"
+        )
+    config = inspect.get("Config")
+    if not isinstance(config, dict):
+        fail("docker image inspect sin Config")
+    labels = config.get("Labels") or {}
+    for key, value in expected_labels(lock, definition_sha).items():
+        if labels.get(key) != value:
+            fail(f"label {key} en imagen: {labels.get(key)!r} != {value!r}")
+    if config.get("User", "") != result.get("config_user", ""):
+        fail(
+            f"Config.User en imagen: {config.get('User', '')!r} != "
+            f"{result.get('config_user', '')!r}"
+        )
+    env_map = {}
+    for item in config.get("Env", []) or []:
+        if isinstance(item, str) and "=" in item:
+            key, value = item.split("=", 1)
+            env_map[key] = value
+    for key, value in expected_env_map(lock).items():
+        if env_map.get(key) != value:
+            fail(f"Config.Env[{key}] en imagen: {env_map.get(key)!r} != {value!r}")
+    rootfs = inspect.get("RootFS")
+    if not isinstance(rootfs, dict) or rootfs.get("Type") != "layers":
+        fail("RootFS de imagen inválido o sin Type=layers")
+    if rootfs.get("Layers") != result["layers"]:
+        fail(
+            "diffIDs/layers RootFS de imagen no coinciden con el lock: "
+            f"{rootfs.get('Layers')!r} != {result['layers']!r}"
+        )
+    if inspect.get("Created") != result["created"]:
+        fail(f"Created de imagen: {inspect.get('Created')!r} != {result['created']!r}")
+    if inspect.get("RepoDigests", []) != result["repo_digests"]:
+        fail(
+            f"RepoDigests de imagen {inspect.get('RepoDigests')!r} != "
+            f"{result['repo_digests']!r} (la imagen es local, sin registry)"
+        )
+    tags = inspect.get("RepoTags")
+    if tags is not None and not isinstance(tags, list):
+        fail("RepoTags de imagen inválido")
+    if ref == tag and tags is not None and tag not in tags:
+        fail(f"la imagen inspeccionada por {tag} no declara ese tag: {tags!r}")
+
+    oci_summary = None
+    if oci_archive:
+        oci_summary = verify_oci_archive(lock, definition_sha, Path(oci_archive))
+    runtime = verify_locked_runtime_probe(lock)
+    return {
+        "ok": True,
+        "mode": "locked-local-image",
+        "image_ref": ref,
+        "tag": tag,
+        "image_id": image_id,
+        "config_digest": result["oci_export"]["config_digest"],
+        "manifest_digest": result["oci_export"]["manifest_digest"],
+        "definition_sha256": definition_sha,
+        "platform": lock["image"]["platform"],
+        "layers": result["layers"],
+        "local_only": True,
+        "published": False,
+        "repo_digests": [],
+        "runtime_probe": runtime,
+        "oci_archive": oci_summary,
+    }
+
+
+def tar_member_map(tar: "tarfile.TarFile") -> dict:
+    members: dict[str, "tarfile.TarInfo"] = {}
+    for member in tar.getmembers():
+        name = member.name
+        parts = name.split("/")
+        if name.startswith("/") or "\\" in name or any(part in ("", ".", "..") for part in parts if part != ""):
+            if name not in ("", "."):
+                fail(f"archivo OCI: ruta de miembro insegura: {name!r}")
+        if member.isdir():
+            continue
+        if not member.isfile():
+            fail(f"archivo OCI: miembro no regular no permitido: {name!r}")
+        if name in members:
+            fail(f"archivo OCI: miembro duplicado: {name!r}")
+        members[name] = member
+    return members
+
+
+def read_tar_bytes(tar: "tarfile.TarFile", member: "tarfile.TarInfo", label: str) -> bytes:
+    handle = tar.extractfile(member)
+    if handle is None:
+        fail(f"archivo OCI: no se pudo leer {label}")
+    return handle.read()
+
+
+def verify_oci_archive(lock: dict, definition_sha: str, archive: Path) -> dict:
+    result = lock["build_result"]
+    oci = result["oci_export"]
+    if not archive.exists() and not archive.is_symlink():
+        fail(f"archivo OCI inexistente: {archive}")
+    if archive.is_symlink() or not archive.is_file():
+        fail(f"archivo OCI no es archivo regular (no symlink): {archive}")
+    archive_real = archive.resolve()
+    actual_size = archive_real.stat().st_size
+    if actual_size != oci["size_bytes"]:
+        fail(
+            f"tamaño del archivo OCI no coincide con el lock: {actual_size} != {oci['size_bytes']}"
+        )
+    actual_sha = sha256_file(archive_real)
+    if actual_sha != oci["sha256"]:
+        fail(
+            "SHA-256 del archivo OCI no coincide con el lock: "
+            f"{actual_sha} != {oci['sha256']}"
+        )
+
+    import tarfile
+
+    try:
+        tar = tarfile.open(archive_real, mode="r:*")
+    except Exception as exc:
+        fail(f"archivo OCI inválido/no tar: {exc}")
+    with tar:
+        members = tar_member_map(tar)
+        for required in ("oci-layout", "index.json", "manifest.json"):
+            if required not in members:
+                fail(f"archivo OCI: falta miembro obligatorio {required}")
+        layout_raw = read_tar_bytes(tar, members["oci-layout"], "oci-layout")
+        try:
+            layout = json.loads(layout_raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+        except VerifyError:
+            raise
+        except Exception as exc:
+            fail(f"archivo OCI: oci-layout JSON inválido: {exc}")
+        if layout != {"imageLayoutVersion": oci["layout_version"]}:
+            fail(f"archivo OCI: oci-layout inesperado: {layout!r}")
+        try:
+            index = json.loads(
+                read_tar_bytes(tar, members["index.json"], "index.json").decode("utf-8"),
+                object_pairs_hook=no_duplicates,
+            )
+        except VerifyError:
+            raise
+        except Exception as exc:
+            fail(f"archivo OCI: index.json JSON inválido: {exc}")
+        manifests = index.get("manifests") if isinstance(index, dict) else None
+        if index.get("schemaVersion") != 2 or not isinstance(manifests, list) or len(manifests) != 1:
+            fail("archivo OCI: index.json debe tener schemaVersion=2 y un único manifiesto")
+        manifest_entry = manifests[0]
+        if not isinstance(manifest_entry, dict):
+            fail("archivo OCI: entrada de manifiesto inválida en index.json")
+        expected_entry = {
+            "mediaType": oci["manifest_media_type"],
+            "digest": oci["manifest_digest"],
+            "size": oci["manifest_size"],
+            "annotations": oci["index_annotations"],
+        }
+        for key, value in expected_entry.items():
+            if manifest_entry.get(key) != value:
+                fail(
+                    f"archivo OCI: index.json manifest[{key}] no coincide con lock: "
+                    f"{manifest_entry.get(key)!r} != {value!r}"
+                )
+        expected_manifest_hex = oci["manifest_digest"].split(":", 1)[1]
+        manifest_name = "blobs/sha256/" + expected_manifest_hex
+        if manifest_name not in members:
+            fail(f"archivo OCI: falta blob de manifiesto {manifest_name}")
+        manifest_raw = read_tar_bytes(tar, members[manifest_name], manifest_name)
+        if len(manifest_raw) != oci["manifest_size"] or sha256_bytes(manifest_raw) != expected_manifest_hex:
+            fail("archivo OCI: digest/tamaño del blob de manifiesto no coincide con el lock")
+        try:
+            manifest = json.loads(manifest_raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+        except VerifyError:
+            raise
+        except Exception as exc:
+            fail(f"archivo OCI: manifiesto JSON inválido: {exc}")
+        if manifest.get("schemaVersion") != 2 or manifest.get("mediaType") != oci["manifest_media_type"]:
+            fail("archivo OCI: manifiesto con schemaVersion/mediaType inesperados")
+        config_entry = manifest.get("config")
+        if not isinstance(config_entry, dict) or config_entry != {
+            "mediaType": oci["config_media_type"],
+            "digest": oci["config_digest"],
+            "size": oci["config_size"],
+        }:
+            fail("archivo OCI: descriptor de config no coincide con el lock")
+        layer_entries = []
+        for descriptor in oci["layer_descriptors"]:
+            layer_entries.append(
+                {
+                    "mediaType": descriptor["media_type"],
+                    "digest": descriptor["digest"],
+                    "size": descriptor["size_bytes"],
+                }
+            )
+        if manifest.get("layers") != layer_entries:
+            fail("archivo OCI: layers del manifiesto no coinciden con el lock")
+
+        config_hex = oci["config_digest"].split(":", 1)[1]
+        config_name = "blobs/sha256/" + config_hex
+        if config_name not in members:
+            fail(f"archivo OCI: falta blob de config {config_name}")
+        config_raw = read_tar_bytes(tar, members[config_name], config_name)
+        if len(config_raw) != oci["config_size"] or sha256_bytes(config_raw) != config_hex:
+            fail("archivo OCI: digest/tamaño del blob de config no coincide con el lock")
+        try:
+            config = json.loads(config_raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+        except VerifyError:
+            raise
+        except Exception as exc:
+            fail(f"archivo OCI: config JSON inválido: {exc}")
+        expected_os, expected_arch = oci["platform"].split("/", 1)
+        if config.get("architecture") != expected_arch or config.get("os") != expected_os:
+            fail(
+                f"archivo OCI: plataforma de config {config.get('os')}/{config.get('architecture')} "
+                f"!= {oci['platform']}"
+            )
+        cfg = config.get("config")
+        if not isinstance(cfg, dict):
+            fail("archivo OCI: config sin sección config")
+        labels = cfg.get("Labels") or {}
+        for key, value in expected_labels(lock, definition_sha).items():
+            if labels.get(key) != value:
+                fail(f"archivo OCI: label {key} {labels.get(key)!r} != {value!r}")
+        if cfg.get("User", "") != result.get("config_user", ""):
+            fail(f"archivo OCI: User {cfg.get('User', '')!r} != {result.get('config_user', '')!r}")
+        env_map = {}
+        for item in cfg.get("Env", []) or []:
+            if isinstance(item, str) and "=" in item:
+                key, value = item.split("=", 1)
+                env_map[key] = value
+        for key, value in expected_env_map(lock).items():
+            if env_map.get(key) != value:
+                fail(f"archivo OCI: Env[{key}] {env_map.get(key)!r} != {value!r}")
+        rootfs = config.get("rootfs")
+        if not isinstance(rootfs, dict) or rootfs.get("type") != "layers":
+            fail("archivo OCI: config.rootfs inválido")
+        if rootfs.get("diff_ids") != result["layers"]:
+            fail("archivo OCI: rootfs.diff_ids no coincide con los layers del lock")
+
+        for descriptor in oci["layer_descriptors"]:
+            layer_hex = descriptor["digest"].split(":", 1)[1]
+            layer_name = "blobs/sha256/" + layer_hex
+            if layer_name not in members:
+                fail(f"archivo OCI: falta blob de capa {layer_name}")
+            member = members[layer_name]
+            if member.size != descriptor["size_bytes"]:
+                fail(
+                    f"archivo OCI: tamaño de capa {descriptor['digest']} no coincide: "
+                    f"{member.size} != {descriptor['size_bytes']}"
+                )
+            handle = tar.extractfile(member)
+            if handle is None:
+                fail(f"archivo OCI: no se pudo leer capa {layer_name}")
+            digest = hashlib.sha256()
+            while True:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    break
+                digest.update(chunk)
+            if digest.hexdigest() != layer_hex:
+                fail(f"archivo OCI: SHA-256 de capa {descriptor['digest']} no coincide con el blob")
+
+        try:
+            docker_manifest = json.loads(
+                read_tar_bytes(tar, members["manifest.json"], "manifest.json").decode("utf-8"),
+                object_pairs_hook=no_duplicates,
+            )
+        except VerifyError:
+            raise
+        except Exception as exc:
+            fail(f"archivo OCI: manifest.json inválido: {exc}")
+        if not isinstance(docker_manifest, list) or len(docker_manifest) != 1 or not isinstance(docker_manifest[0], dict):
+            fail("archivo OCI: manifest.json (docker save) debe contener una entrada")
+        dm = docker_manifest[0]
+        expected_dm = oci["docker_archive_manifest"]
+        if dm.get("Config") != expected_dm["config_path"]:
+            fail("archivo OCI: manifest.json Config no coincide con el lock")
+        if dm.get("RepoTags") != expected_dm["repo_tags"]:
+            fail("archivo OCI: manifest.json RepoTags no coincide con el lock")
+        if dm.get("Layers") != expected_dm["layer_paths"]:
+            fail("archivo OCI: manifest.json Layers no coincide con el lock")
+
+    return {
+        "ok": True,
+        "archive": str(archive),
+        "sha256": actual_sha,
+        "size_bytes": actual_size,
+        "layout_version": oci["layout_version"],
+        "platform": oci["platform"],
+        "manifest_digest": oci["manifest_digest"],
+        "manifest_size": oci["manifest_size"],
+        "config_digest": oci["config_digest"],
+        "config_size": oci["config_size"],
+        "layers": result["layers"],
+        "local_only": True,
+        "published": False,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot-dir", help="snapshot-extended directory to verify against lock")
     parser.add_argument("--image", help="built Docker image tag to verify at runtime")
+    parser.add_argument("--locked-local-image", action="store_true", help="verify local Docker image against the operational lock (ID, config, layers, platform and runtime toolchain)")
+    parser.add_argument("--image-ref", help="local Docker tag/id to inspect in --locked-local-image mode (must match lock tag or image_id)")
+    parser.add_argument("--oci-archive", help="verify local OCI/docker-save archive against the lock (SHA-256, manifest/config/layer digests, platform)")
     parser.add_argument("--report", help="write JSON report to this path")
     args = parser.parse_args(argv)
 
     try:
+        if args.locked_local_image and args.image:
+            fail("--locked-local-image no se combina con --image (usa --image-ref)")
         lock = load_lock()
         snapshot_dir = Path(args.snapshot_dir) if args.snapshot_dir else None
         report = {"schema_version": "1.0", "kind": "zankouria.builder-image.verification"}
         static = verify_static(lock, snapshot_dir)
         report.update(static)
+        if args.locked_local_image:
+            locked = verify_locked_local_image(
+                lock,
+                static["definition_sha256"],
+                image_ref=args.image_ref,
+                oci_archive=args.oci_archive,
+            )
+            report["locked_local_image"] = locked
+        elif args.oci_archive:
+            locked = verify_oci_archive(lock, static["definition_sha256"], Path(args.oci_archive))
+            report["oci_archive"] = locked
         if args.image:
             runtime = verify_runtime(lock, args.image, snapshot_dir, static["definition_sha256"])
             report["runtime_verification"] = runtime
@@ -875,6 +1579,21 @@ def main(argv=None) -> int:
             "image": args.image,
             "report": args.report,
         }
+        if args.locked_local_image:
+            summary.update(
+                {
+                    "mode": "locked-local-image",
+                    "image_ref": locked["image_ref"],
+                    "tag": locked["tag"],
+                    "image_id": locked["image_id"],
+                    "config_digest": locked["config_digest"],
+                    "manifest_digest": locked["manifest_digest"],
+                    "platform": locked["platform"],
+                    "oci_archive": locked["oci_archive"],
+                }
+            )
+        elif args.oci_archive:
+            summary.update({"oci_archive": locked})
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
     except VerifyError as exc:
