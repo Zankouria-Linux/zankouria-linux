@@ -28,28 +28,56 @@ usage() {
     cat <<'EOF'
 Uso: scripts/build-packages.sh [--package NOMBRE]
 
-Variables relevantes (snapshot Arch definido por D; todas obligatorias en modo snapshot):
-  ZANKOURIA_ARCH_SNAPSHOT_ID       ID inmutable del snapshot (alias ZANKOURIA_SNAPSHOT_ID)
-  ZANKOURIA_ARCH_SNAPSHOT_DIR      Directorio del snapshot (montado en /arch-snapshot)
-  ZANKOURIA_ARCH_SNAPSHOT_LOCK     Ruta al arch-snapshot.lock (JSON validado en forma/coherencia)
+Modos (ZANKOURIA_BUILD_MODE; si se omite: snapshot-authenticated con snapshot
+o rolling-experimental con ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1):
+  rolling-experimental    Prueba con repos Arch rolling; exige
+                          ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 y se marca
+                          NON-REPRODUCIBLE/experimental. No es release.
+  snapshot-authenticated  Snapshot Arch D local verificado por
+                          verify-arch-snapshot (falla cerrado si falta).
+  release-candidate       Snapshot autenticado con dominio de producción,
+                          bundle offline completo e imagen fijada por digest.
+  release-production      Como release-candidate y además exige el descriptor
+                          de ancla release/trust/zankouria-production-root.json
+                          (hoy ausente por ZK-030; falla cerrado).
+
+Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapshot):
+  ZANKOURIA_ARCH_SNAPSHOT_ID       ID inmutable arch-x86_64-YYYY-MM-DD-<64 hex>
+                                   (alias ZANKOURIA_SNAPSHOT_ID)
+  ZANKOURIA_ARCH_SNAPSHOT_DIR      Directorio POSIX del snapshot montado en /arch-snapshot
+  ZANKOURIA_ARCH_SNAPSHOT_LOCK     Ruta al arch-snapshot.lock (esquema cerrado D)
+  ZANKOURIA_TRUST_DOMAIN           zankouria-test o zankouria-production; debe
+                                   coincidir con lock.trust_domain
   ZANKOURIA_PACMAN_CONF            pacman.conf renderizado del snapshot
                                    (alias PACMAN_CONF; por defecto <snapshot>/pacman.conf)
   ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1
-                                   Permite prueba experimental con repos rolling;
-                                   el resultado se marca NON-REPRODUCIBLE
+                                   Solo para rolling-experimental (no combinable
+                                   con variables de snapshot ni trust domain)
   ZANKOURIA_PACKAGES_DIR           Checkout fijado de zankouria-packages
   ZANKOURIA_BRANDING_DIR           Checkout fijado de zankouria-branding
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          Imagen builder (defecto archlinux:latest)
+  ZANKOURIA_BUILDER_IMAGE          Imagen builder (release exige @sha256:<64 hex>)
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
   ZANKOURIA_PACKAGER               Packager de .PKGINFO (defecto dev)
 
-La verificación criptográfica y de identidad del snapshot corresponde a
-verify-arch-snapshot/ZK-032 y a ZK-030; este script solo valida forma y
-coherencia del lock y la configuración pacman.
+verify-arch-snapshot es la interfaz D/ZK-032; este script exige el ejecutable en
+PATH y falla cerrado si no está disponible o no devuelve 0. No implementa la
+verificación criptográfica ni declara reproducibilidad de release.
 EOF
+}
+
+check_posix_fs() {
+    local path="$1" label="$2" fs fs_lower
+    [ -e "$path" ] || die "$label no existe: $path"
+    fs="$(stat -f -c '%T' "$path" 2>/dev/null || true)"
+    fs_lower="${fs,,}"
+    case "$fs_lower" in
+        *ntfs*|*0x7366746e*|*fuse*|*0x65735546*|*cifs*|smb*|*0xff534d42*|*0xfe534d42*|exfat*|*0x2011bab0*|vfat*|msdos*|umsdos*)
+            die "$label está en un filesystem no POSIX ($fs): $path"
+            ;;
+    esac
 }
 
 while [ "$#" -gt 0 ]; do
@@ -96,9 +124,7 @@ if [ -n "$ONLY_PACKAGE" ]; then
     esac
 fi
 
-key_needed=0
 if [ -z "$ONLY_PACKAGE" ] || [ "$ONLY_PACKAGE" = "zankouria-keyring" ]; then
-    key_needed=1
     [ -f "$DEV_KEY" ] || die "Falta la clave pública de desarrollo $DEV_KEY (material dev, no producción)"
 fi
 
@@ -107,7 +133,7 @@ if [ -f "$DEV_KEY" ]; then
     DEV_KEY_SHA="$(sha256sum "$DEV_KEY" | awk '{print $1}')"
 fi
 
-# Modo de repositorio Arch: snapshot fijado (D) o rolling explícitamente experimental.
+# Modo de build y variables de snapshot Arch (interfaz canónica D/A).
 SNAPSHOT_ID="${ZANKOURIA_ARCH_SNAPSHOT_ID:-${ZANKOURIA_SNAPSHOT_ID:-}}"
 if [ -n "${ZANKOURIA_ARCH_SNAPSHOT_ID:-}" ] && [ -n "${ZANKOURIA_SNAPSHOT_ID:-}" ] && \
    [ "$ZANKOURIA_ARCH_SNAPSHOT_ID" != "$ZANKOURIA_SNAPSHOT_ID" ]; then
@@ -116,39 +142,113 @@ fi
 SNAPSHOT_DIR="${ZANKOURIA_ARCH_SNAPSHOT_DIR:-}"
 SNAPSHOT_LOCK="${ZANKOURIA_ARCH_SNAPSHOT_LOCK:-}"
 SNAPSHOT_CONF="${ZANKOURIA_PACMAN_CONF:-${PACMAN_CONF:-}}"
+TRUST_DOMAIN="${ZANKOURIA_TRUST_DOMAIN:-}"
+REQUESTED_MODE="${ZANKOURIA_BUILD_MODE:-}"
+ALLOW_ROLLING="${ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL:-0}"
 SNAPSHOT_LABEL=""
 SNAPSHOT_LOCK_SHA256=""
+SNAPSHOT_MANIFEST_SHA256=""
+SNAPSHOT_CHECKSUMS_SHA256=""
+SNAPSHOT_CONF_SHA256=""
+SNAPSHOT_VERIFICATION_STATUS=""
+VERIFIER_SHA256=""
+VERIFIED_AT_UTC=""
 MODE=""
 
-validate_pacman_conf() {
-    local conf="$1" mode="$2"
-    if grep -vE '^[[:space:]]*#' "$conf" | grep -qiE 'TrustAll|SigLevel[^#]*\bNever\b'; then
-        die "pacman.conf no permitido ($conf): contiene TrustAll o SigLevel Never"
-    fi
-    if grep -vE '^[[:space:]]*#' "$conf" | grep -qE '@[A-Za-z0-9_./:+-]*[A-Za-z0-9_]@'; then
-        die "pacman.conf contiene marcadores @...@ sin renderizar: renderiza las rutas antes de usar el snapshot"
-    fi
-    if grep -vE '^[[:space:]]*#' "$conf" | grep -qiE '<PENDIENTE[^>]*>'; then
-        die "pacman.conf contiene marcadores <PENDIENTE...> sin renderizar"
-    fi
-    if [ "$mode" = "snapshot" ] && \
-       grep -vE '^[[:space:]]*#' "$conf" | grep -qiE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman\.d/mirrorlist'; then
-        die "El pacman.conf del snapshot no debe incluir /etc/pacman.d/mirrorlist (arch-nspawn lo sobrescribe); usa Server explícitos"
-    fi
-}
+snapshot_inputs_present=0
+if [ -n "$SNAPSHOT_ID" ] || [ -n "$SNAPSHOT_DIR" ] || [ -n "$SNAPSHOT_LOCK" ] || \
+   [ -n "$SNAPSHOT_CONF" ] || [ -n "${ZANKOURIA_SNAPSHOT_ID:-}" ]; then
+    snapshot_inputs_present=1
+fi
 
-validate_snapshot_lock() {
-    local lock="$1" expected_id="$2"
-    python3 - "$lock" "$expected_id" <<'PY'
+case "$ALLOW_ROLLING" in
+    0|1) ;;
+    *) die "ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL debe ser 0 o 1 (recibido: $ALLOW_ROLLING)" ;;
+esac
+
+if [ -n "$REQUESTED_MODE" ]; then
+    case "$REQUESTED_MODE" in
+        rolling-experimental|snapshot-authenticated|release-candidate|release-production)
+            MODE="$REQUESTED_MODE"
+            ;;
+        *) die "ZANKOURIA_BUILD_MODE desconocido: $REQUESTED_MODE (permitidos: rolling-experimental, snapshot-authenticated, release-candidate, release-production)" ;;
+    esac
+elif [ "$snapshot_inputs_present" -eq 1 ]; then
+    if [ "$ALLOW_ROLLING" = "1" ]; then
+        die "No se pueden combinar variables de snapshot con ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1"
+    fi
+    MODE="snapshot-authenticated"
+elif [ "$ALLOW_ROLLING" = "1" ]; then
+    MODE="rolling-experimental"
+else
+    die "No hay snapshot Arch definido ni modo rolling experimental. Define ZANKOURIA_ARCH_SNAPSHOT_ID/DIR/LOCK y ZANKOURIA_TRUST_DOMAIN, o exporta ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE/experimental)."
+fi
+
+check_posix_fs "$ROOT" "El árbol de trabajo Linux"
+
+case "$MODE" in
+    rolling-experimental)
+        [ "$ALLOW_ROLLING" = "1" ] || die "El modo rolling-experimental exige ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (resultado NON-REPRODUCIBLE/experimental)"
+        [ "$snapshot_inputs_present" -eq 0 ] || die "rolling-experimental no admite variables de snapshot Arch"
+        [ -z "$TRUST_DOMAIN" ] || die "ZANKOURIA_TRUST_DOMAIN no aplica en rolling-experimental; no se puede atribuir dominio de confianza a un build rolling"
+        SNAPSHOT_LABEL=""
+        ;;
+    snapshot-authenticated|release-candidate|release-production)
+        [ "$ALLOW_ROLLING" = "1" ] && die "El modo $MODE no admite ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1"
+        [ "$snapshot_inputs_present" -eq 1 ] || die "Faltan variables de snapshot Arch para el modo $MODE"
+        [ -n "$SNAPSHOT_ID" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_ID (o alias ZANKOURIA_SNAPSHOT_ID) en modo $MODE"
+        [[ "$SNAPSHOT_ID" =~ ^arch-x86_64-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{64}$ ]] || \
+            die "ZANKOURIA_ARCH_SNAPSHOT_ID no es un ID inmutable válido: $SNAPSHOT_ID (formato arch-x86_64-YYYY-MM-DD-<64 hex>)"
+        [ -n "$SNAPSHOT_DIR" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_DIR en modo $MODE"
+        [ -d "$SNAPSHOT_DIR" ] || die "ZANKOURIA_ARCH_SNAPSHOT_DIR no existe: $SNAPSHOT_DIR"
+        SNAPSHOT_DIR="$(cd "$SNAPSHOT_DIR" && pwd -P)"
+        check_posix_fs "$SNAPSHOT_DIR" "El snapshot Arch"
+        [ -n "$SNAPSHOT_LOCK" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_LOCK (ruta al arch-snapshot.lock) en modo $MODE"
+        [ -f "$SNAPSHOT_LOCK" ] || die "Falta arch-snapshot.lock: $SNAPSHOT_LOCK"
+        SNAPSHOT_LOCK="$(cd "$(dirname "$SNAPSHOT_LOCK")" && pwd -P)/$(basename "$SNAPSHOT_LOCK")"
+        if [ -z "$SNAPSHOT_CONF" ]; then
+            SNAPSHOT_CONF="$SNAPSHOT_DIR/pacman.conf"
+        fi
+        [ -f "$SNAPSHOT_CONF" ] || die "Falta pacman.conf de snapshot: $SNAPSHOT_CONF"
+        SNAPSHOT_CONF="$(cd "$(dirname "$SNAPSHOT_CONF")" && pwd -P)/$(basename "$SNAPSHOT_CONF")"
+        [ -n "$TRUST_DOMAIN" ] || die "Falta ZANKOURIA_TRUST_DOMAIN en modo $MODE (zankouria-test|zankouria-production)"
+        case "$TRUST_DOMAIN" in
+            zankouria-test|zankouria-production) ;;
+            upstream-arch)
+                die "ZANKOURIA_TRUST_DOMAIN='upstream-arch' es incompatible con el perfil de snapshot Zankouria; upstream-arch solo identifica repos/paquetes Arch upstream"
+                ;;
+            *)
+                die "ZANKOURIA_TRUST_DOMAIN desconocido: '$TRUST_DOMAIN' (permitidos: zankouria-test, zankouria-production)"
+                ;;
+        esac
+        if [ "$MODE" = "release-candidate" ] || [ "$MODE" = "release-production" ]; then
+            [ "$TRUST_DOMAIN" = "zankouria-production" ] || \
+                die "El dominio de confianza zankouria-test nunca se acepta para $MODE; se exige zankouria-production"
+            [[ "$IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || \
+                die "El modo $MODE exige ZANKOURIA_BUILDER_IMAGE fijada por digest (@sha256:<64 hex>); recibida: $IMAGE"
+        fi
+        if [ "$MODE" = "release-production" ]; then
+            ANCHOR_DESCRIPTOR="$ROOT/release/trust/zankouria-production-root.json"
+            [ -f "$ANCHOR_DESCRIPTOR" ] || \
+                die "release-production falla cerrado: falta descriptor de ancla $ANCHOR_DESCRIPTOR (ZK-030 pendiente; no se inventan claves ni se usa dominio test)"
+        fi
+
+        python3 - "$SNAPSHOT_LOCK" "$SNAPSHOT_ID" "$TRUST_DOMAIN" "$SNAPSHOT_CONF" "$SNAPSHOT_DIR" "$MODE" <<'PY'
+import datetime
+import hashlib
 import json
+import os
+import posixpath
 import re
 import sys
 
-lock_path, expected_id = sys.argv[1], sys.argv[2]
+lock_path, expected_id, expected_domain, conf_path, snapshot_dir, mode = sys.argv[1:7]
+ALLOWED_DOMAINS = {"zankouria-test", "zankouria-production"}
+RELEASE_MODES = {"release-candidate", "release-production"}
 
 
 def fail(message):
-    print(f"STOP: arch-snapshot.lock inválido: {message}", file=sys.stderr)
+    print(f"STOP: {message}", file=sys.stderr)
     raise SystemExit(1)
 
 
@@ -165,17 +265,46 @@ def no_duplicates(pairs):
     return result
 
 
-try:
-    with open(lock_path, encoding="utf-8") as fh:
-        lock = json.load(fh, object_pairs_hook=no_duplicates)
-except Exception as exc:
-    fail(f"JSON inválido ({exc})")
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-if not isinstance(lock, dict):
-    fail("debe ser un objeto JSON")
 
-pending_re = re.compile(r"<PENDIENTE[^>]*>", re.IGNORECASE)
-marker_re = re.compile(r"@[A-Za-z0-9_./:+-]*[A-Za-z0-9_]@")
+placeholder_re = re.compile(r"<[^<>]*>|@[A-Za-z0-9_./:+-]*[A-Za-z0-9_]@")
+pending_re = re.compile(r"\bPENDIENTE\b", re.IGNORECASE)
+HEX64_RE = re.compile(r"[0-9a-f]{64}")
+ID_RE = re.compile(r"^arch-x86_64-([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9a-f]{64})$")
+DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+TS_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+
+
+def has_placeholder(text):
+    return bool(placeholder_re.search(text) or pending_re.search(text))
+
+
+def load_json_strict(path, label):
+    try:
+        raw = open(path, "rb").read()
+    except OSError as exc:
+        fail(f"{label} no se puede leer: {exc}")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        fail(f"{label}: BOM UTF-8 no permitido")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"{label} no es UTF-8 válido: {exc}")
+    try:
+        value = json.loads(text, object_pairs_hook=no_duplicates)
+    except DuplicateKeyError as exc:
+        fail(f"{label}: clave duplicada '{exc}'")
+    except Exception as exc:
+        fail(f"{label}: JSON inválido ({exc})")
+    if not isinstance(value, dict):
+        fail(f"{label}: debe ser un objeto JSON")
+    return value
 
 
 def is_root_fingerprint_key(key):
@@ -190,102 +319,484 @@ def is_root_fingerprint_key(key):
     )
 
 
-def walk(value, path="lock"):
+def walk_lock(value, path="lock"):
     if isinstance(value, dict):
         for key, item in value.items():
             if isinstance(key, str):
                 if is_root_fingerprint_key(key):
                     fail(
-                        f"contiene el campo '{key}' en {path}; el lock Arch no debe duplicar "
-                        "root_fingerprint/huella raíz (fuente única: descriptor de ancla Linux/E v2)"
+                        f"arch-snapshot.lock contiene '{key}' en {path}; el lock no debe "
+                        "duplicar root_fingerprint/huella raíz (fuente única: descriptor de ancla)"
                     )
-                if pending_re.search(key) or marker_re.search(key):
-                    fail(f"clave con marcador sin renderizar en {path}")
-            walk(item, f"{path}.{key}")
+                if has_placeholder(key):
+                    fail(f"arch-snapshot.lock: clave con marcador sin renderizar en {path}")
+            walk_lock(item, f"{path}.{key}")
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            walk(item, f"{path}[{index}]")
+            walk_lock(item, f"{path}[{index}]")
     elif isinstance(value, str):
-        if pending_re.search(value) or marker_re.search(value):
-            fail(f"contiene marcador sin renderizar en {path}")
+        if has_placeholder(value):
+            fail(f"arch-snapshot.lock: marcador sin renderizar en {path}")
 
 
-walk(lock)
+lock = load_json_strict(lock_path, "arch-snapshot.lock")
+walk_lock(lock)
 
-snapshot_id = lock.get("arch_snapshot_id")
-if not isinstance(snapshot_id, str) or not snapshot_id.strip():
-    fail("falta arch_snapshot_id")
-if snapshot_id in {"latest", "rolling", "current"}:
-    fail(f"arch_snapshot_id '{snapshot_id}' no es inmutable")
+LOCK_REQUIRED = {
+    "schema_version",
+    "kind",
+    "architecture",
+    "arch_snapshot_id",
+    "manifest_sha256",
+    "checksums_sha256",
+    "manifest_role",
+    "trust_domain",
+    "offline_bundle",
+}
+LOCK_ALLOWED = LOCK_REQUIRED | {"snapshot_base_url", "anchor_descriptor_path"}
+missing = sorted(LOCK_REQUIRED - set(lock))
+if missing:
+    fail(f"arch-snapshot.lock: faltan campos obligatorios: {', '.join(missing)}")
+unknown = sorted(set(lock) - LOCK_ALLOWED)
+if unknown:
+    fail(f"arch-snapshot.lock: claves no permitidas por el esquema D: {', '.join(unknown)}")
+
+if lock["schema_version"] != "1.0":
+    fail(f"arch-snapshot.lock: schema_version debe ser '1.0' (recibido: {lock['schema_version']!r})")
+if lock["kind"] != "zankouria.arch-snapshot.lock":
+    fail(f"arch-snapshot.lock: kind inesperado: {lock['kind']!r}")
+if lock["architecture"] != "x86_64":
+    fail(f"arch-snapshot.lock: architecture debe ser 'x86_64' (recibido: {lock['architecture']!r})")
+if lock["manifest_role"] != "release-manifest":
+    fail(f"arch-snapshot.lock: manifest_role debe ser 'release-manifest' (recibido: {lock['manifest_role']!r})")
+
+snapshot_id = lock["arch_snapshot_id"]
+if not isinstance(snapshot_id, str):
+    fail("arch-snapshot.lock: arch_snapshot_id debe ser string")
+id_match = ID_RE.fullmatch(snapshot_id)
+if not id_match:
+    fail(f"arch-snapshot.lock: arch_snapshot_id inválido/no inmutable: {snapshot_id!r}")
+try:
+    id_date = datetime.date.fromisoformat(id_match.group(1))
+except ValueError:
+    fail(f"arch-snapshot.lock: fecha inválida en arch_snapshot_id: {snapshot_id!r}")
 if snapshot_id != expected_id:
+    fail(f"arch-snapshot.lock: arch_snapshot_id '{snapshot_id}' no coincide con ZANKOURIA_ARCH_SNAPSHOT_ID '{expected_id}'")
+
+if expected_domain == "upstream-arch":
+    fail("ZANKOURIA_TRUST_DOMAIN='upstream-arch' es incompatible con el snapshot Zankouria")
+if expected_domain not in ALLOWED_DOMAINS:
+    fail(f"ZANKOURIA_TRUST_DOMAIN desconocido: {expected_domain!r}")
+trust_domain = lock["trust_domain"]
+if not isinstance(trust_domain, str) or not trust_domain:
+    fail("arch-snapshot.lock: trust_domain falta o está vacío")
+if trust_domain == "upstream-arch":
+    fail("arch-snapshot.lock: trust_domain 'upstream-arch' no es válido para el pin Zankouria (solo zankouria-test|zankouria-production)")
+if trust_domain not in ALLOWED_DOMAINS:
+    fail(f"arch-snapshot.lock: trust_domain desconocido: {trust_domain!r}")
+if trust_domain != expected_domain:
     fail(
-        f"arch_snapshot_id '{snapshot_id}' no coincide con "
-        f"ZANKOURIA_ARCH_SNAPSHOT_ID '{expected_id}'"
+        f"Dominio de confianza incoherente: ZANKOURIA_TRUST_DOMAIN='{expected_domain}' "
+        f"!= lock.trust_domain='{trust_domain}'"
     )
 
 
-def check_hash(name):
-    value = lock.get(name)
-    if isinstance(value, str):
-        digest = value
-    elif isinstance(value, dict):
-        if value.get("algorithm") != "sha256":
-            fail(f"{name}.algorithm debe ser 'sha256'")
-        digest = value.get("value")
-    else:
-        fail(f"{name} falta o tiene tipo inválido")
-    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        fail(f"{name} debe ser un SHA-256 hex de 64 caracteres")
+def check_hash_object(name, value):
+    if not isinstance(value, dict):
+        fail(f"arch-snapshot.lock: {name} debe ser objeto {{algorithm,value}}")
+    if set(value) != {"algorithm", "value"}:
+        fail(f"arch-snapshot.lock: {name} debe tener exactamente las claves algorithm y value")
+    if value.get("algorithm") != "sha256":
+        fail(f"arch-snapshot.lock: {name}.algorithm debe ser 'sha256'")
+    digest = value.get("value")
+    if not isinstance(digest, str) or not HEX64_RE.fullmatch(digest):
+        fail(f"arch-snapshot.lock: {name}.value debe ser un SHA-256 hex de 64 caracteres")
     return digest
 
 
-check_hash("manifest_sha256")
-check_hash("checksums_sha256")
+manifest_sha = check_hash_object("manifest_sha256", lock["manifest_sha256"])
+checksums_sha = check_hash_object("checksums_sha256", lock["checksums_sha256"])
 
-trust_domain = lock.get("trust_domain")
-if not isinstance(trust_domain, str) or not trust_domain.strip():
-    fail("trust_domain falta o está vacío")
+offline = lock["offline_bundle"]
+if not isinstance(offline, dict) or set(offline) != {"available", "includes_package_files", "bundle_sha256"}:
+    fail("arch-snapshot.lock: offline_bundle debe tener exactamente available, includes_package_files y bundle_sha256")
+if not isinstance(offline["available"], bool) or not isinstance(offline["includes_package_files"], bool):
+    fail("arch-snapshot.lock: offline_bundle.available/includes_package_files deben ser booleanos")
+bundle_sha = offline["bundle_sha256"]
+if bundle_sha is not None and (not isinstance(bundle_sha, str) or not HEX64_RE.fullmatch(bundle_sha)):
+    fail("arch-snapshot.lock: offline_bundle.bundle_sha256 debe ser null o SHA-256 de 64 hex")
+if offline["available"] and bundle_sha is None:
+    fail("arch-snapshot.lock: offline_bundle.available=true exige bundle_sha256")
+if not offline["available"] and offline["includes_package_files"]:
+    fail("arch-snapshot.lock: offline_bundle.includes_package_files=true es incoherente con available=false")
 
-if "architecture" in lock and lock.get("architecture") != "x86_64":
-    fail(f"architecture debe ser 'x86_64' (recibido: {lock.get('architecture')!r})")
-if "manifest_role" in lock and lock.get("manifest_role") != "release-manifest":
-    fail(f"manifest_role debe ser 'release-manifest' (recibido: {lock.get('manifest_role')!r})")
-if "kind" in lock and lock.get("kind") != "zankouria.arch-snapshot.lock":
-    fail(f"kind inesperado en el lock: {lock.get('kind')!r}")
+anchor = lock.get("anchor_descriptor_path")
+if anchor is not None:
+    if not isinstance(anchor, str) or anchor != "release/trust/zankouria-production-root.json":
+        fail(
+            "arch-snapshot.lock: anchor_descriptor_path debe ser "
+            "'release/trust/zankouria-production-root.json' (recibido: %r)" % (anchor,)
+        )
+
+base_url = lock.get("snapshot_base_url")
+if base_url is not None:
+    if not isinstance(base_url, str) or not base_url.strip():
+        fail("arch-snapshot.lock: snapshot_base_url debe ser string no vacío")
+
+if mode in RELEASE_MODES:
+    if trust_domain != "zankouria-production":
+        fail(f"El dominio {trust_domain} nunca se acepta para {mode}; se exige zankouria-production")
+    if not offline["available"] or not offline["includes_package_files"] or not bundle_sha:
+        fail(f"{mode} exige offline_bundle disponible con paquetes y bundle_sha256 real")
+    if anchor is None:
+        fail(f"{mode} exige anchor_descriptor_path en el lock")
+    if id_date > datetime.date.today():
+        fail("arch-snapshot.lock: fecha del snapshot en el futuro")
+
+# Contenido real del snapshot frente al lock (el verificador sigue siendo obligatorio).
+if not os.path.isdir(snapshot_dir):
+    fail(f"El directorio de snapshot no es válido: {snapshot_dir}")
+snapshot_real = os.path.realpath(snapshot_dir)
+manifest_path = os.path.join(snapshot_real, "ARCH-SNAPSHOT.json")
+checksums_path = os.path.join(snapshot_real, "checksums.sha256")
+if not os.path.isfile(manifest_path) or os.path.islink(manifest_path):
+    fail("El snapshot no contiene ARCH-SNAPSHOT.json regular")
+if not os.path.isfile(checksums_path) or os.path.islink(checksums_path):
+    fail("El snapshot no contiene checksums.sha256 regular")
+if sha256_file(manifest_path) != manifest_sha:
+    fail("manifest_sha256 del lock no coincide con ARCH-SNAPSHOT.json del snapshot")
+if sha256_file(checksums_path) != checksums_sha:
+    fail("checksums_sha256 del lock no coincide con checksums.sha256 del snapshot")
+
+manifest = load_json_strict(manifest_path, "ARCH-SNAPSHOT.json")
+if manifest.get("schema_version") != "1.0":
+    fail(f"ARCH-SNAPSHOT.json: schema_version inesperado: {manifest.get('schema_version')!r}")
+if manifest.get("kind") != "zankouria.arch-snapshot":
+    fail(f"ARCH-SNAPSHOT.json: kind inesperado: {manifest.get('kind')!r}")
+if manifest.get("architecture") != "x86_64":
+    fail(f"ARCH-SNAPSHOT.json: architecture debe ser x86_64")
+if manifest.get("arch_snapshot_id") != snapshot_id:
+    fail("ARCH-SNAPSHOT.json: arch_snapshot_id no coincide con el lock")
+if manifest.get("trust_domain") is not None and manifest.get("trust_domain") != trust_domain:
+    fail("ARCH-SNAPSHOT.json: trust_domain incoherente con el lock")
+manifest_date = manifest.get("snapshot_date_utc")
+if not isinstance(manifest_date, str) or not DATE_RE.fullmatch(manifest_date):
+    fail("ARCH-SNAPSHOT.json: snapshot_date_utc inválido")
+try:
+    parsed_manifest_date = datetime.date.fromisoformat(manifest_date)
+except ValueError:
+    fail("ARCH-SNAPSHOT.json: snapshot_date_utc no es una fecha válida")
+if parsed_manifest_date != id_date:
+    fail("ARCH-SNAPSHOT.json: snapshot_date_utc no coincide con la fecha de arch_snapshot_id")
+captured_at = manifest.get("captured_at_utc")
+if not isinstance(captured_at, str) or not TS_RE.fullmatch(captured_at):
+    fail("ARCH-SNAPSHOT.json: captured_at_utc inválido (esperado YYYY-MM-DDTHH:MM:SSZ)")
+
+raw_repos = manifest.get("repositories")
+if not isinstance(raw_repos, list) or not raw_repos:
+    fail("ARCH-SNAPSHOT.json: repositories debe ser una lista no vacía")
+repo_manifest = {}
+for entry in raw_repos:
+    if not isinstance(entry, dict):
+        fail("ARCH-SNAPSHOT.json: cada repositorio debe ser un objeto")
+    name = entry.get("name")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+        fail(f"ARCH-SNAPSHOT.json: nombre de repo inválido: {name!r}")
+    if name in repo_manifest:
+        fail(f"ARCH-SNAPSHOT.json: repositorio duplicado: {name}")
+    repo_manifest[name] = entry
+for required_repo in ("core", "extra"):
+    if required_repo not in repo_manifest:
+        fail(f"ARCH-SNAPSHOT.json: falta repositorio requerido '{required_repo}'")
+
+db_checksums = {}
+for name, entry in repo_manifest.items():
+    db_filename = entry.get("db_filename")
+    db_sha = entry.get("db_sha256")
+    db_size = entry.get("db_size_bytes")
+    if not isinstance(db_filename, str) or not db_filename or "/" in db_filename or db_filename in {".", ".."}:
+        fail(f"ARCH-SNAPSHOT.json: db_filename inválido en {name}")
+    if not isinstance(db_sha, str) or not HEX64_RE.fullmatch(db_sha):
+        fail(f"ARCH-SNAPSHOT.json: db_sha256 inválido en {name}")
+    if not isinstance(db_size, int) or isinstance(db_size, bool) or db_size <= 0:
+        fail(f"ARCH-SNAPSHOT.json: db_size_bytes inválido en {name}")
+    if not isinstance(entry.get("source_url"), str) or not entry["source_url"].strip():
+        fail(f"ARCH-SNAPSHOT.json: source_url inválido en {name}")
+    if name not in {"core", "extra"}:
+        continue
+    db_path = os.path.join(snapshot_real, "repos", name, "os", "x86_64", db_filename)
+    db_real = os.path.realpath(db_path)
+    if not db_real.startswith(snapshot_real + os.sep):
+        fail(f"ARCH-SNAPSHOT.json: ruta de DB fuera del snapshot en {name}")
+    if not os.path.isfile(db_real) or os.path.islink(db_path):
+        fail(f"Snapshot: falta DB regular {name}/{db_filename} en repos/{name}/os/x86_64")
+    if os.path.getsize(db_real) != db_size:
+        fail(f"Snapshot: tamaño de {name}/{db_filename} no coincide con el manifiesto")
+    if sha256_file(db_real) != db_sha:
+        fail(f"Snapshot: sha256 de {name}/{db_filename} no coincide con el manifiesto")
+    db_checksums[db_filename] = db_sha
+
+# checksums.sha256: sintaxis estricta y entradas mínimas de identidad.
+try:
+    checksums_text = open(checksums_path, "r", encoding="utf-8").read()
+except Exception as exc:
+    fail(f"checksums.sha256 ilegible: {exc}")
+if checksums_text.startswith("\ufeff"):
+    fail("checksums.sha256: BOM UTF-8 no permitido")
+checksum_entries = {}
+checksum_line_re = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
+for lineno, line in enumerate(checksums_text.splitlines(), 1):
+    if not line.strip():
+        continue
+    match = checksum_line_re.fullmatch(line)
+    if not match:
+        fail(f"checksums.sha256: línea {lineno} con formato inválido")
+    digest, rel = match.groups()
+    if rel.startswith("/") or ".." in rel.split("/"):
+        fail(f"checksums.sha256: ruta no relativa/segura en línea {lineno}")
+    if rel in checksum_entries:
+        fail(f"checksums.sha256: entrada duplicada: {rel}")
+    checksum_entries[rel] = digest
+if checksum_entries.get("ARCH-SNAPSHOT.json") != manifest_sha:
+    fail("checksums.sha256 no fija ARCH-SNAPSHOT.json con el hash del lock")
+for repo_name in ("core", "extra"):
+    entry = repo_manifest[repo_name]
+    rel = f"repos/{repo_name}/os/x86_64/{entry['db_filename']}"
+    if checksum_entries.get(rel) != entry["db_sha256"]:
+        fail(f"checksums.sha256 no fija la DB {rel} con el hash del manifiesto")
+
+# pacman.conf estricto (snapshot D/ZK-032).
+try:
+    raw_conf = open(conf_path, "rb").read()
+except OSError as exc:
+    fail(f"pacman.conf ilegible ({conf_path}): {exc}")
+if raw_conf.startswith(b"\xef\xbb\xbf"):
+    fail("pacman.conf: BOM UTF-8 no permitido")
+try:
+    conf_text = raw_conf.decode("utf-8")
+except UnicodeDecodeError as exc:
+    fail(f"pacman.conf no es UTF-8 válido: {exc}")
+
+SENSITIVE_OPTIONS = {
+    "architecture",
+    "siglevel",
+    "localfilesiglevel",
+    "remotefilesiglevel",
+    "gpgdir",
+    "dbpath",
+    "cachedir",
+    "logfile",
+    "hookdir",
+}
+REQUIRED_OPTIONS = {
+    "architecture",
+    "siglevel",
+    "localfilesiglevel",
+    "remotefilesiglevel",
+    "gpgdir",
+    "dbpath",
+    "cachedir",
+    "logfile",
+    "hookdir",
+}
+DENIED_OPTIONS = {"include", "rootdir", "xfercommand", "cacheserver"}
+FORBIDDEN_SIG_TOKENS = {
+    "optional",
+    "never",
+    "trustall",
+    "trustedall",
+    "packageoptional",
+    "packagenever",
+    "packagetrustall",
+    "databaseneutral",
+    "databasenever",
+    "databasetrustall",
+}
+ALLOWED_REPOS = {"core", "extra", "zankouria"}
+HOST_PATH_PREFIXES = ("/home/", "/mnt/", "/media/", "/root/", "/Users/")
+CONTAINER_READONLY_PREFIXES = ("/arch-snapshot", "/sources", "/out", "/keys")
+
+
+def split_siglevel(value, context, repo_name=None):
+    tokens = [token.lower() for token in value.split()]
+    if not tokens:
+        fail(f"pacman.conf: SigLevel vacío en {context}")
+    if any(token in FORBIDDEN_SIG_TOKENS for token in tokens):
+        fail(f"pacman.conf: SigLevel debilitado (Optional/Never/TrustAll) en {context}: {value}")
+    token_set = set(tokens)
+    if len(token_set) != len(tokens):
+        fail(f"pacman.conf: tokens SigLevel duplicados en {context}: {value}")
+    if "required" not in token_set and "packagerequired" not in token_set:
+        fail(f"pacman.conf: SigLevel debe exigir Required en {context}: {value}")
+    allowed_upstream = {"required", "databaseoptional"}
+    allowed_zankouria = {"required", "databaserequired"}
+    if context == "options":
+        if token_set not in (allowed_upstream, allowed_zankouria):
+            fail(f"pacman.conf: SigLevel de [options] solo admite Required DatabaseOptional o Required DatabaseRequired: {value}")
+    elif repo_name in {"core", "extra"}:
+        if token_set != allowed_upstream:
+            fail(f"pacman.conf: [{repo_name}] upstream debe usar exactamente "
+                 f"'SigLevel = Required DatabaseOptional' (DBs Arch sin .sig upstream): {value}")
+    elif repo_name == "zankouria":
+        if token_set != allowed_zankouria:
+            fail(f"pacman.conf: [zankouria] debe usar exactamente "
+                 f"'SigLevel = Required DatabaseRequired': {value}")
+    return token_set
+
+
+def validate_isolated_path(label, value):
+    if any(ch.isspace() for ch in value) or any(ord(ch) < 32 for ch in value):
+        fail(f"pacman.conf: {label} contiene espacios/control: {value!r}")
+    if not value.startswith("/"):
+        fail(f"pacman.conf: {label} debe ser ruta absoluta: {value!r}")
+    if ".." in value.split("/"):
+        fail(f"pacman.conf: {label} no puede contener '..': {value!r}")
+    normalized = posixpath.normpath(value)
+    if normalized != value.rstrip("/") and normalized != value:
+        fail(f"pacman.conf: {label} no está normalizado: {value!r}")
+    if has_placeholder(value):
+        fail(f"pacman.conf: {label} contiene marcador sin renderizar: {value!r}")
+    if any(value == prefix.rstrip("/") or value.startswith(prefix) for prefix in HOST_PATH_PREFIXES):
+        fail(f"pacman.conf: {label} apunta a ruta de host no aislada: {value!r}")
+    if any(value == p or value.startswith(p + "/") for p in CONTAINER_READONLY_PREFIXES):
+        fail(f"pacman.conf: {label} debe ser escribible y aislado, no bajo montaje de solo lectura: {value!r}")
+    if value == "/":
+        fail(f"pacman.conf: {label} no puede ser '/'")
+
+
+sections = {}
+current = None
+section_order = []
+for lineno, raw_line in enumerate(conf_text.splitlines(), 1):
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        continue
+    code = re.split(r"\s+#", line, maxsplit=1)[0].strip()
+    if not code:
+        continue
+    if has_placeholder(code):
+        fail(f"pacman.conf: marcador sin renderizar en línea {lineno}")
+    if code.startswith("[") and code.endswith("]"):
+        name = code[1:-1].strip()
+        if not name:
+            fail(f"pacman.conf: sección vacía en línea {lineno}")
+        if name in sections:
+            fail(f"pacman.conf: sección duplicada [{name}]")
+        if name not in {"options"} | ALLOWED_REPOS:
+            fail(f"pacman.conf: sección no permitida [{name}] (solo options, core, extra y zankouria)")
+        sections[name] = []
+        section_order.append(name)
+        current = name
+        continue
+    if current is None:
+        fail(f"pacman.conf: directiva fuera de sección en línea {lineno}")
+    if "=" in code:
+        key, value = code.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key:
+            fail(f"pacman.conf: clave vacía en línea {lineno}")
+        if not value:
+            fail(f"pacman.conf: valor vacío para {key} en línea {lineno}")
+        sections[current].append((key, value))
+    else:
+        if current != "options":
+            fail(f"pacman.conf: directiva sin '=' fuera de [options] en línea {lineno}: {code}")
+        sections[current].append((code, ""))
+
+if "options" not in sections:
+    fail("pacman.conf: falta sección [options]")
+for repo in ("core", "extra"):
+    if repo not in sections:
+        fail(f"pacman.conf: falta sección obligatoria [{repo}]")
+
+options = {}
+for key, value in sections["options"]:
+    key_lower = key.lower()
+    if key_lower in DENIED_OPTIONS:
+        fail(f"pacman.conf: directiva no permitida en [options]: {key}")
+    if key_lower in SENSITIVE_OPTIONS:
+        if key_lower in options:
+            fail(f"pacman.conf: directiva duplicada en [options]: {key}")
+        options[key_lower] = value
+missing_options = sorted(REQUIRED_OPTIONS - set(options))
+if missing_options:
+    fail(f"pacman.conf: faltan opciones obligatorias: {', '.join(missing_options)}")
+
+if options["architecture"] != "x86_64":
+    fail(f"pacman.conf: Architecture debe ser x86_64 (recibido: {options['architecture']!r})")
+if [token.lower() for token in options["localfilesiglevel"].split()] != ["required"]:
+    fail(f"pacman.conf: LocalFileSigLevel debe ser Required (recibido: {options['localfilesiglevel']!r})")
+if [token.lower() for token in options["remotefilesiglevel"].split()] != ["required"]:
+    fail(f"pacman.conf: RemoteFileSigLevel debe ser Required (recibido: {options['remotefilesiglevel']!r})")
+split_siglevel(options["siglevel"], "options")
+
+for key_lower in ("gpgdir", "dbpath", "cachedir", "logfile", "hookdir"):
+    validate_isolated_path(key_lower, options[key_lower])
+
+server_template_re = re.compile(r"^file:///arch-snapshot/repos/\$(repo)/os/\$arch$")
+for repo_name, entries in sections.items():
+    if repo_name == "options":
+        continue
+    repo_keys = {}
+    for key, value in entries:
+        key_lower = key.lower()
+        if key_lower in DENIED_OPTIONS:
+            fail(f"pacman.conf: directiva no permitida en [{repo_name}]: {key}")
+        if key_lower not in {"server", "siglevel"}:
+            fail(f"pacman.conf: clave no permitida en [{repo_name}]: {key}")
+        if key_lower in repo_keys:
+            fail(f"pacman.conf: directiva duplicada en [{repo_name}]: {key}")
+        repo_keys[key_lower] = value
+    if "siglevel" not in repo_keys:
+        fail(f"pacman.conf: falta SigLevel explícito en [{repo_name}]")
+    if "server" not in repo_keys:
+        fail(f"pacman.conf: falta Server explícito en [{repo_name}]")
+    split_siglevel(repo_keys["siglevel"], f"repo [{repo_name}]", repo_name)
+    server = repo_keys["server"]
+    if has_placeholder(server):
+        fail(f"pacman.conf: Server con marcador sin renderizar en [{repo_name}]")
+    expected_template = f"file:///arch-snapshot/repos/$repo/os/$arch"
+    expected_literal = f"file:///arch-snapshot/repos/{repo_name}/os/x86_64"
+    if server not in {expected_template, expected_literal}:
+        fail(
+            f"pacman.conf: Server no autorizado en [{repo_name}]: {server!r}; "
+            f"se exige {expected_template} (snapshot local montado en /arch-snapshot)"
+        )
+    repo_dir = os.path.join(snapshot_real, "repos", repo_name, "os", "x86_64")
+    if not os.path.isdir(repo_dir) or os.path.islink(repo_dir):
+        fail(f"Snapshot: falta directorio de repo visible para arch-nspawn: {repo_name}/os/x86_64")
+    if repo_name in {"core", "extra"}:
+        db_name = repo_manifest[repo_name]["db_filename"]
+        if not os.path.isfile(os.path.join(repo_dir, db_name)):
+            fail(f"Snapshot: falta DB {db_name} en repos/{repo_name}/os/x86_64")
+    else:
+        db_name = f"{repo_name}.db"
+        if not os.path.isfile(os.path.join(repo_dir, db_name)):
+            fail(f"Snapshot: falta DB {db_name} para el repositorio [{repo_name}]")
 
 print(
-    f"OK arch-snapshot.lock (forma/coherencia): arch_snapshot_id={snapshot_id} "
-    "trust_domain=" + trust_domain +
-    "; verificación criptográfica/identidad pendiente de verify-arch-snapshot/ZK-032/ZK-030"
+    f"OK arch-snapshot.lock/pacman.conf (esquema cerrado + contenido D): "
+    f"arch_snapshot_id={snapshot_id} trust_domain={trust_domain} mode={mode} "
+    f"manifest_sha256={manifest_sha} checksums_sha256={checksums_sha} "
+    "verificador verify-arch-snapshot obligatorio"
 )
 PY
-}
 
-if [ -n "$SNAPSHOT_ID" ] || [ -n "$SNAPSHOT_DIR" ] || [ -n "$SNAPSHOT_LOCK" ] || [ -n "$SNAPSHOT_CONF" ]; then
-    MODE="snapshot"
-    [ -n "$SNAPSHOT_ID" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_ID (o alias ZANKOURIA_SNAPSHOT_ID) en modo snapshot"
-    case "$SNAPSHOT_ID" in
-        latest|rolling|current) die "ZANKOURIA_ARCH_SNAPSHOT_ID '$SNAPSHOT_ID' no es inmutable" ;;
-    esac
-    [ -n "$SNAPSHOT_DIR" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_DIR en modo snapshot"
-    [ -d "$SNAPSHOT_DIR" ] || die "ZANKOURIA_ARCH_SNAPSHOT_DIR no existe: $SNAPSHOT_DIR"
-    SNAPSHOT_DIR="$(cd "$SNAPSHOT_DIR" && pwd -P)"
-    [ -n "$SNAPSHOT_LOCK" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_LOCK (ruta al arch-snapshot.lock) en modo snapshot"
-    [ -f "$SNAPSHOT_LOCK" ] || die "Falta arch-snapshot.lock: $SNAPSHOT_LOCK"
-    SNAPSHOT_LOCK="$(cd "$(dirname "$SNAPSHOT_LOCK")" && pwd -P)/$(basename "$SNAPSHOT_LOCK")"
-    if [ -z "$SNAPSHOT_CONF" ]; then
-        SNAPSHOT_CONF="$SNAPSHOT_DIR/pacman.conf"
-    fi
-    [ -f "$SNAPSHOT_CONF" ] || die "Falta pacman.conf de snapshot: $SNAPSHOT_CONF"
-    SNAPSHOT_CONF="$(cd "$(dirname "$SNAPSHOT_CONF")" && pwd -P)/$(basename "$SNAPSHOT_CONF")"
-    validate_snapshot_lock "$SNAPSHOT_LOCK" "$SNAPSHOT_ID"
-    validate_pacman_conf "$SNAPSHOT_CONF" snapshot
-    SNAPSHOT_LOCK_SHA256="$(sha256sum "$SNAPSHOT_LOCK" | awk '{print $1}')"
-    SNAPSHOT_LABEL="$SNAPSHOT_ID"
-elif [ "${ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL:-0}" = "1" ]; then
-    MODE="experimental-rolling"
-else
-    die "No hay snapshot Arch definido (ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR, ZANKOURIA_ARCH_SNAPSHOT_LOCK o ZANKOURIA_PACMAN_CONF). Bloqueo del frente D. Para prueba experimental con repos rolling exporta ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (resultado NON-REPRODUCIBLE/experimental)."
+        SNAPSHOT_LOCK_SHA256="$(sha256sum "$SNAPSHOT_LOCK" | awk '{print $1}')"
+        SNAPSHOT_MANIFEST_SHA256="$(sha256sum "$SNAPSHOT_DIR/ARCH-SNAPSHOT.json" | awk '{print $1}')"
+        SNAPSHOT_CHECKSUMS_SHA256="$(sha256sum "$SNAPSHOT_DIR/checksums.sha256" | awk '{print $1}')"
+        SNAPSHOT_CONF_SHA256="$(sha256sum "$SNAPSHOT_CONF" | awk '{print $1}')"
+        SNAPSHOT_LABEL="$SNAPSHOT_ID"
+        ;;
+esac
+
+# Fail-closed: sin verificador disponible no se admite snapshot autenticado ni release.
+VERIFY_BIN=""
+if [ "$MODE" != "rolling-experimental" ]; then
+    VERIFY_BIN="$(command -v verify-arch-snapshot 2>/dev/null || true)"
+    [ -n "$VERIFY_BIN" ] || \
+        die "El modo $MODE falla cerrado: falta el verificador 'verify-arch-snapshot' en PATH (interfaz ZK-032/ZK-030 no integrada/disponible)"
 fi
 
 command -v docker >/dev/null 2>&1 || die "Docker no está instalado"
@@ -315,7 +826,7 @@ PACKAGER="${ZANKOURIA_PACKAGER:-Zankouria Development Build <build@zankouria.inv
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 MODE_LABEL="$MODE"
-if [ "$MODE" = "experimental-rolling" ]; then
+if [ "$MODE" = "rolling-experimental" ]; then
     MODE_LABEL="NON-REPRODUCIBLE-experimental-rolling"
 fi
 BUILD_ID="${ZANKOURIA_BUILD_ID:-$STAMP}-${MODE_LABEL}"
@@ -325,23 +836,88 @@ BUILD_PATH="$OUT/builds/$BUILD_ID"
 
 mkdir -p "$BUILD_PATH/logs" "$OUT"
 VOLUME="zk020-${BUILD_ID//[^A-Za-z0-9_.-]/-}-$$"
-cleanup_volume() {
+CONTAINER_NAME="zk020-${BUILD_ID//[^A-Za-z0-9_.-]/-}-$$"
+cleanup_runtime() {
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
     docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
 }
-trap cleanup_volume EXIT
+mark_failed() {
+    local rc="$1" reason="${2:-}"
+    {
+        echo "status=failed"
+        echo "return_code=$rc"
+        echo "build_id=$BUILD_ID"
+        echo "mode=$MODE"
+        if [ -n "$reason" ]; then
+            echo "reason=$reason"
+        fi
+    } > "$BUILD_PATH/FAILED" 2>/dev/null || true
+}
+trap cleanup_runtime EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+if [ "$MODE" != "rolling-experimental" ]; then
+    VERIFIER_REPORT="$BUILD_PATH/arch-snapshot-verification.json"
+    set +e
+    "$VERIFY_BIN" \
+        --snapshot-dir "$SNAPSHOT_DIR" \
+        --snapshot-id "$SNAPSHOT_ID" \
+        --lock "$SNAPSHOT_LOCK" \
+        --trust-domain "$TRUST_DOMAIN" \
+        --report "$VERIFIER_REPORT" 2>&1 | tee "$BUILD_PATH/logs/verifier.log"
+    vrc=${PIPESTATUS[0]}
+    set -e
+    if [ "$vrc" -ne 0 ]; then
+        mark_failed "$vrc" "snapshot-verifier-failed"
+        die "verify-arch-snapshot falló (rc=$vrc) para $SNAPSHOT_ID; el modo $MODE no continúa sin verificación"
+    fi
+    if [ ! -s "$VERIFIER_REPORT" ]; then
+        mark_failed 1 "snapshot-verifier-report-missing"
+        die "verify-arch-snapshot terminó 0 pero no generó el reporte $VERIFIER_REPORT"
+    fi
+    if ! python3 - "$VERIFIER_REPORT" <<'PY'
+import json
+import sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        report = json.load(handle)
+except Exception as exc:
+    print(f"STOP: reporte de verify-arch-snapshot inválido: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+if not isinstance(report, dict):
+    print("STOP: reporte de verify-arch-snapshot no es un objeto JSON", file=sys.stderr)
+    raise SystemExit(1)
+PY
+    then
+        mark_failed 1 "snapshot-verifier-report-invalid"
+        die "reporte de verify-arch-snapshot inválido: $VERIFIER_REPORT"
+    fi
+    VERIFIER_SHA256="$(sha256sum "$VERIFY_BIN" | awk '{print $1}')"
+    VERIFIED_AT_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    SNAPSHOT_VERIFICATION_STATUS="pass"
+fi
+
 docker volume create "$VOLUME" >/dev/null
 
 SNAPSHOT_CONF_IN_VALUE="/arch-pacman.conf"
 SNAPSHOT_LOCK_IN_VALUE=""
-if [ "$MODE" != "snapshot" ]; then
+if [ "$MODE" = "rolling-experimental" ]; then
     SNAPSHOT_CONF_IN_VALUE="rolling"
-fi
-if [ "$MODE" = "snapshot" ]; then
+else
     SNAPSHOT_LOCK_IN_VALUE="/arch-snapshot.lock"
 fi
 
 docker_args=(
-    run --rm --privileged --network host
+    run --rm --name "$CONTAINER_NAME" --privileged
+)
+if [ "$MODE" = "rolling-experimental" ]; then
+    docker_args+=(--network host)
+else
+    docker_args+=(--network none)
+fi
+docker_args+=(
     -v "$OUT:/out"
     -v "$PKGS:/sources/packages:ro"
     -v "$BRANDING:/sources/branding:ro"
@@ -354,9 +930,17 @@ docker_args=(
     -e "HOST_UID=$(id -u)"
     -e "HOST_GID=$(id -g)"
     -e "BUILD_MODE=$MODE"
+    -e "TRUST_DOMAIN=$TRUST_DOMAIN"
+    -e "ZANKOURIA_TRUST_DOMAIN=$TRUST_DOMAIN"
     -e "SNAPSHOT_CONF_IN=$SNAPSHOT_CONF_IN_VALUE"
+    -e "SNAPSHOT_CONF_SHA256=$SNAPSHOT_CONF_SHA256"
     -e "SNAPSHOT_LOCK_IN=$SNAPSHOT_LOCK_IN_VALUE"
     -e "SNAPSHOT_LOCK_SHA256=$SNAPSHOT_LOCK_SHA256"
+    -e "SNAPSHOT_MANIFEST_SHA256=$SNAPSHOT_MANIFEST_SHA256"
+    -e "SNAPSHOT_CHECKSUMS_SHA256=$SNAPSHOT_CHECKSUMS_SHA256"
+    -e "SNAPSHOT_VERIFICATION_STATUS=$SNAPSHOT_VERIFICATION_STATUS"
+    -e "VERIFIER_SHA256=$VERIFIER_SHA256"
+    -e "VERIFIED_AT_UTC=$VERIFIED_AT_UTC"
     -e "SNAPSHOT_DIR_HOST=$SNAPSHOT_DIR"
     -e "ARCH_SNAPSHOT_ID=$SNAPSHOT_ID"
     -e "SNAPSHOT_LABEL=$SNAPSHOT_LABEL"
@@ -371,29 +955,36 @@ docker_args=(
     -e "LINUX_BASE=$LINUX_BASE"
 )
 
-if [ "$MODE" = "snapshot" ]; then
+if [ "$MODE" != "rolling-experimental" ]; then
     docker_args+=(-v "$SNAPSHOT_CONF:/arch-pacman.conf:ro")
     docker_args+=(-v "$SNAPSHOT_LOCK:/arch-snapshot.lock:ro")
-    if [ -n "$SNAPSHOT_DIR" ]; then
-        docker_args+=(-v "$SNAPSHOT_DIR:/arch-snapshot:ro")
-    fi
+    docker_args+=(-v "$SNAPSHOT_DIR:/arch-snapshot:ro")
 fi
 
 if [ -f "$DEV_KEY" ]; then
     docker_args+=(-v "$DEV_KEY:/keys/zankouria-dev-key.gpg:ro" -e "DEV_KEY_IN=/keys/zankouria-dev-key.gpg")
 fi
 
-if [ -n "$CACHE_VOLUME" ]; then
+# La caché compartida solo se permite en rolling experimental; snapshot/release
+# usan la caché efímera del contenedor aislado (sin fuga de caché host).
+if [ "$MODE" = "rolling-experimental" ] && [ -n "$CACHE_VOLUME" ]; then
     docker_args+=(-v "$CACHE_VOLUME:/var/cache/pacman/pkg")
 fi
 
-if [ "$MODE" = "experimental-rolling" ]; then
+if [ "$MODE" = "rolling-experimental" ]; then
     echo "AVISO: build NON-REPRODUCIBLE/experimental con repos Arch rolling (ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1)" | tee "$BUILD_PATH/logs/orchestrator-preamble.log"
 else
     {
+        echo "modo=$MODE"
         echo "Snapshot Arch D: $SNAPSHOT_ID"
-        echo "lock_sha256=$SNAPSHOT_LOCK_SHA256 snapshot_dir=$SNAPSHOT_DIR"
-        echo "A valida forma/coherencia del lock y pacman.conf; verificación criptográfica/identidad pendiente de verify-arch-snapshot/ZK-032/ZK-030"
+        echo "trust_domain=$TRUST_DOMAIN"
+        echo "lock_sha256=$SNAPSHOT_LOCK_SHA256"
+        echo "manifest_sha256=$SNAPSHOT_MANIFEST_SHA256"
+        echo "checksums_sha256=$SNAPSHOT_CHECKSUMS_SHA256"
+        echo "pacman_conf_sha256=$SNAPSHOT_CONF_SHA256"
+        echo "snapshot_dir=$SNAPSHOT_DIR"
+        echo "verificador=verify-arch-snapshot sha256=$VERIFIER_SHA256 result=pass"
+        echo "Este build no es release firmado ni declara reproducibilidad binaria; ZK-020 sigue PARTIAL."
     } | tee "$BUILD_PATH/logs/orchestrator-preamble.log" >/dev/null
 fi
 
@@ -405,15 +996,34 @@ set -e
 
 ( cd "$BUILD_PATH" && sha256sum logs/orchestrator.log > logs/orchestrator.log.sha256 )
 
+snapshot_hashes_unchanged() {
+    local now
+    now="$(sha256sum "$SNAPSHOT_LOCK" | awk '{print $1}')"
+    [ "$now" = "$SNAPSHOT_LOCK_SHA256" ] || return 1
+    now="$(sha256sum "$SNAPSHOT_DIR/ARCH-SNAPSHOT.json" | awk '{print $1}')"
+    [ "$now" = "$SNAPSHOT_MANIFEST_SHA256" ] || return 1
+    now="$(sha256sum "$SNAPSHOT_DIR/checksums.sha256" | awk '{print $1}')"
+    [ "$now" = "$SNAPSHOT_CHECKSUMS_SHA256" ] || return 1
+    now="$(sha256sum "$SNAPSHOT_CONF" | awk '{print $1}')"
+    [ "$now" = "$SNAPSHOT_CONF_SHA256" ] || return 1
+    return 0
+}
+
+immutable_ok=1
+if [ "$MODE" != "rolling-experimental" ]; then
+    if ! snapshot_hashes_unchanged; then
+        immutable_ok=0
+    fi
+fi
+
 if [ "$rc" -ne 0 ]; then
-    {
-        echo "status=failed"
-        echo "return_code=$rc"
-        echo "build_id=$BUILD_ID"
-        echo "mode=$MODE"
-    } > "$BUILD_PATH/FAILED"
+    mark_failed "$rc" "container-build-failed"
     echo "STOP: build fallido (rc=$rc). Logs en $BUILD_PATH/logs" >&2
     exit "$rc"
+fi
+if [ "$immutable_ok" -ne 1 ]; then
+    mark_failed 1 "snapshot-immutability-changed"
+    die "El snapshot, lock, manifiesto, checksums o pacman.conf cambió durante el build; se rechaza publicar"
 fi
 
 [ -f "$BUILD_PATH/manifest.json" ] || die "Falta manifest.json en $BUILD_PATH"
@@ -421,6 +1031,63 @@ fi
 ( cd "$BUILD_PATH" && sha256sum -c SHA256SUMS >/dev/null ) || die "Checksums inválidos en $BUILD_PATH"
 if [ -f "$BUILD_PATH/manifest.sha256" ]; then
     ( cd "$BUILD_PATH" && sha256sum -c manifest.sha256 >/dev/null ) || die "Hash de manifest inválido"
+else
+    die "Falta manifest.sha256 en $BUILD_PATH"
+fi
+
+if ! python3 - "$BUILD_PATH/manifest.json" "$MODE" "${TRUST_DOMAIN:-}" <<'PY'
+import json
+import sys
+
+manifest_path, mode, trust_domain = sys.argv[1:4]
+try:
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+except Exception as exc:
+    print(f"STOP: manifest.json ilegible: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+if not isinstance(manifest, dict):
+    print("STOP: manifest.json no es un objeto", file=sys.stderr)
+    raise SystemExit(1)
+if manifest.get("mode") != mode:
+    print(f"STOP: manifest.mode={manifest.get('mode')!r} != {mode!r}", file=sys.stderr)
+    raise SystemExit(1)
+arch_snapshot = manifest.get("arch_snapshot")
+if not isinstance(arch_snapshot, dict):
+    print("STOP: manifest sin arch_snapshot", file=sys.stderr)
+    raise SystemExit(1)
+if mode == "rolling-experimental":
+    if manifest.get("classification") != "NON-REPRODUCIBLE/experimental":
+        print("STOP: rolling-experimental debe clasificarse NON-REPRODUCIBLE/experimental", file=sys.stderr)
+        raise SystemExit(1)
+    if arch_snapshot.get("trust_domain") is not None:
+        print("STOP: rolling-experimental no puede registrar trust_domain", file=sys.stderr)
+        raise SystemExit(1)
+else:
+    if manifest.get("classification") != mode:
+        print(f"STOP: manifest.classification={manifest.get('classification')!r} != {mode!r}", file=sys.stderr)
+        raise SystemExit(1)
+    if arch_snapshot.get("trust_domain") != trust_domain:
+        print(
+            f"STOP: manifest trust_domain={arch_snapshot.get('trust_domain')!r} != {trust_domain!r}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if arch_snapshot.get("verification_status") != "pass":
+        print("STOP: manifest snapshot sin verification_status=pass", file=sys.stderr)
+        raise SystemExit(1)
+PY
+then
+    mark_failed 1 "manifest-contract-mismatch"
+    die "manifest.json no cumple el contrato del modo $MODE"
+fi
+
+if [ "$MODE" = "rolling-experimental" ]; then
+    [ -f "$BUILD_PATH/NON-REPRODUCIBLE-EXPERIMENTAL.txt" ] || \
+        die "Falta marcador NON-REPRODUCIBLE-EXPERIMENTAL.txt en build rolling"
+else
+    [ -f "$BUILD_PATH/arch-build-reference.json" ] || \
+        die "Falta arch-build-reference.json en build $MODE"
 fi
 
 if [ -n "$ONLY_PACKAGE" ]; then

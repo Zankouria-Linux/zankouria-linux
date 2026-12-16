@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PKGS ?= $(if $(ZANKOURIA_PACKAGES_DIR),$(ZANKOURIA_PACKAGES_DIR),$(ROOT)/deps/zankouria-packages)
 BRANDING ?= $(if $(ZANKOURIA_BRANDING_DIR),$(ZANKOURIA_BRANDING_DIR),$(ROOT)/deps/zankouria-branding)
 
-.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-coverage test-integration clean status
+.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-build-contract test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
@@ -15,12 +15,14 @@ help:
 	@echo "  make build-package PKG=<nombre>  Construye un solo paquete en chroot limpio"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
-	@echo "  make test              Pruebas unitarias"
+	@echo "  make test              Pruebas unitarias y contrato del builder"
+	@echo "  make test-build-contract  Pruebas de contrato del builder (dobles, sin contenedor)"
 	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
-	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR y"
-	@echo "         ZANKOURIA_ARCH_SNAPSHOT_LOCK (snapshot D) o, solo para prueba,"
+	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR,"
+	@echo "         ZANKOURIA_ARCH_SNAPSHOT_LOCK y ZANKOURIA_TRUST_DOMAIN (snapshot D;"
+	@echo "         exige verify-arch-snapshot) o, solo para prueba,"
 	@echo "         ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 (NON-REPRODUCIBLE)."
 
 deps:
@@ -49,10 +51,13 @@ build-repository:
 build-iso:
 	bash scripts/build-iso.sh
 
-test: test-unit
+test: test-unit test-build-contract
 
 test-unit:
 	$(MAKE) -C "$(PKGS)" test
+
+test-build-contract:
+	python3 -m unittest discover -s tests/build-contract -p 'test_*.py' -v
 
 test-coverage:
 	$(MAKE) -C "$(PKGS)" test-coverage
