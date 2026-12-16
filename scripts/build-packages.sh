@@ -12,7 +12,9 @@ PKGS="${ZANKOURIA_PACKAGES_DIR:-$ROOT/deps/zankouria-packages}"
 BRANDING="${ZANKOURIA_BRANDING_DIR:-$ROOT/deps/zankouria-branding}"
 ONLY_PACKAGE="${ZANKOURIA_ONLY_PACKAGE:-}"
 DEV_KEY="${ZANKOURIA_DEV_KEY_FILE:-$ROOT/out/zankouria-dev-key.gpg}"
-IMAGE="${ZANKOURIA_BUILDER_IMAGE:-archlinux:latest}"
+LOCKED_IMAGE_LOCK="$ROOT/builder-image/builder-image.lock.json"
+LOCKED_IMAGE_VERIFIER="$ROOT/builder-image/verify-image.py"
+IMAGE=""
 CACHE_VOLUME="${ZANKOURIA_PACMAN_CACHE_VOLUME:-zankouria-pacman-cache}"
 EXPECTED_PACKAGES=(
     zankouria-base
@@ -66,9 +68,15 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          Imagen builder local (debe incluir python3;
-                                   archlinux:latest stock no lo trae: usar imagen
-                                   experimental derivada con python3, sin publicar)
+  ZANKOURIA_BUILDER_IMAGE          En snapshot-experimental: opcional, solo puede
+                                   ser el tag o image_id fijados en
+                                   builder-image/builder-image.lock.json (no
+                                   sustituye la imagen verificada). En
+                                   rolling-experimental explícito: imagen local
+                                   (defecto archlinux:latest, NON-REPRODUCIBLE)
+  ZANKOURIA_BUILDER_OCI_ARCHIVE    Opcional en snapshot-experimental: ruta del
+                                   archivo OCI/docker-save local a verificar
+                                   contra SHA-256/manifiesto/config/layers del lock
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
   ZANKOURIA_PACKAGER               Packager de .PKGINFO (defecto dev)
 
@@ -970,10 +978,64 @@ fi
 
 command -v docker >/dev/null 2>&1 || die "Docker no está instalado"
 docker info >/dev/null 2>&1 || die "Docker no está disponible para el usuario actual"
-# Precondición: no se permite pull implícito de una imagen mutable en el build.
-docker image inspect "$IMAGE" >/dev/null 2>&1 || \
-    die "La imagen builder no está presente localmente: $IMAGE (se rechaza pull implícito; cárgala/fíjala antes del build)"
-BUILDER_IMAGE_DIGEST="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" 2>/dev/null | head -n1 || true)"
+
+# La imagen builder se selecciona antes de crear el build y nunca por fallback
+# silencioso a archlinux:latest. En snapshot-experimental se exige el lock y se
+# verifica la imagen real (ID/config/layers/plataforma/toolchain); el modo
+# rolling solo puede elegirse explícitamente.
+IMAGE_VERIFY_OUT=""
+BUILDER_IMAGE_REF=""
+BUILDER_IMAGE_DIGEST=""
+BUILDER_IMAGE_LOCK_SHA256=""
+if [ "$MODE" = "rolling-experimental" ]; then
+    IMAGE="${ZANKOURIA_BUILDER_IMAGE:-archlinux:latest}"
+    # Precondición: no se permite pull implícito de la imagen rolling explícita.
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || \
+        die "La imagen builder no está presente localmente: $IMAGE (rolling-experimental explícito; se rechaza pull implícito; cárgala antes del build)"
+    BUILDER_IMAGE_REF="$IMAGE"
+    BUILDER_IMAGE_DIGEST="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" 2>/dev/null | head -n1 || true)"
+else
+    [ -f "$LOCKED_IMAGE_LOCK" ] && [ ! -L "$LOCKED_IMAGE_LOCK" ] || \
+        die "Falta el lock versionado de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_LOCK"
+    [ -f "$LOCKED_IMAGE_VERIFIER" ] && [ ! -L "$LOCKED_IMAGE_VERIFIER" ] || \
+        die "Falta el verificador de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_VERIFIER"
+    BUILDER_IMAGE_LOCK_SHA256="$(sha256sum "$LOCKED_IMAGE_LOCK" | awk '{print $1}')"
+    locked_verify_args=(--locked-local-image)
+    if [ -n "${ZANKOURIA_BUILDER_IMAGE:-}" ]; then
+        locked_verify_args+=(--image-ref "$ZANKOURIA_BUILDER_IMAGE")
+    fi
+    if [ -n "${ZANKOURIA_BUILDER_OCI_ARCHIVE:-}" ]; then
+        locked_verify_args+=(--oci-archive "$ZANKOURIA_BUILDER_OCI_ARCHIVE")
+    fi
+    if ! IMAGE_VERIFY_OUT="$(python3 "$LOCKED_IMAGE_VERIFIER" "${locked_verify_args[@]}" 2>&1)"; then
+        printf '%s\n' "$IMAGE_VERIFY_OUT" >&2
+        die "La imagen builder fijada por el lock no supera la verificación; se rechaza el build (sin fallback silencioso a rolling/archlinux:latest)"
+    fi
+    if ! locked_meta="$(python3 - "$LOCKED_IMAGE_LOCK" <<'PY'
+import json
+import shlex
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        lock = json.load(handle)
+    tag = lock["image"]["tag"]
+    image_id = lock["build_result"]["image_id"]
+except Exception as exc:
+    print(f"STOP: lock de imagen builder ilegible/incoherente: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+print(f"IMAGE_LOCK_TAG={shlex.quote(tag)}")
+print(f"IMAGE_LOCK_ID={shlex.quote(image_id)}")
+PY
+)"; then
+        die "No se pudo leer la identidad de la imagen fijada desde $LOCKED_IMAGE_LOCK"
+    fi
+    eval "$locked_meta"
+    # Se ejecuta el contenedor por image_id inmutable, no solo por tag.
+    IMAGE="$IMAGE_LOCK_ID"
+    BUILDER_IMAGE_REF="$IMAGE_LOCK_TAG"
+    BUILDER_IMAGE_DIGEST="$IMAGE_LOCK_ID"
+fi
 BUILD_CONTEXT="${ZANKOURIA_BUILD_CONTEXT:-local}"
 if [ -n "${CI:-}" ] && [ "$BUILD_CONTEXT" = "local" ]; then
     BUILD_CONTEXT="ci"
@@ -1007,6 +1069,9 @@ BUILD_PATH="$OUT/builds/$BUILD_ID"
 [ ! -e "$BUILD_PATH" ] || die "El directorio de build ya existe: $BUILD_PATH"
 
 mkdir -p "$BUILD_PATH/logs" "$OUT"
+if [ -n "$IMAGE_VERIFY_OUT" ]; then
+    printf '%s\n' "$IMAGE_VERIFY_OUT" > "$BUILD_PATH/logs/builder-image-verification.log"
+fi
 VOLUME="zk020-${BUILD_ID//[^A-Za-z0-9_.-]/-}-$$"
 CONTAINER_NAME="zk020-${BUILD_ID//[^A-Za-z0-9_.-]/-}-$$"
 cleanup_runtime() {
@@ -1090,7 +1155,7 @@ if [ "$MODE" = "snapshot-experimental" ]; then
         ZK_BI_DEPS_LOCK_SHA="$LOCK_SHA" \
         ZK_BI_PACKAGES_COMMIT="$LOCK_PACKAGES_SHA" \
         ZK_BI_BRANDING_COMMIT="$LOCK_BRANDING_SHA" \
-        ZK_BI_BUILDER_IMAGE_REF="$IMAGE" \
+        ZK_BI_BUILDER_IMAGE_REF="$BUILDER_IMAGE_REF" \
         ZK_BI_BUILDER_IMAGE_DIGEST="${BUILDER_IMAGE_DIGEST:-}" \
         ZK_BI_BUILDER_SCRIPTS="$BUILDER_SCRIPTS_JSON" \
         ZK_BI_SNAPSHOT_ID="$SNAPSHOT_ID" \
@@ -1114,7 +1179,7 @@ else
         ZK_BI_DEPS_LOCK_SHA="$LOCK_SHA" \
         ZK_BI_PACKAGES_COMMIT="$LOCK_PACKAGES_SHA" \
         ZK_BI_BRANDING_COMMIT="$LOCK_BRANDING_SHA" \
-        ZK_BI_BUILDER_IMAGE_REF="$IMAGE" \
+        ZK_BI_BUILDER_IMAGE_REF="$BUILDER_IMAGE_REF" \
         ZK_BI_BUILDER_IMAGE_DIGEST="${BUILDER_IMAGE_DIGEST:-}" \
         ZK_BI_BUILDER_SCRIPTS="$BUILDER_SCRIPTS_JSON" \
         python3 "$ROOT/scripts/build-inputs.py" create \
@@ -1368,8 +1433,9 @@ docker_args+=(
     -v "$ROOT/scripts/build-inputs.py:/usr/local/bin/zankouria-build-inputs.py:ro"
     -v "$ROOT/scripts/check-effective-pacman.py:/usr/local/bin/zankouria-check-effective-pacman.py:ro"
     -e "BUILD_ID=$BUILD_ID"
-    -e "BUILDER_IMAGE=$IMAGE"
+    -e "BUILDER_IMAGE=$BUILDER_IMAGE_REF"
     -e "BUILDER_IMAGE_DIGEST=$BUILDER_IMAGE_DIGEST"
+    -e "BUILDER_IMAGE_ID=$IMAGE"
     -e "BUILD_CONTEXT=$BUILD_CONTEXT"
     -e "HOST_UID=$(id -u)"
     -e "HOST_GID=$(id -g)"
@@ -1428,6 +1494,7 @@ else
         echo "manifest_sha256=$SNAPSHOT_MANIFEST_SHA256"
         echo "checksums_sha256=$SNAPSHOT_CHECKSUMS_SHA256"
         echo "pacman_conf_sha256=$SNAPSHOT_CONF_SHA256"
+        echo "builder_image_ref=$BUILDER_IMAGE_REF image_id=$BUILDER_IMAGE_DIGEST lock_sha256=$BUILDER_IMAGE_LOCK_SHA256"
         echo "snapshot_dir=$SNAPSHOT_DIR"
         echo "build_inputs_sha256=$HOST_INPUTS_SHA256 (host)"
         echo "verificador=verify-arch-snapshot sha256=$VERIFIER_SHA256 pin=$VERIFIER_PIN_VALUE scope=experimental result=pass release_ready=false blockers=ZK-030,ZK-007"

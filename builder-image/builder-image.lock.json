@@ -3764,7 +3764,59 @@
       "sha256": "96be30d58882d57126e36c7fdc4f8bc6ad62701d74409ef8eef59a7a86fc64db",
       "size_bytes": 1532210176,
       "sha256_file": "agent-04-evidence/zankouria-builder-2026-12-16-v1.docker-archive.tar.sha256",
-      "published": false
+      "published": false,
+      "layout_version": "1.0.0",
+      "platform": "linux/amd64",
+      "manifest_media_type": "application/vnd.oci.image.manifest.v1+json",
+      "manifest_digest": "sha256:291ab9a48b024bd3f9a31e85db0856d4b72f9466e2b98ab29aafacc7dedffdf3",
+      "manifest_size": 1012,
+      "index_annotations": {
+        "io.containerd.image.name": "docker.io/library/zankouria-builder:2026-12-16-v1",
+        "org.opencontainers.image.ref.name": "2026-12-16-v1"
+      },
+      "config_media_type": "application/vnd.oci.image.config.v1+json",
+      "config_digest": "sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1",
+      "config_size": 12711,
+      "layer_descriptors": [
+        {
+          "media_type": "application/vnd.oci.image.layer.v1.tar",
+          "digest": "sha256:3d34c34323fab01e81190c343ece95f65cd838183ac968afac88fbff208bd9c9",
+          "size_bytes": 411188224
+        },
+        {
+          "media_type": "application/vnd.oci.image.layer.v1.tar",
+          "digest": "sha256:450ef9868853e53b445609cce7e83937e38524dc049bbe7f38552209574633ed",
+          "size_bytes": 41472
+        },
+        {
+          "media_type": "application/vnd.oci.image.layer.v1.tar",
+          "digest": "sha256:9a2e009e39fc2aa53a529274d09ffa043a7f8581e491d9ae69abb05e6a6699e7",
+          "size_bytes": 3072
+        },
+        {
+          "media_type": "application/vnd.oci.image.layer.v1.tar",
+          "digest": "sha256:af019b0061fc53ff5818493ed8114644d7582fa306546738a2820353cfd1307f",
+          "size_bytes": 54784
+        },
+        {
+          "media_type": "application/vnd.oci.image.layer.v1.tar",
+          "digest": "sha256:9c3eab5506a9e2a7bd2740414ef6d3d51c2d1432f0aa68acc0a151c6e83c4749",
+          "size_bytes": 1120888320
+        }
+      ],
+      "docker_archive_manifest": {
+        "config_path": "blobs/sha256/18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1",
+        "repo_tags": [
+          "zankouria-builder:2026-12-16-v1"
+        ],
+        "layer_paths": [
+          "blobs/sha256/3d34c34323fab01e81190c343ece95f65cd838183ac968afac88fbff208bd9c9",
+          "blobs/sha256/450ef9868853e53b445609cce7e83937e38524dc049bbe7f38552209574633ed",
+          "blobs/sha256/9a2e009e39fc2aa53a529274d09ffa043a7f8581e491d9ae69abb05e6a6699e7",
+          "blobs/sha256/af019b0061fc53ff5818493ed8114644d7582fa306546738a2820353cfd1307f",
+          "blobs/sha256/9c3eab5506a9e2a7bd2740414ef6d3d51c2d1432f0aa68acc0a151c6e83c4749"
+        ]
+      }
     },
     "build_args_used": {
       "SOURCE_DATE_EPOCH": 1796860800,
@@ -3788,6 +3840,34 @@
         "RUN install layer has identical 43043 members except 15 whiteout (.wh.*) entries whose tar mtime is build-time; regular file contents/metadata match."
       ],
       "conclusion": "Image ID is an immutable identity of one built image, not evidence of byte-reproducible image build on this host; definition hash + package hashes pin inputs, filesystem/package manifests match across clean builds, but Docker legacy builder metadata prevents bit-identical IDs. BuildKit/buildx rewrite-timestamp workflow not available here (docker buildx missing)."
+    },
+    "image_id_role": "oci-config-digest-and-docker-image-id",
+    "source": "local-only: docker build --no-cache from pinned base/packages; exported local docker save archive; no registry push",
+    "definition_artifacts": {
+      "containerfile_sha256": "f77978fb52b8d13f0817d4afe06b161d668a33ee2f1d1d85fe4f7dff5289144d",
+      "pacman_conf_sha256": "d32a0d7b8aed1ce8942305eb27ee550022c91a68d897cc87e60b02588fb012e4",
+      "packages_sha256_file_sha256": "9d4395261534c7cc22d8403e22ac44230d44992d532320b727c561806b7b5dac",
+      "build_image_sh_sha256": "884e982cae33dcac0bf4a61efb503109512df002e2beeeaee6cc306a969e8d00",
+      "verify_image_py_sha256": "a466ddc1cd63ee93d414f602dc824d33e8d7708c2c525c3f702d6bae92a668b1"
+    },
+    "verification_tools": {
+      "kind": "zankouria.builder-image.lock-verifier",
+      "script": "builder-image/verify-image.py",
+      "mode": "--locked-local-image",
+      "oci_mode": "--oci-archive",
+      "host_requirements": [
+        "python3",
+        "docker",
+        "sha256sum"
+      ],
+      "checks": [
+        "static recipe definition and artifact hashes",
+        "docker image inspect by locked tag/id and exact image_id",
+        "platform/architecture linux/amd64",
+        "config labels/env/user and rootfs diff_ids/layers",
+        "runtime toolchain/version/package probe inside locked image",
+        "optional local OCI archive SHA-256 and manifest/config/layer digests"
+      ]
     }
   }
 }

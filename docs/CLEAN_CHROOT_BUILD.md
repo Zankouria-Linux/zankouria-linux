@@ -25,8 +25,8 @@ respectivamente, con aviso; no habilitan ningún camino release.
 
 | Modo | Requisitos | Resultado |
 |---|---|---|
-| `rolling-experimental` | `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`; sin variables de snapshot ni `ZANKOURIA_TRUST_DOMAIN`; usa red y caché compartida de prueba | Clasificación `NON-REPRODUCIBLE/experimental`; marcador `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; keyring rolling de la imagen; nunca release ni reproducible |
-| `snapshot-experimental` | Variables canónicas de snapshot; dominio `zankouria-test` o `zankouria-production`; lock/manifiesto/checksums/DBs/keyring/pacman.conf válidos; `verify-arch-snapshot` con contrato experimental v1, pin versionado y fresco; inputs exactos | Clasificación `snapshot-experimental`; `--network none`; sin caché compartida; snapshot/config/lock/inputs `:ro`; reporte experimental `release_ready=false`; no es release |
+| `rolling-experimental` | `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`; sin variables de snapshot ni `ZANKOURIA_TRUST_DOMAIN`; imagen local indicada o `archlinux:latest` explícita; usa red y caché compartida de prueba | Clasificación `NON-REPRODUCIBLE/experimental`; marcador `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; keyring rolling de la imagen; nunca release ni reproducible |
+| `snapshot-experimental` | Variables canónicas de snapshot; dominio `zankouria-test` o `zankouria-production`; lock/manifiesto/checksums/DBs/keyring/pacman.conf válidos; `verify-arch-snapshot` con contrato experimental v1, pin versionado y fresco; imagen builder fijada por `builder-image/builder-image.lock.json` verificada (ID/config/layers/plataforma/toolchain) sin fallback; inputs exactos | Clasificación `snapshot-experimental`; `--network none`; sin caché compartida; snapshot/config/lock/inputs `:ro`; reporte experimental `release_ready=false`; no es release |
 | `release-candidate` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza release |
 | `production-release` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza producción |
 
@@ -54,18 +54,35 @@ Reglas explícitas:
   `/sys/fs/cgroup` en lectura/escritura dentro del cgroup namespace privado
   (lo hace el inner y falla cerrado si no puede). El contenedor root sigue en
   la TCB del builder y no se presenta como frontera de seguridad de release.
-- La imagen builder debe existir localmente (`docker image inspect` previo);
-  se rechaza el pull implícito de una imagen mutable. La imagen debe incluir
-  `python3` en el arranque: el inner lo comprueba con un preflight explícito
-  antes de cualquier uso de Python, y falla cerrado indicando que
-  `archlinux:latest` stock no es suficiente. Se requiere una imagen builder
-  experimental con `python3` (p. ej. derivada localmente del snapshot, sin
-  publicar; o una imagen que añada `python3` de forma controlada). Solo se
-  aceptan las URLs de `zankouria-packages` y `zankouria-branding` fijadas en
-  `dependencies.lock`; clave dev, lock, `pacman.conf` y verificador deben ser
-  archivos regulares (no symlinks). El staging copia únicamente el árbol
-  rastreado del commit fijado con `git archive --format=tar HEAD`, excluyendo
-  archivos ignorados/no versionados.
+- **Imagen builder versionada obligatoria en `snapshot-experimental`:**
+  `build-packages.sh` consume `builder-image/builder-image.lock.json` y ejecuta
+  `builder-image/verify-image.py --locked-local-image` antes de crear el build.
+  Se exige la imagen local fijada
+  `zankouria-builder:2026-12-16-v1` con ID/digest de config
+  `sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1`,
+  definición `dd11b88302356d86fd5bf80b03f4bd21a875b7ab8785732323f75429d778d413`,
+  plataforma `linux/amd64`, labels, entorno, usuario, 5 layers/diffIDs y los
+  219 paquetes/toolchain exactos (`Python 3.14.10`, `pacman 7.1.0.r9.g54d9411-4`,
+  `makepkg (pacman) 7.1.0`, `devtools 1:1.5.3-1`) mediante `docker image
+  inspect` y un sondeo runtime ejecutado por el `image_id` inmutable. Se
+  rechaza pull implícito, cualquier sustitución por otro tag/digest,
+  plataforma/arquitectura incorrecta, lock alterado o toolchain distinta; no
+  hay fallback automático a `archlinux:latest`. El lock guarda también el
+  origen local (`local_only`, `published=false`, `registry_pushed=false`,
+  `repo_digests=[]`), el archivo OCI/docker-save local
+  (`sha256=96be30d5…`, tamaño 1532210176, manifiesto/config/layers) y los
+  hashes de artefactos/herramientas de verificación. Opcionalmente,
+  `ZANKOURIA_BUILDER_OCI_ARCHIVE` verifica ese archivo OCI (SHA-256 del tar,
+  `oci-layout`, `index.json`, manifiesto/config/layers, plataforma y
+  `manifest.json` híbrido). `rolling-experimental` solo se selecciona
+  explícitamente con `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` y queda marcado
+  `NON-REPRODUCIBLE/experimental`; nunca se autoselecciona si falta la imagen
+  fijada. La imagen incluye `python3`; el inner conserva su preflight
+  `command -v python3`. Solo se aceptan las URLs de `zankouria-packages` y
+  `zankouria-branding` fijadas en `dependencies.lock`; clave dev, lock,
+  `pacman.conf` y verificador deben ser archivos regulares (no symlinks). El
+  staging copia únicamente el árbol rastreado del commit fijado con
+  `git archive --format=tar HEAD`, excluyendo archivos ignorados/no versionados.
 - `build-inputs.py` aplica una allowlist cerrada de rutas y `kind` por modo:
   rechaza entradas no declaradas, `kind` incoherente, configs de snapshot en
   rolling o configs obligatorias ausentes en snapshot; la clave dev solo se
@@ -147,7 +164,8 @@ Antes de Docker, el host:
      `source_file`, `patch`, `dev_public_key`, `dependencies_lock`,
      `snapshot_lock`, `pacman_conf`, `verifier`, `verifier_pin`);
    - `external_inputs`: SHA-256 de `dependencies.lock`, commits fijados de
-     packages/branding, imagen builder (`ref` y `digest`), hashes de los scripts
+     packages/branding, imagen builder (`ref` = tag fijado y `digest` =
+     `image_id` inmutable verificado por el lock), hashes de los scripts
      del builder, e en snapshot la identidad/hashes de lock, manifiesto,
      checksums, pacman.conf, keyring fijado (paquete/versión/directorio/hashes)
      y verificador (hash, valor esperado del pin y hash del archivo de pin).
@@ -443,18 +461,26 @@ error temprano antes de crear la copia del chroot.
   host recomprueba lock, manifiesto, checksums, `pacman.conf`, keyring y
   reporte, pero no rehashea cada paquete del snapshot en host (mitigado por
   montaje `:ro` y validación inner).
-- `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
-  los modos release (bloqueados) exigirían digest fijado. El builder rechaza
-  pull implícito: la imagen debe estar presente localmente.
-- La imagen builder debe incluir `python3` desde el arranque. La imagen stock
-  `archlinux:latest` (`18430017fe50`) no lo incluye; el inner lo detecta con un
-  preflight explícito (`command -v python3` antes de cualquier uso de Python) y
-  falla cerrado con un mensaje claro, sin intentar instalar nada de forma
-  frágil. Para el flujo real se requiere una imagen experimental derivada con
-  `python3` (p. ej. construida localmente desde el snapshot, sin publicar) o una
-  imagen base que lo aporte de forma controlada. No se afirma que la imagen
-  stock sea suficiente y no se ha ejecutado un build e2e de snapshot D en este
-  carril.
+- **Límite de la imagen fijada:** en `snapshot-experimental` ya no se usa
+  `archlinux:latest` como default ni como fallback; el build exige la imagen
+  local `zankouria-builder:2026-12-16-v1` con ID
+  `sha256:18ac9b4b…` y lock/verificación válidos. Es una imagen experimental
+  local (no publicada en registry); el digest de imagen es inmutable para la
+  composición construida, pero no equivale a reproducibilidad byte a byte del
+  proceso `docker build`. La segunda construcción independiente
+  (`sha256:22ce555d…`) produjo contenido/FS y manifiesto de paquetes iguales
+  pero ID distinto por `Created`, timestamps de history, IDs de
+  contenedor/parent y mtimes de directorios/whiteouts del builder legacy de
+  Docker 29.10.2; no hay BuildKit/buildx para reescribir timestamps en este
+  host. Se mantiene la receta y se documenta la diferencia; no se declara
+  release ni reproducibilidad binaria de la imagen.
+- La imagen builder incluye `python3` desde el arranque; la imagen stock
+  `archlinux:latest` (`18430017fe50`) no lo trae y no se usa en
+  `snapshot-experimental`. `rolling-experimental` explícito puede usar
+  `archlinux:latest` o `ZANKOURIA_BUILDER_IMAGE` como prueba no-release, pero
+  el inner conserva el preflight `command -v python3` y un build rolling con la
+  imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
+  un build e2e de snapshot D en este carril.
 - `dependencies.lock` no se modificó; los commits fijados siguen siendo
   `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
   `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con
@@ -473,7 +499,12 @@ make validate
 make test
 make test-build-contract
 
-# Snapshot experimental (no-release; pin y verificador requeridos):
+# Verificación operativa local de la imagen builder fijada (OCI opcional)
+python3 builder-image/verify-image.py --locked-local-image
+python3 builder-image/verify-image.py --locked-local-image \
+  --oci-archive /ruta/zankouria-builder-2026-12-16-v1.docker-archive.tar
+
+# Snapshot experimental (no-release; pin, verificador e imagen fijada requeridos):
 ZANKOURIA_BUILD_MODE=snapshot-experimental \
 ZANKOURIA_ARCH_SNAPSHOT_ID=arch-x86_64-... \
 ZANKOURIA_ARCH_SNAPSHOT_DIR=/ruta/snapshot \
@@ -495,8 +526,10 @@ Salida en `out/builds/<timestamp>-<modo>/`:
   `build-inputs.sha256`, y `build_inputs_sha256`/`build_inputs_host_sha256` en
   `manifest.json`;
 - en `snapshot-experimental`: `arch-snapshot-verification.json`,
-  `arch-build-reference.json`, reporte conservado y metadata de verificación
-  (`experimental-pass`, `release_ready=false`, blockers `ZK-030`/`ZK-007`).
+  `arch-build-reference.json`, `logs/builder-image-verification.log` (salida
+  JSON de `verify-image.py --locked-local-image`), reporte conservado y
+  metadata de verificación (`experimental-pass`, `release_ready=false`,
+  blockers `ZK-030`/`ZK-007`).
 
 `make test-build-contract` ejecuta pruebas positivas/negativas de contrato con
 dobles controlados (sin contenedor real), incluido un camino exitoso simulado
