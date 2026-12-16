@@ -3,8 +3,10 @@
 
 Verifica lock, manifiesto, identidad por contenido (JCS), checksums, DBs,
 keyring fijado, paquetes y firmas upstream con gpg sobre un GNUPGHOME temporal.
-No descarga red y no usa el keyring del host. El sello Zankouria (ZK-030) no
-existe todavia: sin --allow-pending-zk-030 el verificador falla cerrado.
+No descarga red y no usa el keyring del host. Emite el contrato experimental
+comun v1: result=pass solo si todas las comprobaciones obligatorias pasan,
+siempre con scope=experimental, trust_domain=upstream-arch y release_ready=false.
+El sello Zankouria (ZK-030) y ZK-007 siguen pendientes y figuran en blockers.
 """
 
 from __future__ import annotations
@@ -28,7 +30,14 @@ import time
 from pathlib import Path
 
 VERIFIER_NAME = "verify-arch-snapshot"
-VERIFIER_VERSION = "0.1.0-prototype"
+VERIFIER_VERSION = "0.2.0-prototype"
+CONTRACT_SCHEMA_VERSION = 1
+CONTRACT_SCOPE = "experimental"
+CONTRACT_TRUST_DOMAIN = "upstream-arch"
+BASE_BLOCKERS = ("ZK-030", "ZK-007")
+CHECK_NAMES = ("lock_schema", "file_hashes", "package_signatures", "database_integrity")
+UNAVAILABLE_SNAPSHOT_ID = "unavailable"
+UNAVAILABLE_LOCK_SHA256 = "0" * 64
 ANCHOR_DESCRIPTOR_PATH = "release/trust/zankouria-production-root.json"
 EXPECTED_ARCH = "x86_64"
 EXPECTED_REPOS = ("core", "extra")
@@ -77,6 +86,10 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def utc_now() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _jcs_value(value) -> str:
@@ -327,6 +340,14 @@ def reject_symlink_path(path: Path, label: str) -> None:
         fail(f"{label}: enlace simbolico no permitido: {path}")
     if not stat.S_ISREG(info.st_mode):
         fail(f"{label}: se esperaba archivo regular: {path}")
+
+
+def read_regular_file_bytes(path: Path, label: str) -> bytes:
+    reject_symlink_path(path, label)
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        fail(f"{label}: no se pudo leer {path}: {exc}")
 
 
 def validate_lock(lock, expected_trust_domain: str) -> None:
@@ -1330,8 +1351,11 @@ def verify_upstream_signatures(
     root: Path,
     gpg_bin: str,
     evaluation_epoch: int | None,
+    keyring_gpg: Path,
+    trusted_fprs: list[str],
+    revoked_entries: set[str],
+    revoked_ids16: set[str],
 ) -> tuple[str, list[dict]]:
-    keyring_gpg, trusted_fprs, revoked_entries, revoked_ids16 = read_keyring_files(manifest, root)
     gpg_version = read_gpg_version(gpg_bin)
     arch = manifest["architecture"]
     results: list[dict] = []
@@ -1363,7 +1387,7 @@ def verify_upstream_signatures(
     return gpg_version, results
 
 
-def evaluate_zankouria_seal(snapshot_dir: Path, manifest, allow_pending: bool) -> dict:
+def check_zankouria_seal(snapshot_dir: Path, manifest) -> None:
     manifest_sig = snapshot_dir / "ARCH-SNAPSHOT.json.sig"
     checksums_sig = snapshot_dir / "checksums.sha256.sig"
     present = [path.name for path in (manifest_sig, checksums_sig) if path.exists()]
@@ -1380,50 +1404,35 @@ def evaluate_zankouria_seal(snapshot_dir: Path, manifest, allow_pending: bool) -
         fail(
             "sello Zankouria: signature_status declara firma pero faltan .sig; fallo cerrado"
         )
-    if not allow_pending:
-        fail(
-            "sello Zankouria pending-zk-030: sin firmas Zankouria (ZK-030 pendiente); fallo cerrado "
-            "(use --allow-pending-zk-030 solo para verificacion experimental no-release)"
-        )
-    return {
-        "status": "pending-zk-030",
-        "manifest_signature": {
-            "filename": "ARCH-SNAPSHOT.json.sig",
-            "present": False,
-            "status": "pending-zk-030",
-            "role": "release-manifest",
-        },
-        "checksums_signature": {
-            "filename": "checksums.sha256.sig",
-            "present": False,
-            "status": "pending-zk-030",
-            "role": manifest["checksums"]["signature_role"],
-        },
-        "anchor_verification": "not-implemented-pending-zk-030",
-        "release_ready": False,
-        "note": "Sello Zankouria no verificado; snapshot solo apto para prototipo/auditoria, no release.",
-    }
 
 
-def verifier_self_sha256() -> str | None:
+def verifier_self_sha256() -> str:
     try:
         return sha256_file(Path(__file__).resolve())
-    except OSError:
-        return None
+    except OSError as exc:
+        fail(f"verificador: no se pudo calcular sha256 propio: {exc}")
 
 
 def build_report_base() -> dict:
     return {
-        "schema_version": "1.0",
-        "kind": "zankouria.arch-snapshot.verification",
+        "schema_version": CONTRACT_SCHEMA_VERSION,
         "result": "fail",
-        "release_ready": False,
-        "error": None,
-        "verifier": {
-            "name": VERIFIER_NAME,
-            "version": VERIFIER_VERSION,
-            "sha256": verifier_self_sha256(),
+        "scope": CONTRACT_SCOPE,
+        "trust_domain": CONTRACT_TRUST_DOMAIN,
+        "snapshot_id": UNAVAILABLE_SNAPSHOT_ID,
+        "lock_sha256": UNAVAILABLE_LOCK_SHA256,
+        "generated_at": utc_now(),
+        "verification": {
+            "performed": False,
+            "verifier": {
+                "name": VERIFIER_NAME,
+                "version": VERIFIER_VERSION,
+                "sha256": verifier_self_sha256(),
+            },
+            "checks": {name: False for name in CHECK_NAMES},
         },
+        "release_ready": False,
+        "blockers": list(BASE_BLOCKERS),
     }
 
 
@@ -1461,175 +1470,222 @@ def write_report(path: Path, report: dict) -> None:
         raise
 
 
+def best_effort_snapshot_id(args) -> str | None:
+    value = getattr(args, "snapshot_id", None)
+    if isinstance(value, str) and ID_RE.fullmatch(value):
+        return value
+    candidates: list[str] = []
+    lock_arg = getattr(args, "lock", None)
+    if isinstance(lock_arg, str) and lock_arg:
+        try:
+            path = Path(lock_arg)
+            if stat.S_ISREG(path.lstat().st_mode):
+                lock = json.loads(path.read_bytes().decode("utf-8"))
+                if isinstance(lock, dict):
+                    candidate = lock.get("arch_snapshot_id")
+                    if isinstance(candidate, str) and candidate:
+                        candidates.append(candidate)
+        except (OSError, ValueError, UnicodeDecodeError):
+            pass
+    snapshot_arg = getattr(args, "snapshot_dir", None)
+    if isinstance(snapshot_arg, str) and snapshot_arg:
+        try:
+            path = Path(snapshot_arg) / "ARCH-SNAPSHOT.json"
+            if stat.S_ISREG(path.lstat().st_mode):
+                manifest = json.loads(path.read_bytes().decode("utf-8"))
+                if isinstance(manifest, dict):
+                    candidate = manifest.get("arch_snapshot_id")
+                    if isinstance(candidate, str) and candidate:
+                        candidates.append(candidate)
+        except (OSError, ValueError, UnicodeDecodeError):
+            pass
+    if candidates:
+        return candidates[0]
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def best_effort_lock_sha256(args) -> str | None:
+    lock_arg = getattr(args, "lock", None)
+    if not isinstance(lock_arg, str) or not lock_arg:
+        return None
+    try:
+        path = Path(lock_arg)
+        if stat.S_ISREG(path.lstat().st_mode):
+            return sha256_bytes(path.read_bytes())
+    except OSError:
+        pass
+    return None
+
+
+def finalize_failure_identity(report: dict) -> None:
+    if not report["snapshot_id"]:
+        report["snapshot_id"] = UNAVAILABLE_SNAPSHOT_ID
+    if not report["lock_sha256"]:
+        report["lock_sha256"] = UNAVAILABLE_LOCK_SHA256
+
+
 def run_verification(args, report: dict) -> dict:
-    if args.evaluation_time:
-        evaluation_dt = parse_utc(args.evaluation_time, "--evaluation-time")
-        evaluation_epoch = int(evaluation_dt.timestamp())
-    else:
-        evaluation_dt = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-        evaluation_epoch = None
-    report["evaluation_time_utc"] = evaluation_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    report["verifier"]["gpg_version"] = None
+    stage = "preflight"
+    candidate_id = best_effort_snapshot_id(args)
+    if candidate_id:
+        report["snapshot_id"] = candidate_id
+    candidate_lock = best_effort_lock_sha256(args)
+    if candidate_lock:
+        report["lock_sha256"] = candidate_lock
+    try:
+        if args.evaluation_time:
+            evaluation_dt = parse_utc(args.evaluation_time, "--evaluation-time")
+            evaluation_epoch = int(evaluation_dt.timestamp())
+        else:
+            evaluation_epoch = None
 
-    for name in ("snapshot_dir", "snapshot_id", "lock", "trust_domain"):
-        if not getattr(args, name):
-            fail(f"falta argumento obligatorio --{name.replace('_', '-')} (o variable canonica ZANKOURIA_*)")
+        for name in ("snapshot_dir", "snapshot_id", "lock", "trust_domain"):
+            if not getattr(args, name):
+                fail(f"falta argumento obligatorio --{name.replace('_', '-')} (o variable canonica ZANKOURIA_*)")
 
-    snapshot_dir = Path(args.snapshot_dir)
-    if not snapshot_dir.exists() or not snapshot_dir.is_dir():
-        fail(f"--snapshot-dir no es un directorio: {snapshot_dir}")
-    if snapshot_dir.is_symlink():
-        fail("--snapshot-dir: enlace simbolico no permitido")
-    root = snapshot_dir.resolve()
-    lock_path = Path(args.lock)
-    reject_symlink_path(lock_path, "arch-snapshot.lock")
-    report_path = validate_report_path(args.report, root) if args.report else None
-    report["snapshot_dir"] = str(root)
+        snapshot_dir = Path(args.snapshot_dir)
+        if not snapshot_dir.exists() or not snapshot_dir.is_dir():
+            fail(f"--snapshot-dir no es un directorio: {snapshot_dir}")
+        if snapshot_dir.is_symlink():
+            fail("--snapshot-dir: enlace simbolico no permitido")
+        root = snapshot_dir.resolve()
+        if args.report:
+            validate_report_path(args.report, root)
+        if args.trust_domain not in ("zankouria-production", "zankouria-test"):
+            fail("--trust-domain: dominio desconocido")
+        parse_snapshot_id(args.snapshot_id, "--snapshot-id")
+        report["snapshot_id"] = args.snapshot_id
 
-    if args.trust_domain not in ("zankouria-production", "zankouria-test"):
-        fail("--trust-domain: dominio desconocido")
-    parse_snapshot_id(args.snapshot_id, "--snapshot-id")
+        report["verification"]["performed"] = True
 
-    lock = load_json_file(lock_path, "arch-snapshot.lock")
-    validate_lock(lock, args.trust_domain)
-    lock_sha = sha256_file(lock_path)
-    if lock["arch_snapshot_id"] != args.snapshot_id:
-        fail("lock.arch_snapshot_id no coincide con --snapshot-id")
-    report["lock"] = {
-        "path": str(lock_path),
-        "sha256": lock_sha,
-        "trust_domain": lock["trust_domain"],
-        "manifest_role": lock["manifest_role"],
-    }
+        stage = "lock_schema"
+        lock_path = Path(args.lock)
+        lock_raw = read_regular_file_bytes(lock_path, "arch-snapshot.lock")
+        report["lock_sha256"] = sha256_bytes(lock_raw)
+        lock = parse_json_bytes(lock_raw, "arch-snapshot.lock")
+        validate_lock(lock, args.trust_domain)
+        if lock["arch_snapshot_id"] != args.snapshot_id:
+            fail("lock.arch_snapshot_id no coincide con --snapshot-id")
 
-    manifest_path = root / "ARCH-SNAPSHOT.json"
-    checksums_path = root / "checksums.sha256"
-    reject_symlink_path(manifest_path, "ARCH-SNAPSHOT.json")
-    reject_symlink_path(checksums_path, "checksums.sha256")
-    manifest_raw = manifest_path.read_bytes()
-    checksums_raw = checksums_path.read_bytes()
-    manifest_sha = sha256_bytes(manifest_raw)
-    checksums_sha = sha256_bytes(checksums_raw)
-    if manifest_sha != lock["manifest_sha256"]["value"]:
-        fail("lock.manifest_sha256 no coincide con ARCH-SNAPSHOT.json")
-    if checksums_sha != lock["checksums_sha256"]["value"]:
-        fail("lock.checksums_sha256 no coincide con checksums.sha256")
+        manifest_path = root / "ARCH-SNAPSHOT.json"
+        checksums_path = root / "checksums.sha256"
+        manifest_raw = read_regular_file_bytes(manifest_path, "ARCH-SNAPSHOT.json")
+        checksums_raw = read_regular_file_bytes(checksums_path, "checksums.sha256")
+        manifest_sha = sha256_bytes(manifest_raw)
+        checksums_sha = sha256_bytes(checksums_raw)
+        if manifest_sha != lock["manifest_sha256"]["value"]:
+            fail("lock.manifest_sha256 no coincide con ARCH-SNAPSHOT.json")
+        if checksums_sha != lock["checksums_sha256"]["value"]:
+            fail("lock.checksums_sha256 no coincide con checksums.sha256")
 
-    manifest = parse_json_bytes(manifest_raw, "ARCH-SNAPSHOT.json")
-    validate_manifest(manifest)
-    if manifest["arch_snapshot_id"] != lock["arch_snapshot_id"]:
-        fail("manifest.arch_snapshot_id no coincide con lock")
-    if manifest["arch_snapshot_id"] != args.snapshot_id:
-        fail("manifest.arch_snapshot_id no coincide con --snapshot-id")
-    if manifest["architecture"] != lock["architecture"]:
-        fail("manifest.architecture no coincide con lock")
+        manifest = parse_json_bytes(manifest_raw, "ARCH-SNAPSHOT.json")
+        validate_manifest(manifest)
+        if manifest["arch_snapshot_id"] != lock["arch_snapshot_id"]:
+            fail("manifest.arch_snapshot_id no coincide con lock")
+        if manifest["arch_snapshot_id"] != args.snapshot_id:
+            fail("manifest.arch_snapshot_id no coincide con --snapshot-id")
+        if manifest["architecture"] != lock["architecture"]:
+            fail("manifest.architecture no coincide con lock")
 
-    seal = evaluate_zankouria_seal(root, manifest, args.allow_pending_zk_030)
-    seal["trust_domain"] = lock["trust_domain"]
+        check_zankouria_seal(root, manifest)
 
-    closure_sha = compute_closure_sha256(manifest)
-    if closure_sha != manifest["scope"]["closure_sha256"]:
-        fail("scope.closure_sha256 no coincide con el cierre reconstruido")
-    identity = reconstruct_identity(manifest, closure_sha)
-    embedded = manifest["id_formula"]["identity_payload"]
-    if jcs_bytes(identity) != jcs_bytes(embedded):
-        fail("identity_payload embebido no coincide con la reconstruccion tipada")
-    identity_sha = jcs_sha256(identity)
-    if identity_sha != manifest["id_formula"]["identity_sha256"]:
-        fail("id_formula.identity_sha256 no coincide con la reconstruccion")
-    expected_id = f"arch-{manifest['architecture']}-{manifest['snapshot_date_utc']}-{identity_sha}"
-    if manifest["arch_snapshot_id"] != expected_id:
-        fail("manifest.arch_snapshot_id no coincide con la formula de identidad")
+        closure_sha = compute_closure_sha256(manifest)
+        if closure_sha != manifest["scope"]["closure_sha256"]:
+            fail("scope.closure_sha256 no coincide con el cierre reconstruido")
+        identity = reconstruct_identity(manifest, closure_sha)
+        embedded = manifest["id_formula"]["identity_payload"]
+        if jcs_bytes(identity) != jcs_bytes(embedded):
+            fail("identity_payload embebido no coincide con la reconstruccion tipada")
+        identity_sha = jcs_sha256(identity)
+        if identity_sha != manifest["id_formula"]["identity_sha256"]:
+            fail("id_formula.identity_sha256 no coincide con la reconstruccion")
+        expected_id = f"arch-{manifest['architecture']}-{manifest['snapshot_date_utc']}-{identity_sha}"
+        if manifest["arch_snapshot_id"] != expected_id:
+            fail("manifest.arch_snapshot_id no coincide con la formula de identidad")
+        report["verification"]["checks"]["lock_schema"] = True
 
-    checksums = parse_checksums(checksums_raw)
-    expected_files = compute_expected_files(manifest)
-    actual_tree = walk_snapshot_files(root)
-    allowed_tree = set(checksums) | {"checksums.sha256", "checksums.sha256.sig"}
-    required_tree = set(checksums) | {"checksums.sha256"}
-    missing_tree = sorted(required_tree - actual_tree)
-    extra_tree = sorted(actual_tree - allowed_tree)
-    if missing_tree or extra_tree:
-        fail(
-            f"conjunto de archivos no coincide: faltan={missing_tree} sobran={extra_tree}"
+        stage = "file_hashes"
+        checksums = parse_checksums(checksums_raw)
+        expected_files = compute_expected_files(manifest)
+        actual_tree = walk_snapshot_files(root)
+        allowed_tree = set(checksums) | {"checksums.sha256", "checksums.sha256.sig"}
+        required_tree = set(checksums) | {"checksums.sha256"}
+        missing_tree = sorted(required_tree - actual_tree)
+        extra_tree = sorted(actual_tree - allowed_tree)
+        if missing_tree or extra_tree:
+            fail(
+                f"conjunto de archivos no coincide: faltan={missing_tree} sobran={extra_tree}"
+            )
+        listed = set(checksums)
+        expected_set = set(expected_files)
+        if listed != expected_set:
+            fail(
+                "checksums.sha256 no coincide con el conjunto exacto del manifiesto: "
+                f"faltan={sorted(expected_set - listed)} sobran={sorted(listed - expected_set)}"
+            )
+        for rel, expected_digest in checksums.items():
+            path = root / rel
+            if sha256_file(path) != expected_digest:
+                fail(f"checksum no coincide: {rel}")
+        if checksums["ARCH-SNAPSHOT.json"] != manifest_sha:
+            fail("checksums.sha256: hash de ARCH-SNAPSHOT.json no coincide con lock")
+        keyring_gpg, trusted_fprs, revoked_entries, revoked_ids16 = read_keyring_files(manifest, root)
+        report["verification"]["checks"]["file_hashes"] = True
+
+        stage = "database_integrity"
+        catalogs = validate_archive_metadata_and_dbs(manifest, root)
+        validate_packages_against_dbs(manifest, root, catalogs)
+        report["verification"]["checks"]["database_integrity"] = True
+
+        stage = "package_signatures"
+        gpg_version, signature_results = verify_upstream_signatures(
+            manifest,
+            root,
+            args.gpg_bin,
+            evaluation_epoch,
+            keyring_gpg,
+            trusted_fprs,
+            revoked_entries,
+            revoked_ids16,
         )
-    listed = set(checksums)
-    expected_set = set(expected_files)
-    if listed != expected_set:
-        fail(
-            "checksums.sha256 no coincide con el conjunto exacto del manifiesto: "
-            f"faltan={sorted(expected_set - listed)} sobran={sorted(listed - expected_set)}"
-        )
-    for rel, expected_digest in checksums.items():
-        path = root / rel
-        if sha256_file(path) != expected_digest:
-            fail(f"checksum no coincide: {rel}")
-    if checksums["ARCH-SNAPSHOT.json"] != manifest_sha:
-        fail("checksums.sha256: hash de ARCH-SNAPSHOT.json no coincide con lock")
+        if not gpg_version or len(signature_results) != len(manifest["packages"]):
+            fail("gpg: resultado de firmas incompleto")
 
-    catalogs = validate_archive_metadata_and_dbs(manifest, root)
-    validate_packages_against_dbs(manifest, root, catalogs)
-    gpg_version, signature_results = verify_upstream_signatures(
-        manifest, root, args.gpg_bin, evaluation_epoch
-    )
-    report["verifier"]["gpg_version"] = gpg_version
+        # Revalidacion post-firma: el snapshot no debe haber cambiado durante la verificacion.
+        if sha256_file(manifest_path) != manifest_sha or sha256_file(checksums_path) != checksums_sha:
+            fail("snapshot modificado durante la verificacion (manifiesto/checksums)")
+        for rel, expected_digest in checksums.items():
+            if sha256_file(root / rel) != expected_digest:
+                fail(f"snapshot modificado durante la verificacion: {rel}")
+        if sha256_file(lock_path) != report["lock_sha256"]:
+            fail("lock modificado durante la verificacion")
+        report["verification"]["checks"]["package_signatures"] = True
 
-    # Revalidacion post-firma: el snapshot no debe haber cambiado durante la verificacion.
-    if sha256_file(manifest_path) != manifest_sha or sha256_file(checksums_path) != checksums_sha:
-        fail("snapshot modificado durante la verificacion (manifiesto/checksums)")
-    for rel, expected_digest in checksums.items():
-        if sha256_file(root / rel) != expected_digest:
-            fail(f"snapshot modificado durante la verificacion: {rel}")
-
-    report["result"] = "pass-experimental-pending-zk-030"
-    report["verification_status"] = "pending-zk-030"
-    report["release_ready"] = False
-    report["seal"] = seal
-    report["snapshot"] = {
-        "arch_snapshot_id": manifest["arch_snapshot_id"],
-        "manifest_sha256": manifest_sha,
-        "checksums_sha256": checksums_sha,
-        "closure_sha256": closure_sha,
-        "identity_sha256": identity_sha,
-        "snapshot_date_utc": manifest["snapshot_date_utc"],
-        "captured_at_utc": manifest["captured_at_utc"],
-        "architecture": manifest["architecture"],
-        "scope_mode": manifest["scope"]["mode"],
-        "package_count": manifest["scope"]["package_count"],
-        "file_count": len(expected_files),
-    }
-    report["upstream"] = {
-        "status": "verified",
-        "keyring": {
-            "package": manifest["keyring"]["package"],
-            "version": manifest["keyring"]["version"],
-            "package_sha256": manifest["keyring"]["sha256"],
-            "package_signature_sha256": manifest["keyring"]["signature"]["sha256"],
-            "archlinux_gpg_sha256": next(
-                item["sha256"]
-                for item in manifest["keyring"]["extracted_files"]
-                if item["path"] == "archlinux.gpg"
-            ),
-            "trusted_master_fingerprints": manifest["keyring"]["trusted_master_fingerprints"],
-            "revoked_entries_count": manifest["keyring"]["revoked_entries_count"],
-        },
-        "databases": [
-            {
-                "name": repo["name"],
-                "db_filename": repo["db_filename"],
-                "db_sha256": repo["db_sha256"],
-                "db_size_bytes": repo["db_size_bytes"],
-                "upstream_signature_status": "unavailable-unsigned",
-                "signed_upstream": False,
-                "verified_trust_basis": "sha256 fijado en manifiesto/checksums + pin; no hay .sig upstream",
-            }
-            for repo in manifest["repositories"]
-        ],
-        "signatures": signature_results,
-    }
-    report["error"] = None
-    if report_path is not None:
-        report["report_path"] = str(report_path)
-    return report
+        report["snapshot_id"] = manifest["arch_snapshot_id"]
+        report["result"] = "pass"
+        report["release_ready"] = False
+        report["blockers"] = list(BASE_BLOCKERS)
+        report["generated_at"] = utc_now()
+        return report
+    except VerificationError as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        report["blockers"] = [*BASE_BLOCKERS, f"{stage}: {exc}"]
+        report["generated_at"] = utc_now()
+        finalize_failure_identity(report)
+        raise
+    except Exception as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        report["blockers"] = [
+            *BASE_BLOCKERS,
+            f"{stage}: error interno: {type(exc).__name__}: {exc}",
+        ]
+        report["generated_at"] = utc_now()
+        finalize_failure_identity(report)
+        raise
 
 
 def parse_args(argv=None):
@@ -1638,7 +1694,7 @@ def parse_args(argv=None):
         description=(
             "Prototipo ZK-032: verifica offline un snapshot Arch de Zankouria "
             "(lock, manifiesto, identidad JCS, checksums, DBs, keyring fijado, paquetes y firmas upstream). "
-            "Sin --allow-pending-zk-030 falla cerrado por sello Zankouria ZK-030 pendiente."
+            "Emite contrato experimental v1 (release_ready=false; blockers ZK-030/ZK-007)."
         ),
     )
     parser.add_argument(
@@ -1661,7 +1717,7 @@ def parse_args(argv=None):
         default=os.environ.get("ZANKOURIA_TRUST_DOMAIN"),
         help="zankouria-production|zankouria-test (o ZANKOURIA_TRUST_DOMAIN)",
     )
-    parser.add_argument("--report", help="Ruta del reporte JSON de auditoria (fuera del snapshot)")
+    parser.add_argument("--report", help="Ruta del reporte JSON del contrato experimental (fuera del snapshot)")
     parser.add_argument(
         "--evaluation-time",
         help="Timestamp RFC3339 UTC explicito para auditoria historica (reloj de gpg)",
@@ -1669,7 +1725,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--allow-pending-zk-030",
         action="store_true",
-        help="Permite resultado experimental sin sello Zankouria (nunca release-ready)",
+        help="Compatibilidad: el contrato experimental v1 ya emite pass experimental no-release",
     )
     parser.add_argument("--gpg-bin", default="gpg", help="Binario gpg del host (default: gpg)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERIFIER_VERSION}")
@@ -1678,52 +1734,60 @@ def parse_args(argv=None):
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    report = build_report_base()
-    report_path = None
     try:
-        if args.snapshot_dir and args.report:
-            snapshot_dir = Path(args.snapshot_dir)
-            if snapshot_dir.exists() and snapshot_dir.is_dir():
-                report_path = validate_report_path(args.report, snapshot_dir.resolve())
-        elif args.report:
-            report_path = Path(args.report)
-        report = run_verification(args, report)
-        if args.report:
+        report = build_report_base()
+    except VerificationError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    report_path = None
+    if args.report:
+        try:
+            if args.snapshot_dir:
+                report_path = validate_report_path(args.report, Path(args.snapshot_dir))
+            else:
+                report_path = Path(args.report)
+        except VerificationError as exc:
+            print(f"FAIL: {exc}", file=sys.stderr)
+            return 1
+    try:
+        run_verification(args, report)
+        report["generated_at"] = utc_now()
+        if report_path is not None:
             write_report(report_path, report)
-        snapshot = report["snapshot"]
-        upstream = report["upstream"]
-        print(f"PASS experimental (sello Zankouria pending-zk-030; no release-ready)")
-        print(f"arch_snapshot_id={snapshot['arch_snapshot_id']}")
-        print(f"manifest_sha256={snapshot['manifest_sha256']}")
-        print(f"checksums_sha256={snapshot['checksums_sha256']}")
-        print(f"closure_sha256={snapshot['closure_sha256']}")
-        print(
-            f"upstream_signatures={len(upstream['signatures'])}/{snapshot['package_count']} "
-            "verified with pinned keyring; databases=unavailable-unsigned"
-        )
+        verifier = report["verification"]["verifier"]
+        checks = report["verification"]["checks"]
+        print("PASS experimental (scope=experimental; release_ready=false; blockers=ZK-030,ZK-007)")
+        print(f"snapshot_id={report['snapshot_id']}")
+        print(f"lock_sha256={report['lock_sha256']}")
+        print(f"verifier={verifier['name']} {verifier['version']} sha256={verifier['sha256']}")
+        print("checks=" + ",".join(f"{name}:{str(value).lower()}" for name, value in checks.items()))
         return 0
     except VerificationError as exc:
         report["result"] = "fail"
         report["release_ready"] = False
-        report["error"] = str(exc)
-        if args.report:
+        if len(report["blockers"]) == len(BASE_BLOCKERS):
+            report["blockers"] = [*BASE_BLOCKERS, f"preflight: {exc}"]
+        report["generated_at"] = utc_now()
+        if report_path is not None:
             try:
-                target = report_path or validate_report_path(args.report, Path(args.snapshot_dir).resolve())
-                write_report(target, report)
-            except Exception:
-                pass
+                write_report(report_path, report)
+            except Exception as write_exc:
+                print(f"FAIL: {exc} (reporte no escrito: {write_exc})", file=sys.stderr)
+                return 1
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
         report["result"] = "fail"
-        report["error"] = f"error interno: {type(exc).__name__}: {exc}"
-        if args.report:
+        report["release_ready"] = False
+        if len(report["blockers"]) == len(BASE_BLOCKERS):
+            report["blockers"] = [*BASE_BLOCKERS, f"internal: {type(exc).__name__}: {exc}"]
+        report["generated_at"] = utc_now()
+        if report_path is not None:
             try:
-                target = report_path or Path(args.report)
-                write_report(target, report)
+                write_report(report_path, report)
             except Exception:
                 pass
-        print(f"FAIL: {report['error']}", file=sys.stderr)
+        print(f"FAIL: {report['blockers'][-1]}", file=sys.stderr)
         return 1
 
 

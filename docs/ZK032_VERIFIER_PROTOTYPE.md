@@ -61,15 +61,19 @@ host y no escribe dentro del snapshot. Verifica:
    UID con el manifiesto, y ausencia de `BADSIG`/`ERRSIG`/`EXPKEYSIG`/
    `REVKEYSIG`. Tras verificar se rehashea el snapshot para detectar cambios
    durante la ejecucion.
-9. **Separacion de dominios**: la autenticacion upstream Arch (`upstream-arch`,
-   keyring Arch fijado) se reporta aparte del sello Zankouria
-   (`zankouria-production`/`zankouria-test`). El prototipo no tiene claves
-   Zankouria: sin `--allow-pending-zk-030` **falla cerrado** con
-   `pending-zk-030`; con el flag solo emite `result=pass-experimental-pending-zk-030`,
-   `release_ready=false` y `verification_status=pending-zk-030`. Si existen
-   `ARCH-SNAPSHOT.json.sig`/`checksums.sha256.sig`, falla cerrado porque la
-   verificacion de ancla ZK-030 no esta implementada. Nunca presenta un
-   resultado experimental como release.
+9. **Separacion de dominios y contrato experimental comun v1**: la
+   autenticacion upstream Arch (`upstream-arch`, keyring Arch fijado) se
+   reporta con `trust_domain="upstream-arch"`, distinto del dominio del lock
+   (`zankouria-production`/`zankouria-test`, validado con `--trust-domain`). El
+   prototipo no tiene claves Zankouria y nunca emite un resultado release:
+   `result="pass"` solo tras pasar TODAS las comprobaciones obligatorias y
+   siempre acompanado de `scope="experimental"`, `release_ready=false` y
+   `blockers=["ZK-030","ZK-007"]`. Si existen
+   `ARCH-SNAPSHOT.json.sig`/`checksums.sha256.sig` o el manifiesto declara una
+   firma Zankouria, falla cerrado porque la verificacion de ancla ZK-030 no
+   esta implementada. `--allow-pending-zk-030` se conserva aceptado por
+   compatibilidad, pero no es necesario para el pass experimental ni cambia
+   `release_ready`.
 
 ## 2. Canonicalizacion
 
@@ -94,18 +98,80 @@ tools/zk032/verify-arch-snapshot \
 
 Opciones:
 
-- `--allow-pending-zk-030`: modo experimental no-release; sin este flag el
-  sello Zankouria ausente produce fallo cerrado.
+- `--allow-pending-zk-030`: aceptado por compatibilidad con invocaciones
+  antiguas; el contrato experimental v1 ya emite pass experimental no-release
+  sin exigir el flag.
 - `--evaluation-time <RFC3339 UTC Z>`: reloj explicito para auditoria
   historica (se pasa a `gpg --faked-system-time`); por defecto reloj UTC real.
 - `--gpg-bin <ruta>`: binario gpg (default `gpg`).
 - `--version`: version del prototipo.
 
-Salida: codigo 0 solo en `pass-experimental-pending-zk-030`; codigo 1 y motivo
-en stderr ante cualquier fallo; el reporte JSON de auditoria se escribe fuera
-del snapshot (se rechaza `--report` dentro del snapshot). El reporte separa
-`seal` (Zankouria), `upstream` (keyring, DBs, firmas por paquete), `snapshot`
-(hashes/ID) y `verifier` (version, sha256, version gpg). No descarga red.
+Salida: codigo 0 solo cuando `result="pass"` y las cuatro comprobaciones
+obligatorias pasan; codigo 1 y motivo en stderr ante cualquier fallo o
+preflight invalido. El reporte JSON se escribe fuera del snapshot (se rechaza
+`--report` dentro del snapshot) y contiene **exactamente** el contrato
+experimental comun v1:
+
+```json
+{
+  "schema_version": 1,
+  "result": "pass",
+  "scope": "experimental",
+  "trust_domain": "upstream-arch",
+  "snapshot_id": "arch-x86_64-<fecha>-<64hex>",
+  "lock_sha256": "<sha256 real del lock>",
+  "generated_at": "<RFC3339 UTC actual terminado en Z>",
+  "verification": {
+    "performed": true,
+    "verifier": {
+      "name": "verify-arch-snapshot",
+      "version": "0.2.0-prototype",
+      "sha256": "<sha256 real del script verificador>"
+    },
+    "checks": {
+      "lock_schema": true,
+      "file_hashes": true,
+      "package_signatures": true,
+      "database_integrity": true
+    }
+  },
+  "release_ready": false,
+  "blockers": ["ZK-030", "ZK-007"]
+}
+```
+
+Semantica del contrato:
+
+- `verification.performed` es `true` cuando se inicio la comprobacion de lock
+  (incluidos fallos de schema/JSON/hash); es `false` solo si el fallo ocurrio
+  en preflight (argumentos obligatorios ausentes, `--snapshot-dir` invalido,
+  `--trust-domain` desconocido, `--snapshot-id` con formato invalido,
+  `--report` dentro del snapshot, etc.). Para mantener siempre el contrato
+  valido sin inventar identidades, en fallo se intenta obtener `snapshot_id`
+  y `lock_sha256` reales del lock/manifiesto si son legibles; si no, se usan
+  los centinelas documentados `snapshot_id="unavailable"` y
+  `lock_sha256="0"*64` (no son hashes/IDs reales y solo aparecen en `fail`).
+- `verification.checks` refleja el resultado real de cada fase sin ocultar
+  fallos parciales: `lock_schema` cubre lock/manifiesto/identidad/ID/cierre y
+  coherencia de hashes fijados; `file_hashes` cubre conjunto exacto de
+  archivos, `checksums.sha256`, hashes y keyring extraido/listas;
+  `database_integrity` cubre DBs, catalogo, paquetes frente a DB y estado
+  honesto `unavailable-unsigned` de DBs; `package_signatures` cubre `gpg` con
+  keyring fijado y revalidacion post-firma. Cada booleano pasa a `true` solo al
+  completar su fase; un fallo posterior deja los anteriores en `true` y los
+  restantes en `false`.
+- `result="fail"` ante cualquier error, salida distinta de 0 y `blockers`
+  incluye siempre `ZK-030`, `ZK-007` y una entrada `<fase>: <motivo>`.
+- `generated_at` se calcula en cada ejecucion y se actualiza al escribir el
+  reporte; nunca se reutiliza un JSON previo.
+- `verification.verifier.sha256` es el SHA-256 real del script ejecutado; no es
+  una autodeclaracion confiable por si sola: el consumidor puede y debe
+  recalcularlo sobre `tools/zk032/verify-arch-snapshot`. `--version` expone
+  `verify-arch-snapshot 0.2.0-prototype`.
+- `lock_sha256` es el SHA-256 de los bytes exactos del lock leido; no se
+  incluye el reporte en ningun hash.
+- No descarga red. El detalle humano de ejecucion se imprime en stdout
+  (resumen y checks); el JSON no anade campos fuera del contrato.
 
 ## 4. Pruebas
 
@@ -114,17 +180,23 @@ ZK032_DEMO_SNAPSHOT=/tmp/opencode/d-snapshot-demo/snapshot \
   python3 -m unittest discover -s tests/zk032 -v
 ```
 
-Las pruebas unitarias cubren JCS, fechas/ID, JSON estricto, schema de lock y
-parseo de DB con traversal. Las de integracion copian el snapshot demo
-controlado a un directorio temporal por prueba (el original no se modifica) y
-ejercitan positivo completo con gpg + keyring fijado, fallo cerrado por
-`pending-zk-030`, `--evaluation-time`, y negativos: DB/manifiesto/checksums/
-firma/paquete/keyring alterados (con y sin recomputar checksums/lock), archivo
-faltante/extra, `root_fingerprint` y campos desconocidos en lock, placeholder,
-ID/fecha/formula incorrectos, estado de DB firmada falsa, lista trusted
-incorrecta, paquete incompleto, afirmacion de firma Zankouria, `gpg` rechazando
-paquete/.sig alterados y keyring invalido. Si el snapshot demo o `gpg` no estan
-disponibles, esas pruebas se omiten explicitamente (no simulan exito).
+Las pruebas unitarias cubren JCS, fechas/ID, JSON estricto, schema de lock
+(incluido campo obligatorio faltante y `root_fingerprint` prohibido), forma del
+contrato base y parseo de DB con traversal. Las de integracion copian el
+snapshot demo controlado a un directorio temporal por prueba (el original no
+se modifica) y ejercitan: positivo completo con gpg + keyring fijado contra el
+contrato v1 (`result=pass`, `checks` todos true, `release_ready=false`,
+`blockers=["ZK-030","ZK-007"]`, `generated_at` fresco, `lock_sha256` real y
+`verifier.sha256` real), compatibilidad del flag antiguo,
+`--evaluation-time`, preflight con `performed=false`, fallos parciales por
+fase (lock/JSON/campos, hashes, DB, paquetes y `gpg` ausente), y negativos de
+lock invalido, DB/manifiesto/checksums/paquete/`.sig`/keyring alterados (con y
+sin recomputar checksums/lock), archivo faltante/extra, ID/fecha/formula
+incorrectos, estado de DB firmada falsa, lista trusted incorrecta, paquete
+incompleto, afirmacion de firma Zankouria, `gpg` rechazando paquete/`.sig`
+alterados y keyring invalido. Si el snapshot demo o `gpg` no estan disponibles,
+esas pruebas se omiten explicitamente (no simulan exito); los negativos que no
+requieren `gpg` siguen ejecutandose.
 
 Dependencias de prueba: snapshot demo controlado en
 `/tmp/opencode/d-snapshot-demo/snapshot` (o `ZK032_DEMO_SNAPSHOT`) y `gpg` del
@@ -132,24 +204,40 @@ host (probado con GnuPG 2.4.9). No se guardan copias del snapshot en Git.
 
 ## 5. Limitaciones del prototipo
 
-- Sin sello Zankouria real (ZK-030): no se verifica ancla, rol, dominio
-  criptografico ni firmas `release-manifest`; solo se marca `pending-zk-030` o
-  se falla cerrado.
-- Bootstrap del keyring: el paquete `archlinux-keyring` se verifica contra su
-  propio `archlinux.gpg` extraido; la raiz de confianza real debe ser el sello
-  Zankouria/manifiesto/checksums fijados (y un bootstrap autenticado de Arch).
-  El prototipo no resuelve esa dependencia circular; la hace explicita.
+- Sin sello Zankouria real (ZK-030) ni cierre ZK-007: `result="pass"` es solo
+  experimental (upstream Arch verificado) y siempre mantiene
+  `release_ready=false` y `blockers=["ZK-030","ZK-007"]`; no verifica ancla,
+  rol, dominio criptografico ni firmas `release-manifest`.
+- **Bootstrap circular del keyring**: el paquete `archlinux-keyring` se verifica
+  contra su propio `archlinux.gpg` extraido; la raiz de confianza real debe ser
+  el sello Zankouria/manifiesto/checksums fijados (y un bootstrap autenticado de
+  Arch). El prototipo no resuelve esa dependencia circular; la hace explicita y
+  no usa el keyring del host.
+- **TOCTOU**: el verificador rehashea manifiesto, checksums, todos los archivos
+  y el lock tras las firmas y rechaza cambios, pero hay una ventana inevitable
+  entre la lectura/verificacion y el uso posterior por el builder. No es una
+  defensa atomica: el snapshot debe montarse en solo lectura y/o en
+  almacenamiento inmutable, y el builder debe revalidar hashes/lock antes y
+  despues del build. Un atacante con escritura durante la verificacion o entre
+  verificacion y build no queda cubierto por completo.
+- **Vectores oficiales pendientes**: no hay aun vectores/fixtures oficiales
+  versionados de Zankouria/Arch (keyrings historicos, rotaciones, DBs oficiales
+  completas ni capturas reproducibles); las pruebas usan el snapshot demo
+  controlado de 3 paquetes. Tampoco se prueba expiracion/rotacion con keyrings
+  historicos; solo `--evaluation-time` y rechazo de revocados listados.
 - No valida `pacman.conf` pre-renderizado (placeholders, `TrustAll`,
   `Include mirrorlist`, `DatabaseOptional` de `[zankouria]`, `GPGDir`); queda
   para integracion/ZK-032 siguiente.
-- Sin prueba de claves expiradas/rotacion con keyrings historicos; solo se
-  soporta `--evaluation-time` y rechazo de revocados listados.
 - Snapshot demo: 3 paquetes representativos, no cierre completo; no mide
   retencion/tamano ni implementa captura/mirror/WORM/rollback.
 - Verificador es script del repo sin pin de su propio hash en un bundle; el
-  reporte incluye su SHA-256 para trazabilidad, no como ancla.
+  reporte incluye su SHA-256 real para trazabilidad, pero el consumidor debe
+  recalcularlo; no es un ancla criptografica.
+- El reporte JSON del contrato no incluye detalles de firmas/DBs ni version de
+  gpg; el resumen es stdout y los checks booleanos. Auditoria profunda requiere
+  inspeccionar el snapshot/manifiesto o ampliar el contrato en otra version.
 
-## 6. Propuesta de integracion con el builder (Agente 3, sin editar su codigo)
+## 6. Propuesta de integracion con el builder (consumidor, sin editar su codigo)
 
 1. El builder recibe las cuatro variables canonicas
    `ZANKOURIA_ARCH_SNAPSHOT_DIR`, `ZANKOURIA_ARCH_SNAPSHOT_ID`,
@@ -158,26 +246,35 @@ host (probado con GnuPG 2.4.9). No se guardan copias del snapshot en Git.
    revisa y publica junto al snapshot, no se genera desde el snapshot en el
    builder.
 2. Antes de `pacman`/`mkarchroot`/`makechrootpkg`, el builder invoca
-   `tools/zk032/verify-arch-snapshot` con esas entradas, `--report` en el
-   directorio de salida del build y sin `--allow-pending-zk-030`: mientras
-   ZK-030 no exista, el paso falla cerrado y el build no debe presentarse como
-   release. Solo un job experimental explicito puede pasar
-   `--allow-pending-zk-030` y debe registrar el resultado como experimental
-   (`verification_status=pending-zk-030`, `release_ready=false`).
-3. El builder debe comprobar codigo de salida 0, `report.result == "pass"` solo
-   cuando exista sello Zankouria verificado (post-ZK-030), y
-   `report.release_ready == true`; hoy `release_ready` siempre es false. Ante
-   fallo, debe detenerse antes de publicar/construir y conservar el reporte.
+   `tools/zk032/verify-arch-snapshot` con esas entradas y `--report` fuera del
+   snapshot (en el directorio de salida del build). El contrato experimental v1
+   devuelve `result="pass"` cuando todas las comprobaciones upstream pasan,
+   pero con `scope="experimental"`, `release_ready=false` y
+   `blockers=["ZK-030","ZK-007"]`: el builder debe tratar ese pass como
+   validacion experimental no-release y nunca como autorizacion de release.
+3. El builder debe comprobar codigo de salida 0, JSON con el esquema exacto
+   v1, `result=="pass"`, `verification.performed==true`, los cuatro
+   `verification.checks==true`, `trust_domain=="upstream-arch"`,
+   `scope=="experimental"`, `snapshot_id==ZANKOURIA_ARCH_SNAPSHOT_ID`,
+   `lock_sha256==sha256(lock)`, `blockers` contienen `ZK-030` y `ZK-007`,
+   `release_ready==false`, `generated_at` fresco y valido RFC3339 UTC, y
+   recalcular por su cuenta `sha256(tools/zk032/verify-arch-snapshot)` para
+   compararlo con `verification.verifier.sha256` (no confiar solo en el JSON).
+   Para un release futuro el builder exigira `release_ready==true` y ausencia de
+   blockers; hoy siempre fallara ese requisito de release por diseno. Ante
+   fallo (`result=="fail"`, salida !=0 o contrato invalido), debe detenerse
+   antes de publicar/construir y conservar el reporte; los booleanos parciales
+   y `blockers` indican la fase fallida.
 4. Montar el snapshot en solo lectura; tras el build revalidar que
    `manifest_sha256`, `checksums_sha256` y el lock no cambiaron (el verificador
    ya rehashea durante su ejecucion; el builder debe repetir la comprobacion
-   post-build).
-5. Copiar al `arch-build-reference.json` los campos trazables del reporte:
-   `arch_snapshot_id`, `manifest_sha256`, `checksums_sha256`,
-   `closure_sha256`, `lock.sha256`, `trust_domain`, `verifier.name/version/sha256`,
-   `verifier.gpg_version`, estado `pending-zk-030`/`release_ready`, y resumenes
-   de firmas/DBs; nunca escribir `verification_status=pass` mientras el sello
-   ZK-030 este pendiente.
+   post-build por la ventana TOCTOU).
+5. Registrar en el `arch-build-reference.json` al menos los campos trazables
+   disponibles: `arch_snapshot_id`/`snapshot_id`, `lock_sha256`,
+   `trust_domain`, `scope`, `generated_at`, `verification.verifier.name/version/sha256`,
+   `verification.checks`, `release_ready` y `blockers`; derivar de
+   `release_ready`/`blockers` el estado experimental y nunca escribir un estado
+   release mientras ZK-030/ZK-007 sigan pendientes.
 6. Validar por separado el `pacman.conf` pre-renderizado que use el builder
    (paso aun no cubierto por este prototipo) y no asumir que el verificador lo
    reemplaza.
@@ -189,8 +286,9 @@ host (probado con GnuPG 2.4.9). No se guardan copias del snapshot en Git.
   dos capturas identicas del mismo dia son idempotentes y un contenido distinto
   produce otro ID. Esto permite detectar sustitucion/mezcla, pero el ID no es
   una firma: un atacante que reescriba manifiesto, checksums, ID y lock sin
-  sello Zankouria puede recalcular hashes; hoy el prototipo solo lo impide en
-  modo release fallando cerrado por `pending-zk-030`. El sello Zankouria
+  sello Zankouria puede recalcular hashes; el contrato experimental lo declara
+  honestamente con `release_ready=false` y `blockers=["ZK-030","ZK-007"]`, y el
+  builder debe rechazarlo para release. El sello Zankouria
   (`release-manifest`, ZK-030) es la garantia de autenticidad.
 - **WORM/append-only**: el prototipo no implementa almacenamiento; solo
   verifica. La inmutabilidad operativa exige directorios append-only por ID,

@@ -9,6 +9,7 @@ checksums, DBs, keyring, paquetes, firmas y archivos extra/faltantes.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -29,6 +30,19 @@ DEMO_SNAPSHOT = Path(os.environ.get("ZK032_DEMO_SNAPSHOT", "/tmp/opencode/d-snap
 DEMO_AVAILABLE = (DEMO_SNAPSHOT / "ARCH-SNAPSHOT.json").is_file()
 GPG_AVAILABLE = shutil.which("gpg") is not None
 DEMO_SID = "arch-x86_64-2026-12-10-71672e526504f37d96c1bc570eea0202179096e9a21cfa3a260416706d53705d"
+CONTRACT_TOP_KEYS = [
+    "schema_version",
+    "result",
+    "scope",
+    "trust_domain",
+    "snapshot_id",
+    "lock_sha256",
+    "generated_at",
+    "verification",
+    "release_ready",
+    "blockers",
+]
+CONTRACT_CHECKS = ["lock_schema", "file_hashes", "package_signatures", "database_integrity"]
 
 
 def load_verifier_module():
@@ -122,10 +136,50 @@ class UnitTests(unittest.TestCase):
         placeholder["snapshot_base_url"] = "<URL_INMUTABLE_APROBADA_O_RUTA_LOCAL>"
         with self.assertRaisesRegex(MODULE.VerificationError, "placeholder|URL"):
             MODULE.validate_lock(placeholder, "zankouria-production")
+        missing = dict(lock)
+        del missing["manifest_role"]
+        with self.assertRaisesRegex(MODULE.VerificationError, "faltan campos obligatorios"):
+            MODULE.validate_lock(missing, "zankouria-production")
         impossible = dict(lock)
         impossible["arch_snapshot_id"] = f"arch-x86_64-2026-02-30-{'a' * 64}"
         with self.assertRaisesRegex(MODULE.VerificationError, "fecha imposible"):
             MODULE.validate_lock(impossible, "zankouria-production")
+
+    def test_contract_report_base_shape(self):
+        report = MODULE.build_report_base()
+        self.assertEqual(list(report.keys()), CONTRACT_TOP_KEYS)
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["result"], "fail")
+        self.assertEqual(report["scope"], "experimental")
+        self.assertEqual(report["trust_domain"], "upstream-arch")
+        self.assertEqual(report["snapshot_id"], "unavailable")
+        self.assertEqual(report["lock_sha256"], "0" * 64)
+        self.assertRegex(report["generated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        verification = report["verification"]
+        self.assertEqual(list(verification.keys()), ["performed", "verifier", "checks"])
+        self.assertFalse(verification["performed"])
+        verifier = verification["verifier"]
+        self.assertEqual(list(verifier.keys()), ["name", "version", "sha256"])
+        self.assertEqual(verifier["name"], "verify-arch-snapshot")
+        self.assertTrue(verifier["version"])
+        self.assertEqual(verifier["sha256"], sha256_file(SCRIPT))
+        self.assertEqual(list(verification["checks"].keys()), CONTRACT_CHECKS)
+        self.assertTrue(all(value is False for value in verification["checks"].values()))
+        self.assertIs(report["release_ready"], False)
+        self.assertEqual(report["blockers"], ["ZK-030", "ZK-007"])
+
+    def test_cli_version_is_nonempty(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--version"],
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        fields = result.stdout.strip().split()
+        self.assertEqual(fields[0], "verify-arch-snapshot")
+        self.assertTrue(fields[1])
 
     def test_db_parser_rejects_path_traversal(self):
         buffer = io.BytesIO()
@@ -168,7 +222,7 @@ class DemoIntegrationTests(unittest.TestCase):
     def read_lock(self) -> dict:
         return json.loads(self.lock_path.read_text(encoding="utf-8"))
 
-    def run_cli(self, allow_pending: bool = True, extra_args=None, snapshot_id=None, trust_domain="zankouria-production"):
+    def run_cli(self, allow_pending: bool = False, extra_args=None, snapshot_id=None, trust_domain="zankouria-production"):
         command = [
             sys.executable,
             str(SCRIPT),
@@ -192,6 +246,36 @@ class DemoIntegrationTests(unittest.TestCase):
         if self.report_path.exists():
             report = json.loads(self.report_path.read_text(encoding="utf-8"))
         return result, report
+
+    def assert_contract(self, report: dict):
+        self.assertEqual(list(report.keys()), CONTRACT_TOP_KEYS)
+        self.assertEqual(report["schema_version"], 1)
+        self.assertIn(report["result"], ("pass", "fail"))
+        self.assertEqual(report["scope"], "experimental")
+        self.assertEqual(report["trust_domain"], "upstream-arch")
+        self.assertIsInstance(report["snapshot_id"], str)
+        self.assertTrue(report["snapshot_id"])
+        self.assertRegex(report["lock_sha256"], r"^[0-9a-f]{64}$")
+        if report["result"] == "pass":
+            self.assertRegex(report["snapshot_id"], r"^arch-x86_64-\d{4}-\d{2}-\d{2}-[0-9a-f]{64}$")
+        self.assertRegex(report["generated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        dt.datetime.strptime(report["generated_at"], "%Y-%m-%dT%H:%M:%SZ")
+        verification = report["verification"]
+        self.assertEqual(list(verification.keys()), ["performed", "verifier", "checks"])
+        self.assertIsInstance(verification["performed"], bool)
+        verifier = verification["verifier"]
+        self.assertEqual(list(verifier.keys()), ["name", "version", "sha256"])
+        self.assertEqual(verifier["name"], "verify-arch-snapshot")
+        self.assertIsInstance(verifier["version"], str)
+        self.assertTrue(verifier["version"])
+        self.assertEqual(verifier["sha256"], sha256_file(SCRIPT))
+        checks = verification["checks"]
+        self.assertEqual(list(checks.keys()), CONTRACT_CHECKS)
+        self.assertTrue(all(isinstance(value, bool) for value in checks.values()))
+        self.assertIs(report["release_ready"], False)
+        self.assertIsInstance(report["blockers"], list)
+        self.assertIn("ZK-030", report["blockers"])
+        self.assertIn("ZK-007", report["blockers"])
 
     def refresh_manifest_pin(self, mutate):
         manifest_path = self.root / "ARCH-SNAPSHOT.json"
@@ -238,48 +322,47 @@ class DemoIntegrationTests(unittest.TestCase):
     def assert_fail(self, result, report, pattern: str):
         self.assertNotEqual(result.returncode, 0, msg=result.stdout + result.stderr)
         self.assertIsNotNone(report)
+        self.assert_contract(report)
         self.assertEqual(report["result"], "fail")
         self.assertFalse(report["release_ready"])
-        self.assertRegex(report["error"], pattern)
+        self.assertGreater(len(report["blockers"]), 2)
+        reason = " | ".join(str(item) for item in report["blockers"])
+        self.assertRegex(reason, pattern)
 
     @unittest.skipUnless(GPG_AVAILABLE, "gpg no disponible")
-    def test_positive_full_validation_pending_zk030(self):
+    def test_positive_contract_v1_demo(self):
+        self.report_path.write_text('{"generated_at":"2000-01-01T00:00:00Z"}', encoding="utf-8")
         before = {
             path.relative_to(self.root).as_posix(): sha256_file(path)
             for path in self.root.rglob("*")
             if path.is_file()
         }
-        result, report = self.run_cli(allow_pending=True)
+        started = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        result, report = self.run_cli()
+        ended = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
         self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
         self.assertIn("PASS experimental", result.stdout)
-        self.assertEqual(report["result"], "pass-experimental-pending-zk-030")
-        self.assertEqual(report["verification_status"], "pending-zk-030")
-        self.assertFalse(report["release_ready"])
-        self.assertEqual(report["seal"]["status"], "pending-zk-030")
-        self.assertFalse(report["seal"]["manifest_signature"]["present"])
-        self.assertEqual(report["snapshot"]["arch_snapshot_id"], DEMO_SID)
+        self.assert_contract(report)
+        self.assertEqual(report["result"], "pass")
+        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
+        generated = dt.datetime.strptime(
+            report["generated_at"], "%Y-%m-%dT%H:%M:%SZ"
+        ).replace(tzinfo=dt.timezone.utc)
+        self.assertGreaterEqual(generated, started)
+        self.assertLessEqual(generated, ended)
+        self.assertNotEqual(report["generated_at"], "2000-01-01T00:00:00Z")
+        self.assertTrue(report["verification"]["performed"])
         self.assertEqual(
-            report["snapshot"]["manifest_sha256"],
-            "d9bd27983addf29ca7efdcc43323d32027d8facc2a0560886d68692eb10467a9",
+            report["verification"]["checks"],
+            {name: True for name in CONTRACT_CHECKS},
         )
-        self.assertEqual(
-            report["snapshot"]["checksums_sha256"],
-            "135758eed3562beac177ff00d9e2eef5737c95f7fe8604379697cf895bd9794f",
+        self.assertEqual(report["blockers"], ["ZK-030", "ZK-007"])
+        self.assertEqual(report["verification"]["verifier"]["sha256"], sha256_file(SCRIPT))
+        self.assertIn(
+            "checks=lock_schema:true,file_hashes:true,package_signatures:true,database_integrity:true",
+            result.stdout,
         )
-        self.assertEqual(
-            report["snapshot"]["closure_sha256"],
-            "0c7be2158b8f656b1a0f48647130e7e49c42ab478fda8ae694bb6ad424b3fbe0",
-        )
-        self.assertEqual(report["upstream"]["status"], "verified")
-        self.assertEqual(len(report["upstream"]["signatures"]), 3)
-        self.assertTrue(
-            all(sig["status"] == "GOODSIG VALIDSIG TRUST_FULLY" for sig in report["upstream"]["signatures"])
-        )
-        self.assertEqual(
-            [db["upstream_signature_status"] for db in report["upstream"]["databases"]],
-            ["unavailable-unsigned", "unavailable-unsigned"],
-        )
-        self.assertTrue(all(db["signed_upstream"] is False for db in report["upstream"]["databases"]))
         after = {
             path.relative_to(self.root).as_posix(): sha256_file(path)
             for path in self.root.rglob("*")
@@ -287,26 +370,110 @@ class DemoIntegrationTests(unittest.TestCase):
         }
         self.assertEqual(before, after)
 
-    def test_fail_closed_without_allow_pending(self):
-        result, report = self.run_cli(allow_pending=False)
-        self.assert_fail(result, report, "pending-zk-030")
+    @unittest.skipUnless(GPG_AVAILABLE, "gpg no disponible")
+    def test_legacy_allow_pending_flag_still_accepted(self):
+        result, report = self.run_cli(allow_pending=True)
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assert_contract(report)
+        self.assertEqual(report["result"], "pass")
+        self.assertTrue(all(report["verification"]["checks"].values()))
 
     @unittest.skipUnless(GPG_AVAILABLE, "gpg no disponible")
     def test_positive_with_explicit_evaluation_time(self):
         result, report = self.run_cli(
-            allow_pending=True,
             extra_args=["--evaluation-time", "2026-12-15T22:00:00Z"],
         )
         self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
-        self.assertEqual(report["evaluation_time_utc"], "2026-12-15T22:00:00Z")
-        self.assertEqual(report["upstream"]["status"], "verified")
+        self.assert_contract(report)
+        self.assertEqual(report["result"], "pass")
+        self.assertTrue(all(report["verification"]["checks"].values()))
 
     def test_lock_with_root_fingerprint_rejected(self):
         lock = self.read_lock()
         lock["root_fingerprint"] = "0" * 64
         self.write_lock(lock)
         result, report = self.run_cli()
-        self.assert_fail(result, report, "root_fingerprint")
+        self.assert_fail(result, report, "lock_schema.*root_fingerprint")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(
+            report["verification"]["checks"],
+            {name: False for name in CONTRACT_CHECKS},
+        )
+
+    def test_lock_missing_required_field_rejected(self):
+        lock = self.read_lock()
+        del lock["manifest_role"]
+        self.write_lock(lock)
+        result, report = self.run_cli()
+        self.assert_fail(result, report, "lock_schema.*manifest_role")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertFalse(report["verification"]["checks"]["lock_schema"])
+
+    def test_lock_invalid_json_reports_partial_contract(self):
+        self.lock_path.write_text("{not json", encoding="utf-8")
+        result, report = self.run_cli()
+        self.assert_fail(result, report, "lock_schema.*JSON invalido")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
+        self.assertEqual(
+            report["verification"]["checks"],
+            {name: False for name in CONTRACT_CHECKS},
+        )
+
+    def test_missing_lock_file_reports_partial_contract(self):
+        self.lock_path.unlink()
+        result, report = self.run_cli()
+        self.assert_fail(result, report, "lock_schema.*no existe|lock_schema.*no se pudo")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(report["lock_sha256"], "0" * 64)
+        self.assertFalse(report["verification"]["checks"]["lock_schema"])
+
+    def test_invalid_snapshot_id_preflight_performed_false(self):
+        result, report = self.run_cli(snapshot_id="latest")
+        self.assert_fail(result, report, "preflight.*snapshot-id|preflight.*ID")
+        self.assertFalse(report["verification"]["performed"])
+        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
+        self.assertEqual(
+            report["verification"]["checks"],
+            {name: False for name in CONTRACT_CHECKS},
+        )
+
+    def test_missing_arguments_preflight_writes_contract_json(self):
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            "--report",
+            str(self.report_path),
+        ]
+        result = subprocess.run(command, text=True, capture_output=True, timeout=30, check=False)
+        report = json.loads(self.report_path.read_text(encoding="utf-8"))
+        self.assert_fail(result, report, "preflight.*falta argumento")
+        self.assertFalse(report["verification"]["performed"])
+        self.assertEqual(report["snapshot_id"], "unavailable")
+        self.assertEqual(report["lock_sha256"], "0" * 64)
+        self.assertEqual(
+            report["verification"]["checks"],
+            {name: False for name in CONTRACT_CHECKS},
+        )
+
+    def test_failure_report_generated_at_is_fresh(self):
+        self.report_path.write_text(
+            json.dumps({"generated_at": "2000-01-01T00:00:00Z", "result": "pass"}),
+            encoding="utf-8",
+        )
+        self.lock_path.write_text("{bad", encoding="utf-8")
+        started = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        result, report = self.run_cli()
+        ended = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        self.assert_fail(result, report, "lock_schema")
+        generated = dt.datetime.strptime(
+            report["generated_at"], "%Y-%m-%dT%H:%M:%SZ"
+        ).replace(tzinfo=dt.timezone.utc)
+        self.assertGreaterEqual(generated, started)
+        self.assertLessEqual(generated, ended)
+        self.assertNotEqual(report["generated_at"], "2000-01-01T00:00:00Z")
 
     def test_lock_with_unknown_field_rejected(self):
         lock = self.read_lock()
@@ -439,7 +606,31 @@ class DemoIntegrationTests(unittest.TestCase):
         self.flip_byte("repos/core/os/x86_64/core.db")
         self.refresh_checksums_and_lock_for_file("repos/core/os/x86_64/core.db")
         result, report = self.run_cli()
-        self.assert_fail(result, report, "DB core: sha256 no coincide")
+        self.assert_fail(result, report, "database_integrity.*DB core: sha256 no coincide")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(
+            report["verification"]["checks"],
+            {
+                "lock_schema": True,
+                "file_hashes": True,
+                "package_signatures": False,
+                "database_integrity": False,
+            },
+        )
+
+    def test_missing_gpg_binary_fails_at_signatures_with_partial_checks(self):
+        result, report = self.run_cli(extra_args=["--gpg-bin", "/nonexistent/gpg-zk032"])
+        self.assert_fail(result, report, "package_signatures.*gpg no disponible")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(
+            report["verification"]["checks"],
+            {
+                "lock_schema": True,
+                "file_hashes": True,
+                "package_signatures": False,
+                "database_integrity": True,
+            },
+        )
 
     def test_package_tampered_rejected(self):
         self.flip_byte("repos/core/os/x86_64/pacman-7.1.0.r9.g54d9411-4-x86_64.pkg.tar.zst")
@@ -450,12 +641,26 @@ class DemoIntegrationTests(unittest.TestCase):
         self.flip_byte("repos/extra/os/x86_64/sddm-0.21.0-7-x86_64.pkg.tar.zst")
         self.refresh_checksums_and_lock_for_file("repos/extra/os/x86_64/sddm-0.21.0-7-x86_64.pkg.tar.zst")
         result, report = self.run_cli()
-        self.assert_fail(result, report, "sha256 de archivo")
+        self.assert_fail(result, report, "database_integrity.*sha256 de archivo")
+        self.assertTrue(report["verification"]["performed"])
+        self.assertEqual(
+            report["verification"]["checks"],
+            {
+                "lock_schema": True,
+                "file_hashes": True,
+                "package_signatures": False,
+                "database_integrity": False,
+            },
+        )
 
     def test_signature_tampered_rejected(self):
         self.flip_byte("repos/extra/os/x86_64/sddm-0.21.0-7-x86_64.pkg.tar.zst.sig", offset=10)
         result, report = self.run_cli()
-        self.assert_fail(result, report, "checksum no coincide")
+        self.assert_fail(result, report, "file_hashes.*checksum no coincide")
+        self.assertTrue(report["verification"]["checks"]["lock_schema"])
+        self.assertFalse(report["verification"]["checks"]["file_hashes"])
+        self.assertFalse(report["verification"]["checks"]["database_integrity"])
+        self.assertFalse(report["verification"]["checks"]["package_signatures"])
 
     def test_missing_signature_file_rejected(self):
         (self.root / "repos/extra/os/x86_64/sddm-0.21.0-7-x86_64.pkg.tar.zst.sig").unlink()
