@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PKGS ?= $(if $(ZANKOURIA_PACKAGES_DIR),$(ZANKOURIA_PACKAGES_DIR),$(ROOT)/deps/zankouria-packages)
 BRANDING ?= $(if $(ZANKOURIA_BRANDING_DIR),$(ZANKOURIA_BRANDING_DIR),$(ROOT)/deps/zankouria-branding)
 
-.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-contracts test-build-contract test-snapshot-contract test-zk032 test-ci test-coverage test-integration clean status
+.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-contracts test-build-contract test-snapshot-contract test-static test-zk032 test-ci test-image test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
@@ -15,13 +15,16 @@ help:
 	@echo "  make build-package PKG=<nombre>  Construye un solo paquete en chroot limpio"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
-	@echo "  make test              Todas las suites unitarias y de contrato (requiere deps)"
-	@echo "  make test-contracts    Contratos de builder, snapshot-report, ZK-032 y CI"
+	@echo "  make test              Todas las suites unitarias y de contrato hosted-safe (requiere deps, archiso y gpg)"
+	@echo "  make test-contracts    Contratos de builder, snapshot-report, static/ISO, ZK-032 y CI"
 	@echo "  make test-build-contract  Pruebas de contrato del builder (dobles, sin contenedor)"
 	@echo "  make test-snapshot-contract  Conformance JSON Schema/parser estricto/validador de reporte"
+	@echo "  make test-static       Entradas de arranque ISO (requiere perfil releng de archiso)"
 	@echo "  make test-zk032        Verificador ZK-032 (fixture sintetica efimera; requiere gpg)"
-	@echo "  make test-ci           Comprobaciones estáticas de cableado Makefile/CI"
-	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
+	@echo "  make test-ci           Contratos CI/aislamiento ISO, imagen builder y cableado Makefile/CI"
+	@echo "  make test-image        Validacion estatica de builder-image (receta, lock y digest)"
+	@echo "  make test-coverage     Cobertura de pruebas unitarias de packages"
+	@echo "  make test-integration  Instalacion/eliminacion en contenedor Arch (Docker; excluido de make test/CI hosted)"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
 	@echo "  Build: define ZANKOURIA_ARCH_SNAPSHOT_ID, ZANKOURIA_ARCH_SNAPSHOT_DIR,"
@@ -63,7 +66,7 @@ test: verify-deps test-unit test-contracts
 test-unit: verify-deps
 	$(MAKE) -C "$(PKGS)" test
 
-test-contracts: verify-deps test-build-contract test-snapshot-contract test-zk032 test-ci
+test-contracts: verify-deps test-build-contract test-snapshot-contract test-static test-zk032 test-ci
 
 test-build-contract:
 	python3 -m unittest discover -s tests/build-contract -p 'test_*.py' -v
@@ -71,16 +74,28 @@ test-build-contract:
 test-snapshot-contract:
 	python3 -m unittest discover -s tests/snapshot-contract -p 'test_*.py' -v
 
+test-static:
+	@test -d "$${ARCHISO_RELENG:-/usr/share/archiso/configs/releng}" || { echo "ERROR: test-static requiere el perfil releng de archiso (instala archiso o define ARCHISO_RELENG)" >&2; exit 1; }
+	python3 -m unittest discover -s tests/static -p 'test_*.py' -v
+
 test-zk032:
+	@command -v gpg >/dev/null 2>&1 || { echo "ERROR: test-zk032 requiere gpg (instala gnupg)" >&2; exit 1; }
 	python3 -m unittest discover -s tests/zk032 -p 'test_*.py' -v
 
 test-ci:
 	python3 -m unittest discover -s tests/ci -p 'test_*.py' -v
 
+test-image:
+	python3 -m unittest discover -s tests/ci -p 'test_builder_image.py' -v
+
 test-coverage:
 	$(MAKE) -C "$(PKGS)" test-coverage
 
+# Requiere daemon Docker, imagen Arch y artefactos out/packages + out/zankouria-dev-key.env.
+# Excluido de make test y del CI hosted: no es determinista y usa red host/dependencias externas.
 test-integration:
+	@if ! command -v docker >/dev/null 2>&1; then echo "ERROR: test-integration requiere Docker (excluido de CI hosted)" >&2; exit 1; fi
+	@if [ ! -f out/zankouria-dev-key.env ] || ! ls out/packages/*.pkg.tar.zst >/dev/null 2>&1; then echo "ERROR: test-integration requiere make build-packages y make build-repository (out/packages y out/zankouria-dev-key.env)" >&2; exit 1; fi
 	bash tests/integration/run.sh
 
 status:
