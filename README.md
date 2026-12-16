@@ -110,9 +110,12 @@ efectiva de pacman dentro del chroot y ejecuta `makepkg --verifysource` como
 usuario no root antes de construir cada paquete con `arch-nspawn` +
 `makepkg` no root (sin `--skipinteg`/flags equivalentes; no se usa
 `makechrootpkg`). El contenedor monta solo el directorio del build actual en
-`/out`; el usuario interno `builder` usa UID/GID distinto del host, sin
-`sudo`/`su`/sudoers ni acceso de escritura a `out/`; las dependencias se preinstalan
-como root antes del build no root con `--no-new-privileges=yes`. Los modos
+`/out` y se ejecuta sin `--privileged` con allowlist explícita de capacidades,
+seccomp por defecto, `no-new-privileges`, cgroup namespace privado y sin
+dispositivos del host; el usuario interno `builder` usa UID/GID distinto del
+host, sin `sudo`/`su`/sudoers ni acceso de escritura a `out/`, evalúa PKGBUILDs
+solo como `builder` y las dependencias se preinstalan como root antes del build
+no root con `--no-new-privileges=yes`. Los modos
 `release-candidate` y `production-release` fallan cerrado mientras no exista la
 cadena de confianza aprobada (ZK-030/ZK-007); `release_ready=false` nunca
 autoriza producción. La prueba explícita

@@ -43,9 +43,11 @@ get() {
 }
 
 validate_url() {
-    case "$1" in
-        https://github.com/*/*.git) ;;
-        *) die "URL no permitida: $1" ;;
+    local name="$1" url="$2"
+    case "$name:$url" in
+        zankouria-packages:https://github.com/Zankouria-Linux/zankouria-packages.git) ;;
+        zankouria-branding:https://github.com/Zankouria-Linux/zankouria-branding.git) ;;
+        *) die "URL no permitida para $name: $url (solo repositorios oficiales Zankouria-Linux)" ;;
     esac
 }
 
@@ -62,7 +64,7 @@ repo_dir() {
 
 check_repo() {
     local name="$1" url="$2" sha="$3" dest="$4"
-    validate_url "$url"
+    validate_url "$name" "$url"
     validate_sha "$sha"
 
     if [ "$MODE" = "--verify" ] && [ ! -e "$dest/.git" ]; then
