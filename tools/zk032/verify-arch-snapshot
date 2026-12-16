@@ -1,0 +1,1795 @@
+#!/usr/bin/env python3
+"""Prototipo ZK-032: verificador offline de snapshots Arch de Zankouria.
+
+Verifica lock, manifiesto, identidad por contenido (JCS), checksums, DBs,
+keyring fijado, paquetes y firmas upstream con gpg sobre un GNUPGHOME temporal.
+No descarga red y no usa el keyring del host. Emite el contrato experimental
+comun v1: result=pass solo si todas las comprobaciones obligatorias pasan,
+siempre con scope=experimental, trust_domain=upstream-arch y release_ready=false.
+El sello Zankouria (ZK-030) y ZK-007 siguen pendientes y figuran en blockers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import datetime as dt
+import hashlib
+import json
+import os
+import posixpath
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+VERIFIER_NAME = "verify-arch-snapshot"
+VERIFIER_VERSION = "0.2.0-prototype"
+CONTRACT_SCHEMA_VERSION = 1
+CONTRACT_SCOPE = "experimental"
+CONTRACT_TRUST_DOMAIN = "upstream-arch"
+BASE_BLOCKERS = ("ZK-030", "ZK-007")
+CHECK_NAMES = ("lock_schema", "file_hashes", "package_signatures", "database_integrity")
+UNAVAILABLE_SNAPSHOT_ID = "unavailable"
+UNAVAILABLE_LOCK_SHA256 = "0" * 64
+ANCHOR_DESCRIPTOR_PATH = "release/trust/zankouria-production-root.json"
+EXPECTED_ARCH = "x86_64"
+EXPECTED_REPOS = ("core", "extra")
+EXPECTED_KEYRING = "archlinux-keyring"
+KEYRING_FILES = ("archlinux.gpg", "archlinux-trusted", "archlinux-revoked")
+ID_RE = re.compile(r"^arch-x86_64-(\d{4})-(\d{2})-(\d{2})-([0-9a-f]{64})$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+FPR_RE = re.compile(r"^[0-9A-F]{40}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+TRUSTED_LINE_RE = re.compile(r"^([0-9A-Fa-f]{40}):([0-9]+):$")
+REVOKED_LINE_RE = re.compile(r"^[0-9A-Fa-f]{16,40}$")
+PLACEHOLDER_RE = re.compile(
+    r"(<[A-Za-z][A-Za-z0-9_ -]*>|@[A-Z0-9_]+@|\bTODO\b|\bTBD\b|\bFIXME\b|CHANGEME|REPLACE_ME)"
+)
+FORBIDDEN_LOCK_KEYS = {
+    "root_fingerprint",
+    "anchor_fingerprint",
+    "role_fingerprints",
+    "fingerprint",
+    "fingerprints",
+    "signing_keys",
+    "keys",
+    "trust_root",
+    "root_key",
+    "zankouria_root_fingerprint",
+}
+MAX_SAFE_INT = 9007199254740991
+
+
+class VerificationError(Exception):
+    pass
+
+
+def fail(message: str) -> None:
+    raise VerificationError(message)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def utc_now() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _jcs_value(value) -> str:
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, int):
+        if abs(value) > MAX_SAFE_INT:
+            fail("JCS: entero fuera del rango exacto IEEE-754 permitido")
+        return str(value)
+    if isinstance(value, float):
+        fail("JCS: numeros no enteros no permitidos en el esquema")
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            fail("JCS: cadena con surrogate invalido")
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if isinstance(value, list):
+        return "[" + ",".join(_jcs_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        for key in value:
+            if not isinstance(key, str):
+                fail("JCS: clave no textual")
+        keys = sorted(value, key=lambda item: item.encode("utf-16-be"))
+        return "{" + ",".join(
+            json.dumps(key, ensure_ascii=False) + ":" + _jcs_value(value[key])
+            for key in keys
+        ) + "}"
+    fail(f"JCS: tipo no soportado: {type(value).__name__}")
+
+
+def jcs_bytes(value) -> bytes:
+    return _jcs_value(value).encode("utf-8")
+
+
+def jcs_sha256(value) -> str:
+    return sha256_bytes(jcs_bytes(value))
+
+
+def _no_duplicates(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"clave duplicada: {key}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(token):
+    raise ValueError(f"constante JSON no permitida: {token}")
+
+
+def _reject_float(token):
+    raise ValueError(f"numero no entero no permitido: {token}")
+
+
+def parse_json_bytes(raw: bytes, label: str):
+    if raw.startswith(b"\xef\xbb\xbf"):
+        fail(f"{label}: BOM UTF-8 no permitido")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"{label}: UTF-8 invalido: {exc}")
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_reject_constant,
+            parse_float=_reject_float,
+        )
+    except ValueError as exc:
+        fail(f"{label}: JSON invalido: {exc}")
+
+
+def load_json_file(path: Path, label: str):
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        fail(f"{label}: no se pudo leer {path}: {exc}")
+    return parse_json_bytes(raw, label)
+
+
+def check_closed(value, path: str, required, optional=()):
+    if not isinstance(value, dict):
+        fail(f"{path}: se esperaba objeto")
+    required_set = set(required)
+    allowed = required_set | set(optional)
+    missing = sorted(required_set - set(value))
+    if missing:
+        fail(f"{path}: faltan campos obligatorios: {', '.join(missing)}")
+    extra = sorted(set(value) - allowed)
+    if extra:
+        fail(f"{path}: campos no permitidos: {', '.join(extra)}")
+    return value
+
+
+def expect_str(value, path: str, nonempty: bool = True) -> str:
+    if not isinstance(value, str):
+        fail(f"{path}: se esperaba cadena")
+    if nonempty and not value:
+        fail(f"{path}: cadena vacia no permitida")
+    if "\x00" in value:
+        fail(f"{path}: NUL no permitido")
+    return value
+
+
+def expect_bool(value, path: str) -> bool:
+    if not isinstance(value, bool):
+        fail(f"{path}: se esperaba booleano")
+    return value
+
+
+def expect_int(value, path: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        fail(f"{path}: se esperaba entero")
+    if value < minimum:
+        fail(f"{path}: entero menor que {minimum}")
+    if abs(value) > MAX_SAFE_INT:
+        fail(f"{path}: entero fuera de rango")
+    return value
+
+
+def expect_hex64(value, path: str) -> str:
+    expect_str(value, path)
+    if not HEX64_RE.fullmatch(value):
+        fail(f"{path}: se esperaba sha256 hex minuscula de 64 caracteres")
+    return value
+
+
+def expect_fpr(value, path: str) -> str:
+    expect_str(value, path)
+    if not FPR_RE.fullmatch(value):
+        fail(f"{path}: se esperaba huella OpenPGP de 40 hex mayusculas")
+    return value
+
+
+def parse_date(value, path: str) -> dt.date:
+    expect_str(value, path)
+    if not DATE_RE.fullmatch(value):
+        fail(f"{path}: fecha debe ser YYYY-MM-DD")
+    try:
+        return dt.datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        fail(f"{path}: fecha imposible: {value}")
+    raise AssertionError("unreachable")
+
+
+def parse_utc(value, path: str) -> dt.datetime:
+    expect_str(value, path)
+    if not UTC_RE.fullmatch(value):
+        fail(f"{path}: timestamp debe ser RFC3339 UTC con sufijo Z")
+    try:
+        return dt.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        fail(f"{path}: timestamp UTC imposible: {value}")
+    raise AssertionError("unreachable")
+
+
+def parse_snapshot_id(value, path: str) -> dt.date:
+    expect_str(value, path)
+    match = ID_RE.fullmatch(value)
+    if not match:
+        fail(f"{path}: no cumple ^arch-x86_64-YYYY-MM-DD-<64hex>$")
+    year, month, day, suffix = match.groups()
+    if not HEX64_RE.fullmatch(suffix):
+        fail(f"{path}: sufijo hex invalido")
+    try:
+        return dt.date(int(year), int(month), int(day))
+    except ValueError:
+        fail(f"{path}: fecha imposible en el ID: {year}-{month}-{day}")
+    raise AssertionError("unreachable")
+
+
+def check_no_placeholders(value, path: str) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            check_no_placeholders(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            check_no_placeholders(item, f"{path}[{index}]")
+    elif isinstance(value, str):
+        match = PLACEHOLDER_RE.search(value)
+        if match:
+            fail(f"{path}: placeholder no resuelto: {match.group(0)}")
+
+
+def validate_rel_path(value, path: str) -> str:
+    expect_str(value, path)
+    if len(value) > 512:
+        fail(f"{path}: ruta demasiado larga")
+    if "\\" in value:
+        fail(f"{path}: barra invertida no permitida")
+    if value.startswith("/") or value.endswith("/"):
+        fail(f"{path}: ruta absoluta o con barra final no permitida")
+    if re.search(r"[\x00-\x1f\x7f]", value):
+        fail(f"{path}: caracter de control en ruta")
+    parts = value.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        fail(f"{path}: componente de ruta no seguro: {value}")
+    if posixpath.normpath(value) != value:
+        fail(f"{path}: ruta no normalizada: {value}")
+    return value
+
+
+def validate_component(value, path: str) -> str:
+    expect_str(value, path)
+    if "/" in value or "\\" in value or value in (".", ".."):
+        fail(f"{path}: componente de nombre no seguro")
+    if re.search(r"[\x00-\x1f\x7f]", value):
+        fail(f"{path}: caracter de control no permitido")
+    return value
+
+
+def validate_url(value, path: str, allowed_prefixes=("https://",)) -> str:
+    expect_str(value, path)
+    match = PLACEHOLDER_RE.search(value)
+    if match:
+        fail(f"{path}: placeholder no resuelto: {match.group(0)}")
+    if any(token in value for token in (" ", "\t", "\n", "\r")):
+        fail(f"{path}: URL con espacios no permitida")
+    if not value.startswith(allowed_prefixes):
+        fail(f"{path}: URL debe comenzar con {'/'.join(allowed_prefixes)}")
+    return value
+
+
+def reject_anchor_fields(value, path: str = "lock") -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            lowered = key.lower()
+            if lowered in FORBIDDEN_LOCK_KEYS or "fingerprint" in lowered:
+                fail(f"{path}: campo de huella/ancla prohibido en lock: {key}")
+            reject_anchor_fields(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            reject_anchor_fields(item, f"{path}[{index}]")
+
+
+def reject_symlink_path(path: Path, label: str) -> None:
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        fail(f"{label}: no existe o no se puede consultar {path}: {exc}")
+    if stat.S_ISLNK(info.st_mode):
+        fail(f"{label}: enlace simbolico no permitido: {path}")
+    if not stat.S_ISREG(info.st_mode):
+        fail(f"{label}: se esperaba archivo regular: {path}")
+
+
+def read_regular_file_bytes(path: Path, label: str) -> bytes:
+    reject_symlink_path(path, label)
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        fail(f"{label}: no se pudo leer {path}: {exc}")
+
+
+def validate_lock(lock, expected_trust_domain: str) -> None:
+    reject_anchor_fields(lock)
+    check_closed(
+        lock,
+        "arch-snapshot.lock",
+        [
+            "schema_version",
+            "kind",
+            "architecture",
+            "arch_snapshot_id",
+            "manifest_sha256",
+            "checksums_sha256",
+            "manifest_role",
+            "trust_domain",
+            "snapshot_base_url",
+            "offline_bundle",
+        ],
+        optional=["anchor_descriptor_path"],
+    )
+    if lock["schema_version"] != "1.0":
+        fail("lock.schema_version: se esperaba 1.0")
+    if lock["kind"] != "zankouria.arch-snapshot.lock":
+        fail("lock.kind: inesperado")
+    if lock["architecture"] != EXPECTED_ARCH:
+        fail("lock.architecture: se esperaba x86_64")
+    parse_snapshot_id(lock["arch_snapshot_id"], "lock.arch_snapshot_id")
+    for field in ("manifest_sha256", "checksums_sha256"):
+        obj = check_closed(lock[field], f"lock.{field}", ["algorithm", "value"])
+        if obj["algorithm"] != "sha256":
+            fail(f"lock.{field}.algorithm: se esperaba sha256")
+        expect_hex64(obj["value"], f"lock.{field}.value")
+    if lock["manifest_role"] != "release-manifest":
+        fail("lock.manifest_role: se esperaba release-manifest")
+    if lock["trust_domain"] not in ("zankouria-production", "zankouria-test"):
+        fail("lock.trust_domain: dominio desconocido")
+    if lock["trust_domain"] != expected_trust_domain:
+        fail(
+            f"lock.trust_domain={lock['trust_domain']} no coincide con --trust-domain={expected_trust_domain}"
+        )
+    if "anchor_descriptor_path" in lock:
+        value = expect_str(lock["anchor_descriptor_path"], "lock.anchor_descriptor_path")
+        if value != ANCHOR_DESCRIPTOR_PATH:
+            fail(f"lock.anchor_descriptor_path: se esperaba {ANCHOR_DESCRIPTOR_PATH}")
+    validate_url(
+        lock["snapshot_base_url"],
+        "lock.snapshot_base_url",
+        allowed_prefixes=("https://", "file://", "/"),
+    )
+    bundle = check_closed(
+        lock["offline_bundle"],
+        "lock.offline_bundle",
+        ["available", "includes_package_files", "bundle_sha256"],
+    )
+    available = expect_bool(bundle["available"], "lock.offline_bundle.available")
+    includes = expect_bool(bundle["includes_package_files"], "lock.offline_bundle.includes_package_files")
+    bundle_sha = bundle["bundle_sha256"]
+    if bundle_sha is not None:
+        expect_hex64(bundle_sha, "lock.offline_bundle.bundle_sha256")
+    if includes and not available:
+        fail("lock.offline_bundle: includes_package_files=true con available=false")
+    if not available and bundle_sha is not None:
+        fail("lock.offline_bundle: available=false exige bundle_sha256=null")
+    check_no_placeholders(lock, "lock")
+
+
+def validate_signature_fields(sig, path: str, keyring_id: str, require_verification_keyring: bool = True) -> None:
+    required = [
+        "filename",
+        "sha256",
+        "size_bytes",
+        "signer_uid",
+        "signer_primary_fingerprint",
+        "signer_subkey_fingerprint",
+        "trust_domain",
+    ]
+    if require_verification_keyring:
+        required += ["verification_keyring", "verified_at_utc", "verified_by"]
+    else:
+        required += ["verified_against"]
+    check_closed(sig, path, required)
+    validate_component(sig["filename"], f"{path}.filename")
+    expect_hex64(sig["sha256"], f"{path}.sha256")
+    expect_int(sig["size_bytes"], f"{path}.size_bytes")
+    expect_str(sig["signer_uid"], f"{path}.signer_uid")
+    expect_fpr(sig["signer_primary_fingerprint"], f"{path}.signer_primary_fingerprint")
+    expect_fpr(sig["signer_subkey_fingerprint"], f"{path}.signer_subkey_fingerprint")
+    if sig["trust_domain"] != "upstream-arch":
+        fail(f"{path}.trust_domain: se esperaba upstream-arch")
+    if require_verification_keyring:
+        if sig["verification_keyring"] != keyring_id:
+            fail(f"{path}.verification_keyring: se esperaba {keyring_id}")
+        parse_utc(sig["verified_at_utc"], f"{path}.verified_at_utc")
+        expect_str(sig["verified_by"], f"{path}.verified_by")
+    else:
+        expect_str(sig["verified_against"], f"{path}.verified_against")
+
+
+def validate_manifest(manifest) -> None:
+    required_top = [
+        "schema_version",
+        "kind",
+        "canonicalization",
+        "arch_snapshot_id",
+        "id_formula",
+        "snapshot_date_utc",
+        "captured_at_utc",
+        "architecture",
+        "scope",
+        "source",
+        "repositories",
+        "archive_metadata",
+        "keyring",
+        "packages",
+        "checksums",
+        "verification",
+    ]
+    check_closed(manifest, "manifest", required_top, optional=["notes"])
+    if manifest["schema_version"] != "1.0":
+        fail("manifest.schema_version: se esperaba 1.0")
+    if manifest["kind"] != "zankouria.arch-snapshot":
+        fail("manifest.kind: inesperado")
+    if manifest["canonicalization"] != "RFC8785":
+        fail("manifest.canonicalization: se esperaba RFC8785")
+    if manifest["architecture"] != EXPECTED_ARCH:
+        fail("manifest.architecture: se esperaba x86_64")
+    snapshot_date = parse_date(manifest["snapshot_date_utc"], "manifest.snapshot_date_utc")
+    id_date = parse_snapshot_id(manifest["arch_snapshot_id"], "manifest.arch_snapshot_id")
+    if id_date != snapshot_date:
+        fail("manifest.arch_snapshot_id: fecha del ID no coincide con snapshot_date_utc")
+    captured_at = parse_utc(manifest["captured_at_utc"], "manifest.captured_at_utc")
+    if captured_at.date() < snapshot_date:
+        fail("manifest.captured_at_utc: anterior a snapshot_date_utc")
+
+    formula = check_closed(
+        manifest["id_formula"],
+        "manifest.id_formula",
+        ["algorithm", "input", "identity_payload", "identity_sha256"],
+    )
+    if formula["algorithm"] != "sha256":
+        fail("manifest.id_formula.algorithm: se esperaba sha256")
+    if formula["input"] != "RFC8785-JCS(identity_payload)":
+        fail("manifest.id_formula.input: inesperado")
+    if not isinstance(formula["identity_payload"], dict):
+        fail("manifest.id_formula.identity_payload: se esperaba objeto")
+    expect_hex64(formula["identity_sha256"], "manifest.id_formula.identity_sha256")
+
+    scope = check_closed(
+        manifest["scope"],
+        "manifest.scope",
+        ["mode", "description", "package_count", "closure_sha256", "closure_definition"],
+    )
+    if scope["mode"] not in ("selected", "repositories_full", "catalog"):
+        fail("manifest.scope.mode: valor no admitido")
+    expect_str(scope["description"], "manifest.scope.description")
+    expect_int(scope["package_count"], "manifest.scope.package_count")
+    expect_hex64(scope["closure_sha256"], "manifest.scope.closure_sha256")
+    expect_str(scope["closure_definition"], "manifest.scope.closure_definition")
+
+    source = check_closed(
+        manifest["source"],
+        "manifest.source",
+        ["kind", "base_url_repos", "base_url_packages", "access_date_utc", "fallback_policy"],
+    )
+    if source["kind"] not in ("arch-linux-archive", "official-mirror-snapshot"):
+        fail("manifest.source.kind: valor no admitido")
+    expect_str(source["base_url_repos"], "manifest.source.base_url_repos")
+    expect_str(source["base_url_packages"], "manifest.source.base_url_packages")
+    access_date = parse_date(source["access_date_utc"], "manifest.source.access_date_utc")
+    if access_date < snapshot_date:
+        fail("manifest.source.access_date_utc: anterior a snapshot_date_utc")
+    expect_str(source["fallback_policy"], "manifest.source.fallback_policy")
+
+    repositories = manifest["repositories"]
+    if not isinstance(repositories, list) or not repositories:
+        fail("manifest.repositories: lista no vacia esperada")
+    repo_names = []
+    seen = set()
+    for index, repo in enumerate(repositories):
+        path = f"manifest.repositories[{index}]"
+        check_closed(
+            repo,
+            path,
+            [
+                "name",
+                "db_filename",
+                "db_sha256",
+                "db_size_bytes",
+                "catalog_package_count",
+                "source_url",
+                "fallback_urls",
+                "http_last_modified_utc",
+                "http_etag",
+                "upstream_signature",
+            ],
+            optional=["db_signature"],
+        )
+        if "db_signature" in repo:
+            fail(f"{path}.db_signature: firmas de DB no soportadas en esquema 1.0/estado actual")
+        name = expect_str(repo["name"], f"{path}.name")
+        if name in seen:
+            fail(f"{path}.name: repositorio duplicado")
+        seen.add(name)
+        repo_names.append(name)
+        db_filename = validate_component(repo["db_filename"], f"{path}.db_filename")
+        if db_filename != f"{name}.db":
+            fail(f"{path}.db_filename: se esperaba {name}.db")
+        expect_hex64(repo["db_sha256"], f"{path}.db_sha256")
+        expect_int(repo["db_size_bytes"], f"{path}.db_size_bytes")
+        expect_int(repo["catalog_package_count"], f"{path}.catalog_package_count")
+        validate_url(repo["source_url"], f"{path}.source_url")
+        fallback = repo["fallback_urls"]
+        if not isinstance(fallback, list):
+            fail(f"{path}.fallback_urls: se esperaba lista")
+        for j, url in enumerate(fallback):
+            validate_url(url, f"{path}.fallback_urls[{j}]")
+        parse_utc(repo["http_last_modified_utc"], f"{path}.http_last_modified_utc")
+        expect_str(repo["http_etag"], f"{path}.http_etag")
+        upstream = check_closed(
+            repo["upstream_signature"],
+            f"{path}.upstream_signature",
+            ["status", "expected_filename", "checked_at_utc", "checked_urls", "http_status", "note"],
+        )
+        if upstream["status"] != "unavailable-unsigned":
+            fail(
+                f"{path}.upstream_signature.status: v1 solo admite unavailable-unsigned; no se acepta declarar DB firmada"
+            )
+        if upstream["expected_filename"] != f"{name}.db.sig":
+            fail(f"{path}.upstream_signature.expected_filename: inesperado")
+        parse_utc(upstream["checked_at_utc"], f"{path}.upstream_signature.checked_at_utc")
+        checked_urls = upstream["checked_urls"]
+        if not isinstance(checked_urls, list) or not checked_urls:
+            fail(f"{path}.upstream_signature.checked_urls: lista no vacia esperada")
+        for j, url in enumerate(checked_urls):
+            validate_url(url, f"{path}.upstream_signature.checked_urls[{j}]")
+        if upstream["http_status"] != 404:
+            fail(f"{path}.upstream_signature.http_status: se esperaba 404")
+        expect_str(upstream["note"], f"{path}.upstream_signature.note")
+    if repo_names != list(EXPECTED_REPOS):
+        fail(f"manifest.repositories: se esperaban exactamente {list(EXPECTED_REPOS)} en orden")
+
+    archive = check_closed(
+        manifest["archive_metadata"],
+        "manifest.archive_metadata",
+        ["lastsync_epoch", "lastsync_utc", "lastupdate_epoch", "lastupdate_utc"],
+    )
+    for epoch_field, utc_field in (
+        ("lastsync_epoch", "lastsync_utc"),
+        ("lastupdate_epoch", "lastupdate_utc"),
+    ):
+        epoch = expect_int(archive[epoch_field], f"manifest.archive_metadata.{epoch_field}")
+        utc_value = parse_utc(archive[utc_field], f"manifest.archive_metadata.{utc_field}")
+        try:
+            converted = dt.datetime.fromtimestamp(epoch, tz=dt.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            fail(f"manifest.archive_metadata.{epoch_field}: epoch fuera de rango")
+        if converted != utc_value:
+            fail(f"manifest.archive_metadata.{utc_field}: no corresponde al epoch")
+
+    keyring = check_closed(
+        manifest["keyring"],
+        "manifest.keyring",
+        [
+            "package",
+            "version",
+            "filename",
+            "sha256",
+            "size_bytes",
+            "signature",
+            "source_url",
+            "extracted_directory",
+            "extracted_files",
+            "trusted_master_fingerprints",
+            "revoked_entries_count",
+            "policy",
+        ],
+    )
+    if keyring["package"] != EXPECTED_KEYRING:
+        fail("manifest.keyring.package: se esperaba archlinux-keyring")
+    expect_str(keyring["version"], "manifest.keyring.version")
+    keyring_id = f"{keyring['package']}-{keyring['version']}"
+    keyring_filename = validate_component(keyring["filename"], "manifest.keyring.filename")
+    if keyring_filename != f"{keyring_id}-any.pkg.tar.zst":
+        fail("manifest.keyring.filename: no corresponde a package/version")
+    expect_hex64(keyring["sha256"], "manifest.keyring.sha256")
+    expect_int(keyring["size_bytes"], "manifest.keyring.size_bytes")
+    validate_signature_fields(
+        keyring["signature"], "manifest.keyring.signature", keyring_id, require_verification_keyring=False
+    )
+    if keyring["signature"]["filename"] != keyring_filename + ".sig":
+        fail("manifest.keyring.signature.filename: inesperado")
+    validate_url(keyring["source_url"], "manifest.keyring.source_url")
+    extracted_dir = validate_rel_path(keyring["extracted_directory"], "manifest.keyring.extracted_directory")
+    if extracted_dir != f"keyring/{keyring_id}":
+        fail(f"manifest.keyring.extracted_directory: se esperaba keyring/{keyring_id}")
+    extracted = keyring["extracted_files"]
+    if not isinstance(extracted, list) or len(extracted) != len(KEYRING_FILES):
+        fail("manifest.keyring.extracted_files: se esperaban exactamente 3 archivos")
+    extracted_names = []
+    for index, item in enumerate(extracted):
+        path = f"manifest.keyring.extracted_files[{index}]"
+        check_closed(item, path, ["path", "sha256", "size_bytes"])
+        name = validate_component(item["path"], f"{path}.path")
+        extracted_names.append(name)
+        expect_hex64(item["sha256"], f"{path}.sha256")
+        expect_int(item["size_bytes"], f"{path}.size_bytes")
+    if sorted(extracted_names) != sorted(KEYRING_FILES):
+        fail("manifest.keyring.extracted_files: conjunto de archivos inesperado")
+    trusted = keyring["trusted_master_fingerprints"]
+    if not isinstance(trusted, list) or not trusted:
+        fail("manifest.keyring.trusted_master_fingerprints: lista no vacia esperada")
+    for index, fpr in enumerate(trusted):
+        expect_fpr(fpr, f"manifest.keyring.trusted_master_fingerprints[{index}]")
+    if len(set(trusted)) != len(trusted):
+        fail("manifest.keyring.trusted_master_fingerprints: huellas duplicadas")
+    expect_int(keyring["revoked_entries_count"], "manifest.keyring.revoked_entries_count")
+    expect_str(keyring["policy"], "manifest.keyring.policy")
+
+    packages = manifest["packages"]
+    if not isinstance(packages, list):
+        fail("manifest.packages: se esperaba lista")
+    if len(packages) != scope["package_count"]:
+        fail("manifest.packages: cantidad no coincide con scope.package_count")
+    seen_repo_name = set()
+    seen_filename = set()
+    seen_closure_key = set()
+    keyring_package = None
+    for index, pkg in enumerate(packages):
+        path = f"manifest.packages[{index}]"
+        check_closed(
+            pkg,
+            path,
+            [
+                "repo",
+                "name",
+                "version",
+                "arch",
+                "filename",
+                "sha256",
+                "size_bytes",
+                "signature",
+                "source_url",
+                "provenance",
+            ],
+        )
+        repo = expect_str(pkg["repo"], f"{path}.repo")
+        if repo not in seen:
+            fail(f"{path}.repo: repositorio no declarado: {repo}")
+        name = expect_str(pkg["name"], f"{path}.name")
+        version = expect_str(pkg["version"], f"{path}.version")
+        if any(char in version for char in ("\n", "\r", "\x00")):
+            fail(f"{path}.version: caracteres no permitidos")
+        if pkg["arch"] not in (EXPECTED_ARCH, "any"):
+            fail(f"{path}.arch: valor no permitido")
+        arch = pkg["arch"]
+        if (repo, name) in seen_repo_name:
+            fail(f"{path}: paquete duplicado en repo: {repo}/{name}")
+        seen_repo_name.add((repo, name))
+        filename = validate_component(pkg["filename"], f"{path}.filename")
+        if not filename.endswith(".pkg.tar.zst"):
+            fail(f"{path}.filename: sufijo inesperado")
+        if filename in seen_filename:
+            fail(f"{path}.filename: duplicado")
+        seen_filename.add(filename)
+        expect_hex64(pkg["sha256"], f"{path}.sha256")
+        expect_int(pkg["size_bytes"], f"{path}.size_bytes")
+        validate_url(pkg["source_url"], f"{path}.source_url")
+        validate_signature_fields(pkg["signature"], f"{path}.signature", keyring_id)
+        if pkg["signature"]["filename"] != filename + ".sig":
+            fail(f"{path}.signature.filename: se esperaba {filename}.sig")
+        prov = check_closed(
+            pkg["provenance"],
+            f"{path}.provenance",
+            ["packager", "builddate_utc", "db_sha256_matches_file", "db_pgpsig_matches_detached_sig"],
+        )
+        expect_str(prov["packager"], f"{path}.provenance.packager")
+        parse_utc(prov["builddate_utc"], f"{path}.provenance.builddate_utc")
+        if prov["db_sha256_matches_file"] is not True:
+            fail(f"{path}.provenance.db_sha256_matches_file: debe ser true")
+        if prov["db_pgpsig_matches_detached_sig"] is not True:
+            fail(f"{path}.provenance.db_pgpsig_matches_detached_sig: debe ser true")
+        closure_key = (name, arch, version)
+        if closure_key in seen_closure_key:
+            fail(f"{path}: identidad de cierre duplicada")
+        seen_closure_key.add(closure_key)
+        if repo == "core" and name == keyring["package"]:
+            if keyring_package is not None:
+                fail("manifest.packages: archlinux-keyring duplicado")
+            keyring_package = pkg
+    if keyring_package is None:
+        fail("manifest.packages: falta el paquete archlinux-keyring")
+    if keyring_package["version"] != keyring["version"]:
+        fail("manifest.keyring: version no coincide con paquete archlinux-keyring")
+    if keyring_package["filename"] != keyring["filename"]:
+        fail("manifest.keyring: filename no coincide con paquete archlinux-keyring")
+    if keyring_package["sha256"] != keyring["sha256"] or keyring_package["size_bytes"] != keyring["size_bytes"]:
+        fail("manifest.keyring: hash/tamano no coincide con paquete archlinux-keyring")
+    if keyring_package["arch"] != "any":
+        fail("manifest.keyring: paquete archlinux-keyring debe ser arch any")
+    for field in ("filename", "sha256", "size_bytes", "signer_uid", "signer_primary_fingerprint", "signer_subkey_fingerprint", "trust_domain"):
+        if keyring_package["signature"][field] != keyring["signature"][field]:
+            fail(f"manifest.keyring.signature.{field}: no coincide con paquete archlinux-keyring")
+
+    checksums = check_closed(
+        manifest["checksums"],
+        "manifest.checksums",
+        ["algorithm", "filename", "signature_filename", "signature_role", "signature_status"],
+    )
+    if checksums["algorithm"] != "sha256":
+        fail("manifest.checksums.algorithm: se esperaba sha256")
+    if checksums["filename"] != "checksums.sha256":
+        fail("manifest.checksums.filename: se esperaba checksums.sha256")
+    if checksums["signature_filename"] != "checksums.sha256.sig":
+        fail("manifest.checksums.signature_filename: inesperado")
+    if checksums["signature_role"] != "release-manifest":
+        fail("manifest.checksums.signature_role: inesperado")
+    expect_str(checksums["signature_status"], "manifest.checksums.signature_status")
+
+    verification = check_closed(
+        manifest["verification"],
+        "manifest.verification",
+        ["demo_scope", "gpg_results", "pacman_tests", "limitations"],
+    )
+    expect_str(verification["demo_scope"], "manifest.verification.demo_scope")
+    results = verification["gpg_results"]
+    if not isinstance(results, list):
+        fail("manifest.verification.gpg_results: se esperaba lista")
+    package_by_name = {p["name"]: p for p in packages}
+    result_names = set()
+    for index, item in enumerate(results):
+        path = f"manifest.verification.gpg_results[{index}]"
+        check_closed(item, path, ["package", "status", "signer_fingerprint"])
+        pkg_name = expect_str(item["package"], f"{path}.package")
+        if pkg_name not in package_by_name:
+            fail(f"{path}.package: paquete no declarado: {pkg_name}")
+        if pkg_name in result_names:
+            fail(f"{path}.package: duplicado")
+        result_names.add(pkg_name)
+        status_value = expect_str(item["status"], f"{path}.status")
+        for token in ("GOODSIG", "VALIDSIG", "TRUST_FULLY"):
+            if token not in status_value.split():
+                fail(f"{path}.status: falta {token}")
+        expect_fpr(item["signer_fingerprint"], f"{path}.signer_fingerprint")
+        if item["signer_fingerprint"] != package_by_name[pkg_name]["signature"]["signer_primary_fingerprint"]:
+            fail(f"{path}.signer_fingerprint: no coincide con firma del paquete")
+    if result_names != set(package_by_name):
+        fail("manifest.verification.gpg_results: no cubre exactamente los paquetes declarados")
+    pacman_tests = verification["pacman_tests"]
+    if not isinstance(pacman_tests, dict):
+        fail("manifest.verification.pacman_tests: se esperaba objeto")
+    for key, value in pacman_tests.items():
+        expect_str(key, "manifest.verification.pacman_tests.key")
+        expect_str(value, f"manifest.verification.pacman_tests.{key}")
+    limitations = verification["limitations"]
+    if not isinstance(limitations, list) or not all(isinstance(x, str) for x in limitations):
+        fail("manifest.verification.limitations: se esperaba lista de cadenas")
+    if "notes" in manifest:
+        expect_str(manifest["notes"], "manifest.notes")
+    check_no_placeholders(manifest, "manifest")
+
+
+def compute_closure_sha256(manifest) -> str:
+    records = [
+        {
+            "repo": pkg["repo"],
+            "name": pkg["name"],
+            "version": pkg["version"],
+            "arch": pkg["arch"],
+            "filename": pkg["filename"],
+            "sha256": pkg["sha256"],
+            "size_bytes": pkg["size_bytes"],
+            "signature_sha256": pkg["signature"]["sha256"],
+        }
+        for pkg in manifest["packages"]
+    ]
+    records.sort(key=lambda item: (item["name"], item["arch"], item["version"]))
+    return jcs_sha256(records)
+
+
+def reconstruct_identity(manifest, closure_sha: str) -> dict:
+    repositories = []
+    for repo in sorted(manifest["repositories"], key=lambda item: item["name"]):
+        if "db_signature" in repo:
+            fail(f"manifest.repositories[{repo['name']}]: db_signature no soportado")
+        if repo["upstream_signature"]["status"] != "unavailable-unsigned":
+            fail(f"manifest.repositories[{repo['name']}]: estado de firma DB no honesto")
+        repositories.append(
+            {
+                "name": repo["name"],
+                "db_filename": repo["db_filename"],
+                "db_sha256": repo["db_sha256"],
+                "db_size_bytes": repo["db_size_bytes"],
+                "db_sig_sha256": None,
+            }
+        )
+    keyring = manifest["keyring"]
+    extracted_files = {
+        item["path"]: item["sha256"]
+        for item in sorted(keyring["extracted_files"], key=lambda item: item["path"])
+    }
+    scope = manifest["scope"]
+    return {
+        "schema": "zankouria.arch-snapshot.identity/1",
+        "architecture": manifest["architecture"],
+        "snapshot_date_utc": manifest["snapshot_date_utc"],
+        "repositories": repositories,
+        "keyring": {
+            "package": keyring["package"],
+            "version": keyring["version"],
+            "package_sha256": keyring["sha256"],
+            "package_sig_sha256": keyring["signature"]["sha256"],
+            "extracted_files": extracted_files,
+        },
+        "closure": {
+            "mode": scope["mode"],
+            "package_count": scope["package_count"],
+            "sha256": closure_sha,
+        },
+    }
+
+
+def compute_expected_files(manifest) -> dict[str, str]:
+    files: dict[str, str] = {}
+    files["ARCH-SNAPSHOT.json"] = "manifest"
+    keyring = manifest["keyring"]
+    for item in keyring["extracted_files"]:
+        rel = validate_rel_path(f"{keyring['extracted_directory']}/{item['path']}", "manifest keyring file")
+        if rel in files:
+            fail(f"manifest: archivo duplicado en conjunto esperado: {rel}")
+        files[rel] = f"keyring {item['path']} sha256 {item['sha256']} size {item['size_bytes']}"
+    arch = manifest["architecture"]
+    for repo in manifest["repositories"]:
+        rel = validate_rel_path(
+            f"repos/{repo['name']}/os/{arch}/{repo['db_filename']}", "manifest db path"
+        )
+        if rel in files:
+            fail(f"manifest: archivo duplicado en conjunto esperado: {rel}")
+        files[rel] = f"db {repo['name']} sha256 {repo['db_sha256']} size {repo['db_size_bytes']}"
+    for pkg in manifest["packages"]:
+        base = validate_rel_path(
+            f"repos/{pkg['repo']}/os/{arch}/{pkg['filename']}", "manifest package path"
+        )
+        sig = base + ".sig"
+        for rel in (base, sig):
+            if rel in files:
+                fail(f"manifest: archivo duplicado en conjunto esperado: {rel}")
+        files[base] = f"package {pkg['name']} sha256 {pkg['sha256']} size {pkg['size_bytes']}"
+        files[sig] = (
+            f"signature {pkg['name']} sha256 {pkg['signature']['sha256']} "
+            f"size {pkg['signature']['size_bytes']}"
+        )
+    return files
+
+
+def parse_checksums(raw: bytes) -> dict[str, str]:
+    if raw.startswith(b"\xef\xbb\xbf"):
+        fail("checksums.sha256: BOM UTF-8 no permitido")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"checksums.sha256: UTF-8 invalido: {exc}")
+    entries: dict[str, str] = {}
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line:
+            continue
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if not match:
+            fail(f"checksums.sha256:{lineno}: formato invalido")
+        digest, rel = match.groups()
+        validate_rel_path(rel, f"checksums.sha256:{lineno}")
+        if rel in ("checksums.sha256", "checksums.sha256.sig"):
+            fail(f"checksums.sha256:{lineno}: no debe listarse a si mismo ni su firma")
+        if rel in entries:
+            fail(f"checksums.sha256:{lineno}: ruta duplicada: {rel}")
+        entries[rel] = digest
+    if not entries:
+        fail("checksums.sha256: vacio")
+    return entries
+
+
+def walk_snapshot_files(root: Path) -> set[str]:
+    files: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        for dirname in list(dirnames):
+            candidate = current / dirname
+            info = candidate.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                fail(f"snapshot: enlace simbolico no permitido: {candidate.relative_to(root)}")
+            if not stat.S_ISDIR(info.st_mode):
+                fail(f"snapshot: entrada no regular: {candidate.relative_to(root)}")
+        for filename in filenames:
+            candidate = current / filename
+            info = candidate.lstat()
+            rel = candidate.relative_to(root).as_posix()
+            if stat.S_ISLNK(info.st_mode):
+                fail(f"snapshot: enlace simbolico no permitido: {rel}")
+            if not stat.S_ISREG(info.st_mode):
+                fail(f"snapshot: archivo no regular: {rel}")
+            files.add(rel)
+    return files
+
+
+def parse_desc(text: str, label: str) -> dict[str, list[str]]:
+    parts: dict[str, list[str]] = {}
+    stripped = text.strip()
+    if not stripped:
+        fail(f"{label}: desc vacio")
+    for block in re.split(r"\n[ \t]*\n", stripped):
+        lines = block.splitlines()
+        if not lines:
+            continue
+        key = lines[0]
+        if not (key.startswith("%") and key.endswith("%")) or len(key) < 3:
+            fail(f"{label}: campo desc invalido: {key!r}")
+        if key in parts:
+            fail(f"{label}: campo desc duplicado: {key}")
+        parts[key] = lines[1:]
+    if not parts.get("%NAME%") or not parts["%NAME%"][0].strip():
+        fail(f"{label}: desc sin %NAME%")
+    return parts
+
+
+def read_db_catalog(db_path: Path, label: str) -> dict[str, dict[str, list[str]]]:
+    catalog: dict[str, dict[str, list[str]]] = {}
+    try:
+        with tarfile.open(db_path, "r:gz") as archive:
+            for member in archive:
+                name = member.name
+                if name.startswith("/") or ".." in name.split("/") or "\\" in name:
+                    fail(f"{label}: ruta insegura en DB: {name}")
+                if member.issym() or member.islnk() or member.isdev():
+                    fail(f"{label}: entrada especial no permitida en DB: {name}")
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    fail(f"{label}: entrada no regular en DB: {name}")
+                if not name.endswith("/desc"):
+                    continue
+                if member.size > 4 * 1024 * 1024:
+                    fail(f"{label}: desc demasiado grande: {name}")
+                handle = archive.extractfile(member)
+                if handle is None:
+                    fail(f"{label}: no se pudo leer {name}")
+                raw = handle.read()
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    fail(f"{label}: desc UTF-8 invalido {name}: {exc}")
+                parts = parse_desc(text, f"{label}:{name}")
+                pkg_name = parts["%NAME%"][0]
+                if pkg_name in catalog:
+                    fail(f"{label}: paquete duplicado en DB: {pkg_name}")
+                catalog[pkg_name] = parts
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        fail(f"{label}: DB invalida: {exc}")
+    return catalog
+
+
+def validate_archive_metadata_and_dbs(manifest, root: Path) -> dict[str, dict[str, dict[str, list[str]]]]:
+    arch = manifest["architecture"]
+    catalogs: dict[str, dict[str, dict[str, list[str]]]] = {}
+    for repo in manifest["repositories"]:
+        rel = f"repos/{repo['name']}/os/{arch}/{repo['db_filename']}"
+        db_path = root / rel
+        reject_symlink_path(db_path, f"DB {repo['name']}")
+        if db_path.stat().st_size != repo["db_size_bytes"]:
+            fail(f"DB {repo['name']}: tamano no coincide con manifiesto")
+        if sha256_file(db_path) != repo["db_sha256"]:
+            fail(f"DB {repo['name']}: sha256 no coincide con manifiesto")
+        catalog = read_db_catalog(db_path, f"DB {repo['name']}")
+        if len(catalog) != repo["catalog_package_count"]:
+            fail(
+                f"DB {repo['name']}: package_count {len(catalog)} no coincide con manifiesto "
+                f"({repo['catalog_package_count']})"
+            )
+        catalogs[repo["name"]] = catalog
+    return catalogs
+
+
+def check_db_package(record: dict[str, list[str]], field: str, expected: str, label: str) -> None:
+    values = record.get(field)
+    if not values or len(values) != 1:
+        fail(f"{label}: campo {field} ausente o multiple en DB")
+    if values[0] != expected:
+        fail(f"{label}: {field} en DB no coincide con manifiesto")
+
+
+def validate_packages_against_dbs(manifest, root: Path, catalogs) -> dict[str, bytes]:
+    arch = manifest["architecture"]
+    signature_bytes: dict[str, bytes] = {}
+    for pkg in manifest["packages"]:
+        label = f"paquete {pkg['repo']}/{pkg['name']}"
+        catalog = catalogs.get(pkg["repo"])
+        if catalog is None:
+            fail(f"{label}: repositorio sin DB")
+        record = catalog.get(pkg["name"])
+        if record is None:
+            fail(f"{label}: ausente de la DB")
+        check_db_package(record, "%FILENAME%", pkg["filename"], label)
+        check_db_package(record, "%VERSION%", pkg["version"], label)
+        check_db_package(record, "%ARCH%", pkg["arch"], label)
+        check_db_package(record, "%SHA256SUM%", pkg["sha256"], label)
+        check_db_package(record, "%PACKAGER%", pkg["provenance"]["packager"], label)
+        csize = record.get("%CSIZE%")
+        if not csize or len(csize) != 1 or not csize[0].isdigit():
+            fail(f"{label}: %CSIZE% ausente o invalido en DB")
+        if int(csize[0]) != pkg["size_bytes"]:
+            fail(f"{label}: %CSIZE% en DB no coincide con size_bytes")
+        builddate = record.get("%BUILDDATE%")
+        if not builddate or len(builddate) != 1 or not builddate[0].isdigit():
+            fail(f"{label}: %BUILDDATE% ausente o invalido en DB")
+        try:
+            build_dt = dt.datetime.fromtimestamp(int(builddate[0]), tz=dt.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            fail(f"{label}: %BUILDDATE% fuera de rango")
+        expected_build = parse_utc(pkg["provenance"]["builddate_utc"], f"{label}.provenance.builddate_utc")
+        if build_dt != expected_build:
+            fail(f"{label}: builddate_utc no coincide con %BUILDDATE% de DB")
+        pgpsig = record.get("%PGPSIG%")
+        if not pgpsig or len(pgpsig) != 1 or not pgpsig[0].strip():
+            fail(f"{label}: %PGPSIG% ausente o multiple en DB")
+        try:
+            decoded = base64.b64decode(pgpsig[0].strip(), validate=True)
+        except (binascii.Error, ValueError):
+            fail(f"{label}: %PGPSIG% base64 invalido")
+        base_rel = f"repos/{pkg['repo']}/os/{arch}/{pkg['filename']}"
+        pkg_path = root / base_rel
+        sig_path = root / (base_rel + ".sig")
+        reject_symlink_path(pkg_path, f"{label} archivo")
+        reject_symlink_path(sig_path, f"{label} .sig")
+        if pkg_path.stat().st_size != pkg["size_bytes"]:
+            fail(f"{label}: tamano de archivo no coincide con manifiesto")
+        if sha256_file(pkg_path) != pkg["sha256"]:
+            fail(f"{label}: sha256 de archivo no coincide con manifiesto")
+        if sig_path.stat().st_size != pkg["signature"]["size_bytes"]:
+            fail(f"{label}: tamano de .sig no coincide con manifiesto")
+        if sha256_file(sig_path) != pkg["signature"]["sha256"]:
+            fail(f"{label}: sha256 de .sig no coincide con manifiesto")
+        sig_bytes = sig_path.read_bytes()
+        if decoded != sig_bytes:
+            fail(f"{label}: %PGPSIG% de DB difiere de .sig detached")
+        signature_bytes[pkg["name"]] = sig_bytes
+    return signature_bytes
+
+
+def read_keyring_files(manifest, root: Path) -> tuple[Path, list[str], set[str], set[str]]:
+    keyring = manifest["keyring"]
+    extracted_dir = root / keyring["extracted_directory"]
+    for item in keyring["extracted_files"]:
+        path = extracted_dir / item["path"]
+        reject_symlink_path(path, f"keyring {item['path']}")
+        if path.stat().st_size != item["size_bytes"]:
+            fail(f"keyring {item['path']}: tamano no coincide con manifiesto")
+        if sha256_file(path) != item["sha256"]:
+            fail(f"keyring {item['path']}: sha256 no coincide con manifiesto")
+
+    trusted_path = extracted_dir / "archlinux-trusted"
+    trusted_fprs: list[str] = []
+    for lineno, line in enumerate(trusted_path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = TRUSTED_LINE_RE.fullmatch(stripped)
+        if not match:
+            fail(f"archlinux-trusted:{lineno}: formato invalido")
+        fpr = match.group(1).upper()
+        if fpr in trusted_fprs:
+            fail(f"archlinux-trusted:{lineno}: huella duplicada")
+        trusted_fprs.append(fpr)
+    if sorted(trusted_fprs) != sorted(keyring["trusted_master_fingerprints"]):
+        fail("keyring: trusted_master_fingerprints no coincide con archlinux-trusted")
+
+    revoked_path = extracted_dir / "archlinux-revoked"
+    revoked_entries: set[str] = set()
+    count = 0
+    for lineno, line in enumerate(revoked_path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not REVOKED_LINE_RE.fullmatch(stripped):
+            fail(f"archlinux-revoked:{lineno}: formato invalido")
+        entry = stripped.upper()
+        if entry in revoked_entries:
+            fail(f"archlinux-revoked:{lineno}: entrada duplicada")
+        revoked_entries.add(entry)
+        count += 1
+    if count != keyring["revoked_entries_count"]:
+        fail("keyring: revoked_entries_count no coincide con archlinux-revoked")
+    if count == 0:
+        fail("keyring: archlinux-revoked vacio")
+    if not trusted_fprs:
+        fail("keyring: archlinux-trusted vacio")
+    return extracted_dir / "archlinux.gpg", trusted_fprs, revoked_entries, {e[-16:] for e in revoked_entries}
+
+
+class PinnedGpgKeyring:
+    """GNUPGHOME efimero poblado solo con archlinux.gpg del snapshot."""
+
+    def __init__(
+        self,
+        gpg_bin: str,
+        keyring_gpg: Path,
+        trusted_fprs: list[str],
+        evaluation_epoch: int | None = None,
+    ):
+        self.gpg_bin = gpg_bin
+        self.evaluation_epoch = evaluation_epoch
+        self._tmp = tempfile.TemporaryDirectory(prefix="zk032-gnupg-")
+        self.home = Path(self._tmp.name)
+        os.chmod(self.home, 0o700)
+        self.env = dict(os.environ)
+        self.env["GNUPGHOME"] = str(self.home)
+        self.env["HOME"] = str(self.home)
+        self.env.pop("GPG_AGENT_INFO", None)
+        self.env.pop("GPG_TTY", None)
+        try:
+            self._import_keyring(keyring_gpg)
+            self._import_ownertrust(trusted_fprs)
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        self._tmp.cleanup()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
+    def _run(self, args: list[str], input_data: str | None = None, timeout: int = 60):
+        command = [
+            self.gpg_bin,
+            "--homedir",
+            str(self.home),
+            "--no-options",
+            "--batch",
+            "--no-tty",
+            "--no-auto-key-retrieve",
+            "--disable-dirmngr",
+            *args,
+        ]
+        try:
+            return subprocess.run(
+                command,
+                input=input_data,
+                text=True,
+                capture_output=True,
+                errors="replace",
+                env=self.env,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError:
+            fail(f"gpg no disponible: {self.gpg_bin}")
+        except subprocess.TimeoutExpired:
+            fail("gpg: timeout durante la verificacion")
+        raise AssertionError("unreachable")
+
+    def _import_keyring(self, keyring_gpg: Path) -> None:
+        if self.evaluation_epoch is not None:
+            time_args = ["--faked-system-time", self._faked_time()]
+        else:
+            time_args = []
+        result = self._run([*time_args, "--status-fd", "1", "--import", str(keyring_gpg)])
+        if result.returncode != 0:
+            fail(f"gpg: fallo al importar keyring fijado (rc={result.returncode})")
+        if "[GNUPG:] IMPORT_OK" not in result.stdout:
+            fail("gpg: keyring fijado no contiene claves importables")
+
+    def _import_ownertrust(self, trusted_fprs: list[str]) -> None:
+        ownertrust = "".join(f"{fpr}:6:\n" for fpr in trusted_fprs)
+        result = self._run(["--import-ownertrust"], input_data=ownertrust)
+        if result.returncode != 0:
+            fail(f"gpg: fallo al fijar ownertrust de masters (rc={result.returncode})")
+
+    def _faked_time(self) -> str:
+        value = dt.datetime.fromtimestamp(self.evaluation_epoch, tz=dt.timezone.utc)
+        return value.strftime("%Y%m%dT%H%M%S") + "!"
+
+    def verify_detached(
+        self,
+        sig_path: Path,
+        data_path: Path,
+        expected_primary: str,
+        expected_subkey: str,
+        expected_uid: str,
+        revoked_entries: set[str],
+        revoked_ids16: set[str],
+    ) -> dict:
+        time_args = ["--faked-system-time", self._faked_time()] if self.evaluation_epoch is not None else []
+        result = self._run(
+            [*time_args, "--status-fd", "1", "--verify", str(sig_path), str(data_path)]
+        )
+        good_sig = None
+        validsigs: list[list[str]] = []
+        bad_statuses: list[str] = []
+        trust_statuses: list[str] = []
+        for line in result.stdout.splitlines():
+            if not line.startswith("[GNUPG:] "):
+                continue
+            tokens = line[len("[GNUPG:] "):].split(" ")
+            if len(tokens) < 2:
+                continue
+            code = tokens[0]
+            if code == "GOODSIG":
+                good_sig = (" ".join(tokens[1:2]), " ".join(tokens[2:]))
+            elif code == "VALIDSIG":
+                validsigs.append(tokens[1:])
+            elif code in ("BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "NODATA"):
+                bad_statuses.append(code)
+            elif code.startswith("TRUST_"):
+                trust_statuses.append(code)
+        if result.returncode != 0 or bad_statuses:
+            detail = ",".join(bad_statuses) if bad_statuses else f"rc={result.returncode}"
+            fail(f"gpg: firma invalida para {data_path.name} ({detail})")
+        if len(validsigs) != 1:
+            fail(f"gpg: se esperaba exactamente una firma valida para {data_path.name}")
+        if good_sig is None:
+            fail(f"gpg: falta GOODSIG para {data_path.name}")
+        fields = validsigs[0]
+        if len(fields) < 10:
+            fail(f"gpg: VALIDSIG incompleto para {data_path.name}")
+        signing_fpr = fields[0].upper()
+        primary_fpr = fields[9].upper()
+        if signing_fpr != expected_subkey:
+            fail(
+                f"gpg: subclave firmante {signing_fpr} no coincide con manifiesto {expected_subkey} "
+                f"({data_path.name})"
+            )
+        if primary_fpr != expected_primary:
+            fail(
+                f"gpg: clave primaria {primary_fpr} no coincide con manifiesto {expected_primary} "
+                f"({data_path.name})"
+            )
+        key_id, uid = good_sig
+        if key_id.upper() != signing_fpr[-16:]:
+            fail(f"gpg: key id GOODSIG incoherente con VALIDSIG ({data_path.name})")
+        if uid != expected_uid:
+            fail(f"gpg: UID firmante inesperado ({uid!r} != {expected_uid!r})")
+        trust = None
+        for code in trust_statuses:
+            if code in ("TRUST_FULLY", "TRUST_ULTIMATE"):
+                trust = code
+        if trust is None:
+            fail(
+                f"gpg: firma sin confianza plena para {data_path.name} "
+                f"({','.join(trust_statuses) or 'sin TRUST_*'})"
+            )
+        if (
+            signing_fpr in revoked_entries
+            or primary_fpr in revoked_entries
+            or signing_fpr[-16:] in revoked_ids16
+            or primary_fpr[-16:] in revoked_ids16
+        ):
+            fail(f"gpg: clave firmante revocada segun archlinux-revoked ({data_path.name})")
+        try:
+            signature_epoch = int(fields[2])
+            sig_utc = dt.datetime.fromtimestamp(signature_epoch, tz=dt.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+        except (ValueError, OverflowError, OSError):
+            fail(f"gpg: timestamp de firma invalido ({data_path.name})")
+        return {
+            "status": f"GOODSIG VALIDSIG {trust}",
+            "signer_uid": uid,
+            "signer_primary_fingerprint": primary_fpr,
+            "signer_subkey_fingerprint": signing_fpr,
+            "key_id": key_id.upper(),
+            "signature_timestamp_utc": sig_utc,
+        }
+
+
+def read_gpg_version(gpg_bin: str) -> str:
+    try:
+        result = subprocess.run(
+            [gpg_bin, "--version"],
+            text=True,
+            capture_output=True,
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except FileNotFoundError:
+        fail(f"gpg no disponible: {gpg_bin}")
+    except subprocess.TimeoutExpired:
+        fail("gpg: timeout al consultar version")
+    if result.returncode != 0:
+        fail(f"gpg: fallo al consultar version (rc={result.returncode})")
+    match = re.search(r"gpg \(GnuPG\)\s+(\S+)", result.stdout)
+    if not match:
+        fail("gpg: salida de version inesperada")
+    return match.group(1)
+
+
+def verify_upstream_signatures(
+    manifest,
+    root: Path,
+    gpg_bin: str,
+    evaluation_epoch: int | None,
+    keyring_gpg: Path,
+    trusted_fprs: list[str],
+    revoked_entries: set[str],
+    revoked_ids16: set[str],
+) -> tuple[str, list[dict]]:
+    gpg_version = read_gpg_version(gpg_bin)
+    arch = manifest["architecture"]
+    results: list[dict] = []
+    with PinnedGpgKeyring(gpg_bin, keyring_gpg, trusted_fprs, evaluation_epoch) as keyring:
+        for pkg in sorted(manifest["packages"], key=lambda item: (item["repo"], item["name"])):
+            base_rel = f"repos/{pkg['repo']}/os/{arch}/{pkg['filename']}"
+            pkg_path = root / base_rel
+            sig_path = root / (base_rel + ".sig")
+            sig = pkg["signature"]
+            verified = keyring.verify_detached(
+                sig_path,
+                pkg_path,
+                sig["signer_primary_fingerprint"],
+                sig["signer_subkey_fingerprint"],
+                sig["signer_uid"],
+                revoked_entries,
+                revoked_ids16,
+            )
+            results.append(
+                {
+                    "repo": pkg["repo"],
+                    "name": pkg["name"],
+                    "version": pkg["version"],
+                    "filename": pkg["filename"],
+                    "signature_filename": sig["filename"],
+                    **verified,
+                }
+            )
+    return gpg_version, results
+
+
+def check_zankouria_seal(snapshot_dir: Path, manifest) -> None:
+    manifest_sig = snapshot_dir / "ARCH-SNAPSHOT.json.sig"
+    checksums_sig = snapshot_dir / "checksums.sha256.sig"
+    present = [path.name for path in (manifest_sig, checksums_sig) if path.exists()]
+    if present:
+        fail(
+            "sello Zankouria: hay firmas Zankouria ("
+            + ", ".join(sorted(present))
+            + ") pero la verificacion de sello ZK-030/ancla no esta implementada; fallo cerrado"
+        )
+    status = manifest["checksums"]["signature_status"]
+    lowered = status.lower()
+    unsigned_claim = "unsigned" in lowered or "pending-zk-030" in lowered
+    if not unsigned_claim:
+        fail(
+            "sello Zankouria: signature_status declara firma pero faltan .sig; fallo cerrado"
+        )
+
+
+def verifier_self_sha256() -> str:
+    try:
+        return sha256_file(Path(__file__).resolve())
+    except OSError as exc:
+        fail(f"verificador: no se pudo calcular sha256 propio: {exc}")
+
+
+def build_report_base() -> dict:
+    return {
+        "schema_version": CONTRACT_SCHEMA_VERSION,
+        "result": "fail",
+        "scope": CONTRACT_SCOPE,
+        "trust_domain": CONTRACT_TRUST_DOMAIN,
+        "snapshot_id": UNAVAILABLE_SNAPSHOT_ID,
+        "lock_sha256": UNAVAILABLE_LOCK_SHA256,
+        "generated_at": utc_now(),
+        "verification": {
+            "performed": False,
+            "verifier": {
+                "name": VERIFIER_NAME,
+                "version": VERIFIER_VERSION,
+                "sha256": verifier_self_sha256(),
+            },
+            "checks": {name: False for name in CHECK_NAMES},
+        },
+        "release_ready": False,
+        "blockers": list(BASE_BLOCKERS),
+    }
+
+
+def validate_report_path(report_path: str, snapshot_dir: Path) -> Path:
+    report = Path(report_path)
+    if report.exists() and report.is_dir():
+        fail("--report: la ruta es un directorio")
+    snapshot_real = snapshot_dir.resolve()
+    parent_real = report.parent.resolve()
+    report_real = parent_real / report.name
+    try:
+        common = os.path.commonpath([str(snapshot_real), str(report_real)])
+    except ValueError:
+        common = ""
+    if common == str(snapshot_real):
+        fail("--report: no se permite escribir el reporte dentro del snapshot")
+    return report
+
+
+def write_report(path: Path, report: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+
+
+def best_effort_snapshot_id(args) -> str | None:
+    value = getattr(args, "snapshot_id", None)
+    if isinstance(value, str) and ID_RE.fullmatch(value):
+        return value
+    candidates: list[str] = []
+    lock_arg = getattr(args, "lock", None)
+    if isinstance(lock_arg, str) and lock_arg:
+        try:
+            path = Path(lock_arg)
+            if stat.S_ISREG(path.lstat().st_mode):
+                lock = json.loads(path.read_bytes().decode("utf-8"))
+                if isinstance(lock, dict):
+                    candidate = lock.get("arch_snapshot_id")
+                    if isinstance(candidate, str) and candidate:
+                        candidates.append(candidate)
+        except (OSError, ValueError, UnicodeDecodeError):
+            pass
+    snapshot_arg = getattr(args, "snapshot_dir", None)
+    if isinstance(snapshot_arg, str) and snapshot_arg:
+        try:
+            path = Path(snapshot_arg) / "ARCH-SNAPSHOT.json"
+            if stat.S_ISREG(path.lstat().st_mode):
+                manifest = json.loads(path.read_bytes().decode("utf-8"))
+                if isinstance(manifest, dict):
+                    candidate = manifest.get("arch_snapshot_id")
+                    if isinstance(candidate, str) and candidate:
+                        candidates.append(candidate)
+        except (OSError, ValueError, UnicodeDecodeError):
+            pass
+    if candidates:
+        return candidates[0]
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def best_effort_lock_sha256(args) -> str | None:
+    lock_arg = getattr(args, "lock", None)
+    if not isinstance(lock_arg, str) or not lock_arg:
+        return None
+    try:
+        path = Path(lock_arg)
+        if stat.S_ISREG(path.lstat().st_mode):
+            return sha256_bytes(path.read_bytes())
+    except OSError:
+        pass
+    return None
+
+
+def finalize_failure_identity(report: dict) -> None:
+    if not report["snapshot_id"]:
+        report["snapshot_id"] = UNAVAILABLE_SNAPSHOT_ID
+    if not report["lock_sha256"]:
+        report["lock_sha256"] = UNAVAILABLE_LOCK_SHA256
+
+
+def run_verification(args, report: dict) -> dict:
+    stage = "preflight"
+    candidate_id = best_effort_snapshot_id(args)
+    if candidate_id:
+        report["snapshot_id"] = candidate_id
+    candidate_lock = best_effort_lock_sha256(args)
+    if candidate_lock:
+        report["lock_sha256"] = candidate_lock
+    try:
+        if args.evaluation_time:
+            evaluation_dt = parse_utc(args.evaluation_time, "--evaluation-time")
+            evaluation_epoch = int(evaluation_dt.timestamp())
+        else:
+            evaluation_epoch = None
+
+        for name in ("snapshot_dir", "snapshot_id", "lock", "trust_domain"):
+            if not getattr(args, name):
+                fail(f"falta argumento obligatorio --{name.replace('_', '-')} (o variable canonica ZANKOURIA_*)")
+
+        snapshot_dir = Path(args.snapshot_dir)
+        if not snapshot_dir.exists() or not snapshot_dir.is_dir():
+            fail(f"--snapshot-dir no es un directorio: {snapshot_dir}")
+        if snapshot_dir.is_symlink():
+            fail("--snapshot-dir: enlace simbolico no permitido")
+        root = snapshot_dir.resolve()
+        if args.report:
+            validate_report_path(args.report, root)
+        if args.trust_domain not in ("zankouria-production", "zankouria-test"):
+            fail("--trust-domain: dominio desconocido")
+        parse_snapshot_id(args.snapshot_id, "--snapshot-id")
+        report["snapshot_id"] = args.snapshot_id
+
+        report["verification"]["performed"] = True
+
+        stage = "lock_schema"
+        lock_path = Path(args.lock)
+        lock_raw = read_regular_file_bytes(lock_path, "arch-snapshot.lock")
+        report["lock_sha256"] = sha256_bytes(lock_raw)
+        lock = parse_json_bytes(lock_raw, "arch-snapshot.lock")
+        validate_lock(lock, args.trust_domain)
+        if lock["arch_snapshot_id"] != args.snapshot_id:
+            fail("lock.arch_snapshot_id no coincide con --snapshot-id")
+
+        manifest_path = root / "ARCH-SNAPSHOT.json"
+        checksums_path = root / "checksums.sha256"
+        manifest_raw = read_regular_file_bytes(manifest_path, "ARCH-SNAPSHOT.json")
+        checksums_raw = read_regular_file_bytes(checksums_path, "checksums.sha256")
+        manifest_sha = sha256_bytes(manifest_raw)
+        checksums_sha = sha256_bytes(checksums_raw)
+        if manifest_sha != lock["manifest_sha256"]["value"]:
+            fail("lock.manifest_sha256 no coincide con ARCH-SNAPSHOT.json")
+        if checksums_sha != lock["checksums_sha256"]["value"]:
+            fail("lock.checksums_sha256 no coincide con checksums.sha256")
+
+        manifest = parse_json_bytes(manifest_raw, "ARCH-SNAPSHOT.json")
+        validate_manifest(manifest)
+        if manifest["arch_snapshot_id"] != lock["arch_snapshot_id"]:
+            fail("manifest.arch_snapshot_id no coincide con lock")
+        if manifest["arch_snapshot_id"] != args.snapshot_id:
+            fail("manifest.arch_snapshot_id no coincide con --snapshot-id")
+        if manifest["architecture"] != lock["architecture"]:
+            fail("manifest.architecture no coincide con lock")
+
+        check_zankouria_seal(root, manifest)
+
+        closure_sha = compute_closure_sha256(manifest)
+        if closure_sha != manifest["scope"]["closure_sha256"]:
+            fail("scope.closure_sha256 no coincide con el cierre reconstruido")
+        identity = reconstruct_identity(manifest, closure_sha)
+        embedded = manifest["id_formula"]["identity_payload"]
+        if jcs_bytes(identity) != jcs_bytes(embedded):
+            fail("identity_payload embebido no coincide con la reconstruccion tipada")
+        identity_sha = jcs_sha256(identity)
+        if identity_sha != manifest["id_formula"]["identity_sha256"]:
+            fail("id_formula.identity_sha256 no coincide con la reconstruccion")
+        expected_id = f"arch-{manifest['architecture']}-{manifest['snapshot_date_utc']}-{identity_sha}"
+        if manifest["arch_snapshot_id"] != expected_id:
+            fail("manifest.arch_snapshot_id no coincide con la formula de identidad")
+        report["verification"]["checks"]["lock_schema"] = True
+
+        stage = "file_hashes"
+        checksums = parse_checksums(checksums_raw)
+        expected_files = compute_expected_files(manifest)
+        actual_tree = walk_snapshot_files(root)
+        allowed_tree = set(checksums) | {"checksums.sha256", "checksums.sha256.sig"}
+        required_tree = set(checksums) | {"checksums.sha256"}
+        missing_tree = sorted(required_tree - actual_tree)
+        extra_tree = sorted(actual_tree - allowed_tree)
+        if missing_tree or extra_tree:
+            fail(
+                f"conjunto de archivos no coincide: faltan={missing_tree} sobran={extra_tree}"
+            )
+        listed = set(checksums)
+        expected_set = set(expected_files)
+        if listed != expected_set:
+            fail(
+                "checksums.sha256 no coincide con el conjunto exacto del manifiesto: "
+                f"faltan={sorted(expected_set - listed)} sobran={sorted(listed - expected_set)}"
+            )
+        for rel, expected_digest in checksums.items():
+            path = root / rel
+            if sha256_file(path) != expected_digest:
+                fail(f"checksum no coincide: {rel}")
+        if checksums["ARCH-SNAPSHOT.json"] != manifest_sha:
+            fail("checksums.sha256: hash de ARCH-SNAPSHOT.json no coincide con lock")
+        keyring_gpg, trusted_fprs, revoked_entries, revoked_ids16 = read_keyring_files(manifest, root)
+        report["verification"]["checks"]["file_hashes"] = True
+
+        stage = "database_integrity"
+        catalogs = validate_archive_metadata_and_dbs(manifest, root)
+        validate_packages_against_dbs(manifest, root, catalogs)
+        report["verification"]["checks"]["database_integrity"] = True
+
+        stage = "package_signatures"
+        gpg_version, signature_results = verify_upstream_signatures(
+            manifest,
+            root,
+            args.gpg_bin,
+            evaluation_epoch,
+            keyring_gpg,
+            trusted_fprs,
+            revoked_entries,
+            revoked_ids16,
+        )
+        if not gpg_version or len(signature_results) != len(manifest["packages"]):
+            fail("gpg: resultado de firmas incompleto")
+
+        # Revalidacion post-firma: el snapshot no debe haber cambiado durante la verificacion.
+        if sha256_file(manifest_path) != manifest_sha or sha256_file(checksums_path) != checksums_sha:
+            fail("snapshot modificado durante la verificacion (manifiesto/checksums)")
+        for rel, expected_digest in checksums.items():
+            if sha256_file(root / rel) != expected_digest:
+                fail(f"snapshot modificado durante la verificacion: {rel}")
+        if sha256_file(lock_path) != report["lock_sha256"]:
+            fail("lock modificado durante la verificacion")
+        report["verification"]["checks"]["package_signatures"] = True
+
+        report["snapshot_id"] = manifest["arch_snapshot_id"]
+        report["result"] = "pass"
+        report["release_ready"] = False
+        report["blockers"] = list(BASE_BLOCKERS)
+        report["generated_at"] = utc_now()
+        return report
+    except VerificationError as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        report["blockers"] = [*BASE_BLOCKERS, f"{stage}: {exc}"]
+        report["generated_at"] = utc_now()
+        finalize_failure_identity(report)
+        raise
+    except Exception as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        report["blockers"] = [
+            *BASE_BLOCKERS,
+            f"{stage}: error interno: {type(exc).__name__}: {exc}",
+        ]
+        report["generated_at"] = utc_now()
+        finalize_failure_identity(report)
+        raise
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        prog=VERIFIER_NAME,
+        description=(
+            "Prototipo ZK-032: verifica offline un snapshot Arch de Zankouria "
+            "(lock, manifiesto, identidad JCS, checksums, DBs, keyring fijado, paquetes y firmas upstream). "
+            "Emite contrato experimental v1 (release_ready=false; blockers ZK-030/ZK-007)."
+        ),
+    )
+    parser.add_argument(
+        "--snapshot-dir",
+        default=os.environ.get("ZANKOURIA_ARCH_SNAPSHOT_DIR"),
+        help="Directorio del snapshot (o ZANKOURIA_ARCH_SNAPSHOT_DIR)",
+    )
+    parser.add_argument(
+        "--snapshot-id",
+        default=os.environ.get("ZANKOURIA_ARCH_SNAPSHOT_ID"),
+        help="arch_snapshot_id esperado (o ZANKOURIA_ARCH_SNAPSHOT_ID)",
+    )
+    parser.add_argument(
+        "--lock",
+        default=os.environ.get("ZANKOURIA_ARCH_SNAPSHOT_LOCK"),
+        help="Ruta de arch-snapshot.lock (o ZANKOURIA_ARCH_SNAPSHOT_LOCK)",
+    )
+    parser.add_argument(
+        "--trust-domain",
+        default=os.environ.get("ZANKOURIA_TRUST_DOMAIN"),
+        help="zankouria-production|zankouria-test (o ZANKOURIA_TRUST_DOMAIN)",
+    )
+    parser.add_argument("--report", help="Ruta del reporte JSON del contrato experimental (fuera del snapshot)")
+    parser.add_argument(
+        "--evaluation-time",
+        help="Timestamp RFC3339 UTC explicito para auditoria historica (reloj de gpg)",
+    )
+    parser.add_argument(
+        "--allow-pending-zk-030",
+        action="store_true",
+        help="Compatibilidad: el contrato experimental v1 ya emite pass experimental no-release",
+    )
+    parser.add_argument("--gpg-bin", default="gpg", help="Binario gpg del host (default: gpg)")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERIFIER_VERSION}")
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    try:
+        report = build_report_base()
+    except VerificationError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    report_path = None
+    if args.report:
+        try:
+            if args.snapshot_dir:
+                report_path = validate_report_path(args.report, Path(args.snapshot_dir))
+            else:
+                report_path = Path(args.report)
+        except VerificationError as exc:
+            print(f"FAIL: {exc}", file=sys.stderr)
+            return 1
+    try:
+        run_verification(args, report)
+        report["generated_at"] = utc_now()
+        if report_path is not None:
+            write_report(report_path, report)
+        verifier = report["verification"]["verifier"]
+        checks = report["verification"]["checks"]
+        print("PASS experimental (scope=experimental; release_ready=false; blockers=ZK-030,ZK-007)")
+        print(f"snapshot_id={report['snapshot_id']}")
+        print(f"lock_sha256={report['lock_sha256']}")
+        print(f"verifier={verifier['name']} {verifier['version']} sha256={verifier['sha256']}")
+        print("checks=" + ",".join(f"{name}:{str(value).lower()}" for name, value in checks.items()))
+        return 0
+    except VerificationError as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        if len(report["blockers"]) == len(BASE_BLOCKERS):
+            report["blockers"] = [*BASE_BLOCKERS, f"preflight: {exc}"]
+        report["generated_at"] = utc_now()
+        if report_path is not None:
+            try:
+                write_report(report_path, report)
+            except Exception as write_exc:
+                print(f"FAIL: {exc} (reporte no escrito: {write_exc})", file=sys.stderr)
+                return 1
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        report["result"] = "fail"
+        report["release_ready"] = False
+        if len(report["blockers"]) == len(BASE_BLOCKERS):
+            report["blockers"] = [*BASE_BLOCKERS, f"internal: {type(exc).__name__}: {exc}"]
+        report["generated_at"] = utc_now()
+        if report_path is not None:
+            try:
+                write_report(report_path, report)
+            except Exception:
+                pass
+        print(f"FAIL: {report['blockers'][-1]}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
