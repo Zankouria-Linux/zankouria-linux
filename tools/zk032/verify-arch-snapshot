@@ -312,8 +312,8 @@ def validate_url(value, path: str, allowed_prefixes=("https://",)) -> str:
     match = PLACEHOLDER_RE.search(value)
     if match:
         fail(f"{path}: placeholder no resuelto: {match.group(0)}")
-    if any(token in value for token in (" ", "\t", "\n", "\r")):
-        fail(f"{path}: URL con espacios no permitida")
+    if re.search(r"[\x00-\x20\x7f]", value):
+        fail(f"{path}: URL con espacios o caracteres de control no permitida")
     if not value.startswith(allowed_prefixes):
         fail(f"{path}: URL debe comenzar con {'/'.join(allowed_prefixes)}")
     return value
@@ -1163,6 +1163,9 @@ class PinnedGpgKeyring:
         self.env = dict(os.environ)
         self.env["GNUPGHOME"] = str(self.home)
         self.env["HOME"] = str(self.home)
+        self.env["LC_ALL"] = "C"
+        self.env["LANGUAGE"] = "C"
+        self.env["TZ"] = "UTC"
         self.env.pop("GPG_AGENT_INFO", None)
         self.env.pop("GPG_TTY", None)
         try:
@@ -1245,7 +1248,7 @@ class PinnedGpgKeyring:
         result = self._run(
             [*time_args, "--status-fd", "1", "--verify", str(sig_path), str(data_path)]
         )
-        good_sig = None
+        good_sigs: list[tuple[str, str]] = []
         validsigs: list[list[str]] = []
         bad_statuses: list[str] = []
         trust_statuses: list[str] = []
@@ -1257,7 +1260,7 @@ class PinnedGpgKeyring:
                 continue
             code = tokens[0]
             if code == "GOODSIG":
-                good_sig = (" ".join(tokens[1:2]), " ".join(tokens[2:]))
+                good_sigs.append((tokens[1], " ".join(tokens[2:])))
             elif code == "VALIDSIG":
                 validsigs.append(tokens[1:])
             elif code in ("BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "NODATA"):
@@ -1269,8 +1272,8 @@ class PinnedGpgKeyring:
             fail(f"gpg: firma invalida para {data_path.name} ({detail})")
         if len(validsigs) != 1:
             fail(f"gpg: se esperaba exactamente una firma valida para {data_path.name}")
-        if good_sig is None:
-            fail(f"gpg: falta GOODSIG para {data_path.name}")
+        if len(good_sigs) != 1:
+            fail(f"gpg: se esperaba exactamente un GOODSIG para {data_path.name}")
         fields = validsigs[0]
         if len(fields) < 10:
             fail(f"gpg: VALIDSIG incompleto para {data_path.name}")
@@ -1286,7 +1289,7 @@ class PinnedGpgKeyring:
                 f"gpg: clave primaria {primary_fpr} no coincide con manifiesto {expected_primary} "
                 f"({data_path.name})"
             )
-        key_id, uid = good_sig
+        key_id, uid = good_sigs[0]
         if key_id.upper() != signing_fpr[-16:]:
             fail(f"gpg: key id GOODSIG incoherente con VALIDSIG ({data_path.name})")
         if uid != expected_uid:
@@ -1325,9 +1328,13 @@ class PinnedGpgKeyring:
 
 
 def read_gpg_version(gpg_bin: str) -> str:
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    env["LANGUAGE"] = "C"
     try:
         result = subprocess.run(
             [gpg_bin, "--version"],
+            env=env,
             text=True,
             capture_output=True,
             errors="replace",
@@ -1436,7 +1443,7 @@ def build_report_base() -> dict:
     }
 
 
-def validate_report_path(report_path: str, snapshot_dir: Path) -> Path:
+def validate_report_path(report_path: str, snapshot_dir: Path, lock_path: str | None = None) -> Path:
     report = Path(report_path)
     if report.exists() and report.is_dir():
         fail("--report: la ruta es un directorio")
@@ -1449,6 +1456,9 @@ def validate_report_path(report_path: str, snapshot_dir: Path) -> Path:
         common = ""
     if common == str(snapshot_real):
         fail("--report: no se permite escribir el reporte dentro del snapshot")
+    if lock_path:
+        if report_real == Path(lock_path).resolve():
+            fail("--report: no se permite sobrescribir el lock de entrada")
     return report
 
 
@@ -1470,39 +1480,44 @@ def write_report(path: Path, report: dict) -> None:
         raise
 
 
-def best_effort_snapshot_id(args) -> str | None:
-    value = getattr(args, "snapshot_id", None)
+def _safe_json_object(path: Path):
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        payload = parse_json_bytes(path.read_bytes(), str(path))
+    except (OSError, VerificationError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _safe_snapshot_id_candidate(value) -> str | None:
     if isinstance(value, str) and ID_RE.fullmatch(value):
         return value
+    return None
+
+
+def best_effort_snapshot_id(args) -> str | None:
+    value = getattr(args, "snapshot_id", None)
+    candidate = _safe_snapshot_id_candidate(value)
+    if candidate:
+        return candidate
     candidates: list[str] = []
     lock_arg = getattr(args, "lock", None)
     if isinstance(lock_arg, str) and lock_arg:
-        try:
-            path = Path(lock_arg)
-            if stat.S_ISREG(path.lstat().st_mode):
-                lock = json.loads(path.read_bytes().decode("utf-8"))
-                if isinstance(lock, dict):
-                    candidate = lock.get("arch_snapshot_id")
-                    if isinstance(candidate, str) and candidate:
-                        candidates.append(candidate)
-        except (OSError, ValueError, UnicodeDecodeError):
-            pass
+        lock = _safe_json_object(Path(lock_arg))
+        if lock is not None:
+            candidate = _safe_snapshot_id_candidate(lock.get("arch_snapshot_id"))
+            if candidate:
+                candidates.append(candidate)
     snapshot_arg = getattr(args, "snapshot_dir", None)
     if isinstance(snapshot_arg, str) and snapshot_arg:
-        try:
-            path = Path(snapshot_arg) / "ARCH-SNAPSHOT.json"
-            if stat.S_ISREG(path.lstat().st_mode):
-                manifest = json.loads(path.read_bytes().decode("utf-8"))
-                if isinstance(manifest, dict):
-                    candidate = manifest.get("arch_snapshot_id")
-                    if isinstance(candidate, str) and candidate:
-                        candidates.append(candidate)
-        except (OSError, ValueError, UnicodeDecodeError):
-            pass
+        manifest = _safe_json_object(Path(snapshot_arg) / "ARCH-SNAPSHOT.json")
+        if manifest is not None:
+            candidate = _safe_snapshot_id_candidate(manifest.get("arch_snapshot_id"))
+            if candidate:
+                candidates.append(candidate)
     if candidates:
         return candidates[0]
-    if isinstance(value, str) and value:
-        return value
     return None
 
 
@@ -1537,7 +1552,10 @@ def run_verification(args, report: dict) -> dict:
     try:
         if args.evaluation_time:
             evaluation_dt = parse_utc(args.evaluation_time, "--evaluation-time")
-            evaluation_epoch = int(evaluation_dt.timestamp())
+            try:
+                evaluation_epoch = int(evaluation_dt.timestamp())
+            except (OverflowError, OSError, ValueError) as exc:
+                fail(f"--evaluation-time: fuera de rango: {exc}")
         else:
             evaluation_epoch = None
 
@@ -1552,7 +1570,7 @@ def run_verification(args, report: dict) -> dict:
             fail("--snapshot-dir: enlace simbolico no permitido")
         root = snapshot_dir.resolve()
         if args.report:
-            validate_report_path(args.report, root)
+            validate_report_path(args.report, root, args.lock)
         if args.trust_domain not in ("zankouria-production", "zankouria-test"):
             fail("--trust-domain: dominio desconocido")
         parse_snapshot_id(args.snapshot_id, "--snapshot-id")
@@ -1610,7 +1628,7 @@ def run_verification(args, report: dict) -> dict:
         checksums = parse_checksums(checksums_raw)
         expected_files = compute_expected_files(manifest)
         actual_tree = walk_snapshot_files(root)
-        allowed_tree = set(checksums) | {"checksums.sha256", "checksums.sha256.sig"}
+        allowed_tree = set(checksums) | {"checksums.sha256"}
         required_tree = set(checksums) | {"checksums.sha256"}
         missing_tree = sorted(required_tree - actual_tree)
         extra_tree = sorted(actual_tree - allowed_tree)
@@ -1656,6 +1674,13 @@ def run_verification(args, report: dict) -> dict:
         # Revalidacion post-firma: el snapshot no debe haber cambiado durante la verificacion.
         if sha256_file(manifest_path) != manifest_sha or sha256_file(checksums_path) != checksums_sha:
             fail("snapshot modificado durante la verificacion (manifiesto/checksums)")
+        actual_tree_after = walk_snapshot_files(root)
+        if actual_tree_after != actual_tree:
+            fail(
+                "snapshot modificado durante la verificacion: "
+                f"faltan={sorted(required_tree - actual_tree_after)} "
+                f"sobran={sorted(actual_tree_after - allowed_tree)}"
+            )
         for rel, expected_digest in checksums.items():
             if sha256_file(root / rel) != expected_digest:
                 fail(f"snapshot modificado durante la verificacion: {rel}")
@@ -1743,8 +1768,10 @@ def main(argv=None) -> int:
     if args.report:
         try:
             if args.snapshot_dir:
-                report_path = validate_report_path(args.report, Path(args.snapshot_dir))
+                report_path = validate_report_path(args.report, Path(args.snapshot_dir), args.lock)
             else:
+                if args.lock and Path(args.report).resolve() == Path(args.lock).resolve():
+                    fail("--report: no se permite sobrescribir el lock de entrada")
                 report_path = Path(args.report)
         except VerificationError as exc:
             print(f"FAIL: {exc}", file=sys.stderr)

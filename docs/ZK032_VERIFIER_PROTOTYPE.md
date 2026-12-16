@@ -176,31 +176,56 @@ Semantica del contrato:
 ## 4. Pruebas
 
 ```text
-ZK032_DEMO_SNAPSHOT=/tmp/opencode/d-snapshot-demo/snapshot \
+ZK032_DEMO_SNAPSHOT=/ruta/al/fixture/d-snapshot-demo/snapshot \
   python3 -m unittest discover -s tests/zk032 -v
 ```
 
 Las pruebas unitarias cubren JCS, fechas/ID, JSON estricto, schema de lock
 (incluido campo obligatorio faltante y `root_fingerprint` prohibido), forma del
-contrato base y parseo de DB con traversal. Las de integracion copian el
-snapshot demo controlado a un directorio temporal por prueba (el original no
-se modifica) y ejercitan: positivo completo con gpg + keyring fijado contra el
+contrato base, fallback seguro de `snapshot_id` ante JSON duplicado/IDs
+invalidos, colision `--report`/lock, parseo de DB con traversal y
+compatibilidad estricta con `validate_snapshot_report.py` (`parse_strict_json`
+y modo `consume`: claves duplicadas, `--expected-*`, frescura, informe
+manipulado y fallos nunca aceptados). Las de integracion copian el snapshot
+demo controlado a un directorio temporal por prueba (el original no se
+modifica) y ejercitan: positivo completo con gpg + keyring fijado contra el
 contrato v1 (`result=pass`, `checks` todos true, `release_ready=false`,
 `blockers=["ZK-030","ZK-007"]`, `generated_at` fresco, `lock_sha256` real y
-`verifier.sha256` real), compatibilidad del flag antiguo,
+`verifier.sha256` real) validado ademas con el validador estricto en modo
+`consume` (`--expected-*`, `--now`), compatibilidad del flag antiguo,
 `--evaluation-time`, preflight con `performed=false`, fallos parciales por
 fase (lock/JSON/campos, hashes, DB, paquetes y `gpg` ausente), y negativos de
-lock invalido, DB/manifiesto/checksums/paquete/`.sig`/keyring alterados (con y
-sin recomputar checksums/lock), archivo faltante/extra, ID/fecha/formula
-incorrectos, estado de DB firmada falsa, lista trusted incorrecta, paquete
-incompleto, afirmacion de firma Zankouria, `gpg` rechazando paquete/`.sig`
-alterados y keyring invalido. Si el snapshot demo o `gpg` no estan disponibles,
-esas pruebas se omiten explicitamente (no simulan exito); los negativos que no
-requieren `gpg` siguen ejecutandose.
+lock/manifiesto con claves duplicadas, lock invalido, DB/manifiesto/checksums/
+paquete/`.sig`/keyring alterados (con y sin recomputar checksums/lock),
+archivo faltante/extra (manifiesto, checksums, keyring, firma, paquete), ID/
+fecha/formula/scope incorrectos, estado de DB firmada falsa, dominio de firma
+incorrecto, lista trusted incorrecta, paquete incompleto, afirmacion de firma
+Zankouria, `gpg` rechazando paquete/`.sig` alterados a nivel CLI con checks
+parciales reales, keyring incorrecto, informe antiguo sobrescrito en exito y
+fallo/preflight, `--report` dentro del snapshot o igual al lock, y rechazo de
+firmas/claves duplicadas o revocadas. Si el snapshot demo o `gpg` no estan
+disponibles, esas pruebas se omiten explicitamente (no simulan exito); los
+negativos que no requieren fixture/`gpg` siguen ejecutandose.
 
-Dependencias de prueba: snapshot demo controlado en
-`/tmp/opencode/d-snapshot-demo/snapshot` (o `ZK032_DEMO_SNAPSHOT`) y `gpg` del
-host (probado con GnuPG 2.4.9). No se guardan copias del snapshot en Git.
+Dependencias de prueba: snapshot demo controlado en la ruta que indique
+`ZK032_DEMO_SNAPSHOT` (originalmente `/tmp/opencode/d-snapshot-demo/snapshot`,
+ya inexistente) y `gpg` del host (probado con GnuPG 2.4.9). No se guardan
+copias del snapshot en Git.
+
+### Fixture reconstruido (evidencia, no versionado)
+
+Para el ciclo `post-approval-consolidation-2026-12-16`, el snapshot demo se
+reconstruyo aisladamente desde las URLs exactas de
+`designs/zk-032-arch-snapshots/evidencias/downloads.log` (archive.archlinux.org)
+y los archivos extraidos de `archlinux-keyring-20261204-1-any.pkg.tar.zst`
+(`usr/share/pacman/keyrings/archlinux-{gpg,trusted,revoked}`), verificando que
+los bytes coinciden con `evidencias/ARCH-SNAPSHOT.json`,
+`evidencias/snapshot-checksums.sha256` y `evidencias/container-keyring-hashes.log`.
+Es una reconstruccion real de los bytes de la demo (no sintetica), con claves
+publicas upstream Arch de verificacion, sin claves privadas ni de produccion.
+La ruta usada por este ciclo es el directorio aislado
+`agent-05/fixture/d-snapshot-demo/snapshot` (fuera del repo), apuntado con
+`ZK032_DEMO_SNAPSHOT`; no se versiona el snapshot.
 
 ## 5. Limitaciones del prototipo
 
@@ -236,6 +261,15 @@ host (probado con GnuPG 2.4.9). No se guardan copias del snapshot en Git.
 - El reporte JSON del contrato no incluye detalles de firmas/DBs ni version de
   gpg; el resumen es stdout y los checks booleanos. Auditoria profunda requiere
   inspeccionar el snapshot/manifiesto o ampliar el contrato en otra version.
+- Endurecimiento del ciclo post-aprobacion: JSON de entrada estricto tambien
+  para el fallback de identidad (solo IDs reales; si no, `unavailable`),
+  `--report` no puede sobrescribir el lock de entrada, `allowed_tree` no admite
+  `checksums.sha256.sig`, la revalidacion post-firma vuelve a recorrer el arbol
+  completo (detecta archivos extra/faltantes/enlaces nuevos), `gpg` se ejecuta
+  con `LC_ALL=C`/`LANGUAGE=C`/`TZ=UTC` y exige exactamente un `GOODSIG`/`VALIDSIG`.
+  Cualquier cambio en este script invalida el pin externo
+  `config/verify-arch-snapshot.sha256`; ese pin y los consumidores del builder
+  deben actualizarse en la integracion (fuera del alcance de este prototipo).
 
 ## 6. Propuesta de integracion con el builder (consumidor, sin editar su codigo)
 
