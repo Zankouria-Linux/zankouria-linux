@@ -12,6 +12,29 @@ die() { echo "STOP: $*" >&2; exit 1; }
 
 [ -f "$LOCK" ] || die "falta $LOCK"
 
+validate_lock_file() {
+    local line key value
+    local -A seen=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+        [[ "$line" =~ ^([A-Z0-9_]+)=(.+)$ ]] || die "línea inválida en dependencies.lock: $line"
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        case "$key" in
+            ZANKOURIA_PACKAGES_URL|ZANKOURIA_PACKAGES_SHA|ZANKOURIA_BRANDING_URL|ZANKOURIA_BRANDING_SHA) ;;
+            *) die "clave no permitida en dependencies.lock: $key" ;;
+        esac
+        [ -z "${seen[$key]:-}" ] || die "clave duplicada en dependencies.lock: $key"
+        seen["$key"]="$value"
+    done < "$LOCK"
+    for key in ZANKOURIA_PACKAGES_URL ZANKOURIA_PACKAGES_SHA ZANKOURIA_BRANDING_URL ZANKOURIA_BRANDING_SHA; do
+        [ -n "${seen[$key]:-}" ] || die "falta $key en dependencies.lock"
+    done
+}
+
+validate_lock_file
+
 get() {
     local key="$1" value
     value="$(sed -n "s/^${key}=//p" "$LOCK" | head -n1)"

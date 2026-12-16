@@ -93,11 +93,33 @@ make test
 ```
 
 `make build-packages` construye los seis paquetes en chroot limpio con devtools
-dentro de un contenedor Arch aislado; requiere el snapshot Arch definido por D
-(`ZANKOURIA_ARCH_SNAPSHOT_ID`, `ZANKOURIA_ARCH_SNAPSHOT_DIR`,
-`ZANKOURIA_ARCH_SNAPSHOT_LOCK` y `ZANKOURIA_PACMAN_CONF` renderizado) o la
-prueba explícita `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` (marcada como
-NON-REPRODUCIBLE/experimental). Ver [docs/CLEAN_CHROOT_BUILD.md](docs/CLEAN_CHROOT_BUILD.md).
+dentro de un contenedor Arch aislado. El modo `snapshot-experimental` requiere el
+snapshot Arch definido por D (`ZANKOURIA_ARCH_SNAPSHOT_ID`,
+`ZANKOURIA_ARCH_SNAPSHOT_DIR`, `ZANKOURIA_ARCH_SNAPSHOT_LOCK`,
+`ZANKOURIA_TRUST_DOMAIN` y `ZANKOURIA_PACMAN_CONF` renderizado), un verificador
+`verify-arch-snapshot` (preferentemente `tools/zk032/verify-arch-snapshot`) cuyo
+SHA-256 coincide con el pin versionado `config/verify-arch-snapshot.sha256`, y
+un reporte estricto del contrato experimental común v1 (fresh, `result=pass`,
+`scope=experimental`, `trust_domain=upstream-arch`, `release_ready=false`,
+blockers `ZK-030`/`ZK-007`, checks completos y hashes de verificador/snapshot/lock
+coincidentes). El builder estagea inputs exactos con `build_inputs_sha256`
+(manifiesto host `build-inputs.host.json` intacto + manifiesto final
+`build-inputs.json` con `container_inputs`, verificados por separado), verifica
+el árbol/checksums del snapshot y el keyring fijado, valida la configuración
+efectiva de pacman dentro del chroot y ejecuta `makepkg --verifysource` como
+usuario no root antes de construir cada paquete con `arch-nspawn` +
+`makepkg` no root (sin `--skipinteg`/flags equivalentes; no se usa
+`makechrootpkg`). El contenedor monta solo el directorio del build actual en
+`/out`; el usuario interno `builder` usa UID/GID distinto del host, sin
+`sudo`/`su`/sudoers ni acceso de escritura a `out/`; las dependencias se preinstalan
+como root antes del build no root con `--no-new-privileges=yes`. Los modos
+`release-candidate` y `production-release` fallan cerrado mientras no exista la
+cadena de confianza aprobada (ZK-030/ZK-007); `release_ready=false` nunca
+autoriza producción. La prueba explícita
+`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` sigue disponible y se marca como
+NON-REPRODUCIBLE/experimental. `make test-build-contract` ejecuta las pruebas de
+contrato del builder con dobles controlados (no es un build real de snapshot).
+Ver [docs/CLEAN_CHROOT_BUILD.md](docs/CLEAN_CHROOT_BUILD.md).
 
 Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 

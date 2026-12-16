@@ -1,257 +1,443 @@
 # Build de paquetes en chroot limpio (ZK-020)
 
 `scripts/build-packages.sh` construye los seis paquetes propios con
-`mkarchroot` y `makechrootpkg --syncdeps` dentro de un contenedor Arch aislado.
+`mkarchroot` + `arch-nspawn` y `makepkg --syncdeps` ejecutado como usuario no
+root dentro de un contenedor Arch aislado, sin flags de omisión de integridad
+(`--skipinteg`, `--skippgpcheck`, `--skipchecksums`).
 El chroot, las fuentes estageadas y el staging del build viven en un volumen
-Docker POSIX (`/var/tmp/zankouria-build`), nunca en el workspace NTFS. El
-script host no ejecuta `makepkg` ni el pipeline como root; Docker se ejecuta
+Docker POSIX (`/var/tmp/zankouria-build`), nunca en un workspace NTFS/FUSE.
+El script host no ejecuta `makepkg` ni el pipeline como root; Docker se ejecuta
 como el usuario del host y los resultados se copian a `out/` con su UID/GID.
 
-## Entradas fijadas y frente B
+Este documento describe el hardening del builder. **ZK-020 sigue `PARTIAL`**:
+no hay un build e2e positivo con un snapshot Arch D real en este cambio, la
+cadena de confianza de producción (ZK-030/ZK-007) no existe y no se declara
+reproducibilidad de release ni integración A+B en `main`.
 
-`dependencies.lock` es la única fuente de los commits de fuentes. Los commits
-fijados actualmente siguen siendo los antiguos (no se actualizó el lock en este
-cambio):
+## Modos de build y reglas fail-closed
 
-- `ZANKOURIA_PACKAGES_SHA=de681ebb66205984c1d373472afc39f03efcb37a`
-- `ZANKOURIA_BRANDING_SHA=c91df2d7b231b699eb3c52b51ef6dfe25606f5e6`
+`ZANKOURIA_BUILD_MODE` selecciona uno de estos modos canónicos. Si se omite, se
+usa `snapshot-experimental` cuando hay variables de snapshot o
+`rolling-experimental` solo con `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`.
+Los alias heredados `snapshot-authenticated` y `release-production` se aceptan
+solo como mapeo a `snapshot-experimental` y `production-release`,
+respectivamente, con aviso; no habilitan ningún camino release.
 
-B corrigió los PKGBUILDs en ramas locales con commits posteriores
-(`zankouria-packages` `6625807aa52f37ef6f4db7abe1940af035ddc2ba`,
-`zankouria-branding` `9d90ea70ed1cefdf3476e9bafbfa4687f20c5d71`), pero aún no
-están fusionados ni fijados en `dependencies.lock`. B hizo los PKGBUILDs
-autocontenidos con tarballs versionados y checksums reales; `zankouria-keyring`
-sigue usando la clave pública dev externa (`zankouria-dev.gpg`, `SKIP`) hasta
-ZK-030.
+| Modo | Requisitos | Resultado |
+|---|---|---|
+| `rolling-experimental` | `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`; sin variables de snapshot ni `ZANKOURIA_TRUST_DOMAIN`; usa red y caché compartida de prueba | Clasificación `NON-REPRODUCIBLE/experimental`; marcador `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; keyring rolling de la imagen; nunca release ni reproducible |
+| `snapshot-experimental` | Variables canónicas de snapshot; dominio `zankouria-test` o `zankouria-production`; lock/manifiesto/checksums/DBs/keyring/pacman.conf válidos; `verify-arch-snapshot` con contrato experimental v1, pin versionado y fresco; inputs exactos | Clasificación `snapshot-experimental`; `--network none`; sin caché compartida; snapshot/config/lock/inputs `:ro`; reporte experimental `release_ready=false`; no es release |
+| `release-candidate` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza release |
+| `production-release` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza producción |
 
-Antes de compilar, el script ejecuta
-`scripts/fetch-dependencies.sh --verify`, que exige que ambos checkouts
-existan en `ZANKOURIA_PACKAGES_DIR` / `ZANKOURIA_BRANDING_DIR`, tengan el
-origin del lock, estén limpios y en el SHA exacto. No se modifica ningún
-checkout: las fuentes se copian a un staging POSIX temporal.
+Reglas explícitas:
 
-### Actualizar `dependencies.lock` cuando B aterrice
+- `rolling-experimental` no admite variables de snapshot ni
+  `ZANKOURIA_TRUST_DOMAIN`; tampoco se puede combinar
+  `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` con un modo snapshot/release.
+- `snapshot-experimental` usa `--network none`, no monta el volumen de caché
+  compartida y monta snapshot, `pacman.conf`, lock, `inputs` y
+  `build-inputs.json` en solo lectura. La caché es efímera del contenedor.
+- `rolling-experimental` conserva de forma explícita y documentada `--network
+  host` y el volumen `zankouria-pacman-cache`; es una excepción de prueba
+  técnica `NON-REPRODUCIBLE/experimental`, nunca un camino release. Sus
+  dependencias, repos y keyring son rolling, no fijados por snapshot.
+- `release-candidate` y `production-release` (y el alias `release-production`)
+  fallan cerrado con mensaje explícito que menciona ZK-030 y ZK-007. Ningún
+  `release_ready=false` ni reporte experimental puede autorizar producción.
+- El contenedor se ejecuta con `--privileged` porque `mkarchroot` y
+  `arch-nspawn` necesitan mounts y namespaces; no se presenta como aislamiento
+  de release.
 
-1. Revisar y fusionar B en `zankouria-packages`/`zankouria-branding`; no usar
-   ramas móviles.
-2. En un commit revisable de Linux, cambiar solo los SHA de 40 hex en
-   `dependencies.lock`; conservar las URL permitidas por
-   `fetch-dependencies.sh` (`https://github.com/<org>/<repo>.git`).
-3. Ejecutar `make deps`, `make verify-deps`, `make validate` y `make test`.
-4. Construir en chroot limpio con un snapshot Arch fijado de D
-   (`ZANKOURIA_ARCH_SNAPSHOT_ID/DIR/LOCK`) dos veces y guardar
-   manifiestos/checksums; no declarar reproducibilidad hasta comparar.
-5. Probar la integración A+B (los PKGBUILDs nuevos ya no necesitan `/branding`
-   externo; A mantiene el montaje read-only por compatibilidad con los commits
-   fijados antiguos). No presentar el resultado como release mientras no haya
-   snapshot D verificado por `verify-arch-snapshot` y ZK-030 resuelva la clave
-   de producción.
+## Verificador: contrato experimental común v1 y pin
 
-Los SHA actuales quedan registrados en cada `manifest.json`
-(`source_inputs`) y en `out/builds/<id>/manifest.json`.
+El builder resuelve el ejecutable en este orden:
+`ZANKOURIA_VERIFIER_PATH` si está definido, si no
+`tools/zk032/verify-arch-snapshot` del repo, si no `verify-arch-snapshot` en
+`PATH`. Exige archivo regular y ejecutable. Calcula su SHA-256 de forma
+independiente y lo compara con el pin versionado `config/verify-arch-snapshot.sha256`
+(una línea con 64 hex; ausencia, vacío, placeholder, múltiples líneas o
+discrepancia = fallo cerrado antes de invocar el verificador). El pin final es
+el SHA-256 verificado del script de Agente 3 en
+`25ae51c741baf507b2db1bdbde7f4cdc8f2af842`:
+`5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928`.
+No se usa auto-hash circular ni el JSON del reporte como pin.
 
-## Interfaz canónica D → A (snapshot Arch)
-
-En modo snapshot las variables canónicas con prefijo Zankouria son
-obligatorias y cualquier ausencia/invalidez falla cerrado (no hay fallback
-silencioso a rolling):
-
-- `ZANKOURIA_ARCH_SNAPSHOT_ID`: ID inmutable del snapshot. Alias
-  heredado: `ZANKOURIA_SNAPSHOT_ID` (si ambos existen y difieren se rechaza).
-  Se rechazan `latest`, `rolling`, `current` y placeholders.
-- `ZANKOURIA_ARCH_SNAPSHOT_DIR`: directorio del snapshot, montado read-only en
-  el contenedor como `/arch-snapshot`. Se registra como `snapshot_dir`.
-- `ZANKOURIA_ARCH_SNAPSHOT_LOCK`: ruta al `arch-snapshot.lock`; obligatoria en
-  modo snapshot. Se valida en el host con Python stdlib (forma y coherencia):
-  - JSON válido y objeto (se rechazan claves duplicadas).
-  - `arch_snapshot_id` presente e igual a `ZANKOURIA_ARCH_SNAPSHOT_ID`.
-  - `manifest_sha256` y `checksums_sha256` en formato objeto
-    `{algorithm: "sha256", value: <64 hex>}` o string de 64 hex; se rechaza
-    cualquier otro valor.
-  - `trust_domain` no vacío.
-  - Se rechazan marcadores `<PENDIENTE...>` y `@...@` sin renderizar.
-  - Se rechaza el campo `root_fingerprint` (o variantes de huella raíz) en
-    cualquier nivel: la única fuente autoritativa del ancla es el descriptor
-    de ancla de Linux/E v2; el lock Arch no debe duplicarla.
-  - Si están presentes, `architecture` debe ser `x86_64`, `manifest_role`
-    `release-manifest` y `kind` `zankouria.arch-snapshot.lock`.
-  - Se registra el SHA-256 del lock (`lock_sha256`) y una copia en
-    `pkgmeta/arch-snapshot.lock`.
-- `ZANKOURIA_PACMAN_CONF` (alias `PACMAN_CONF`): `pacman.conf` renderizado del
-  snapshot. Si no se especifica, se usa `<snapshot>/pacman.conf`. Debe ser un
-  archivo real; no puede contener marcadores `@...@` (p. ej.
-  `@PINNED_GPGDIR@`, `@ARCH_SNAPSHOT_DIR@`) ni `<PENDIENTE...>`, ni `TrustAll`
-  o `SigLevel Never` activos, ni `Include /etc/pacman.d/mirrorlist`
-  (`arch-nspawn` sobrescribe el mirrorlist del chroot en cada ejecución).
-
-### Requisitos para D y pacman.conf renderizado
-
-D debe entregar un `pacman.conf` ya renderizado, sin placeholders, con rutas
-válidas dentro del contenedor builder (`/arch-snapshot/...`) y directorios
-aislados para `GPGDir`, `DBPath`, `CacheDir`, `LogFile` y `HookDir` (por
-ejemplo, bajo `/arch-snapshot` o rutas efímeras exclusivas del contenedor). El
-snapshot/repos debe proveer `devtools`, `dbus`, `namcap`, `btrfs-progs` y
-`libarchive` (o un mecanismo aprobado equivalente), porque A los instala en el
-contenedor usando ese mismo `pacman.conf`. Para repos upstream `[core]` y
-`[extra]` se mantiene `SigLevel = Required DatabaseOptional` (las DBs
-oficiales no tienen `.sig` upstream) con hashes fijados por D; nunca
-`TrustAll` ni `Optional` a secas para paquetes.
-
-A hace una copia efectiva de `pacman.conf` y añade `NoExtract = etc/pacman.conf
-etc/pacman.d/mirrorlist` si falta, para que `pacstrap` no pise la configuración
-sembrada con `mkarchroot -f`. El manifiesto registra `pacman_conf_sha256` del
-archivo entregado por D y `effective_pacman_conf_sha256` de la copia usada.
-
-### Alcance de la validación de A (limitación explícita)
-
-A solo valida **forma y coherencia** del lock (`arch-snapshot.lock`) y la
-configuración `pacman.conf`; registra `arch_snapshot_id`, `lock_sha256`,
-`manifest_sha256`, `checksums_sha256`, `pacman_conf_sha256`, `trust_domain`,
-`snapshot_dir` en `manifest.json` (`arch_snapshot`). No afirmar verificación
-criptográfica: **A no verifica firmas, checksums de contenido ni identidad de
-contenido**. Esa verificación completa (`verify-arch-snapshot`) queda pendiente
-de ZK-032/ZK-030. En el manifiesto y en `arch-build-reference.json` el objeto
-`verifier` queda con `result = "not-run"`, `version`/`sha256` nulos y
-`verification.performed = false`; los valores de hashes/firmas no se inventan.
-
-En modo snapshot, el manifiesto incluye además:
-
-- `arch_build_reference` y el archivo `arch-build-reference.json` en la raíz
-  del build (y `ARCH_BUILD_REFERENCE.json` al publicar), con los campos de
-  D (§16.3): ID, hashes del lock/manifiesto/checksums, `pacman_conf_sha256`,
-  `trust_domain`, arquitectura, fecha/captura, `repositories`, `keyring`,
-  `closure` y `build_environment`. Los campos de contenido (`repositories`,
-  `keyring`, `closure`, fechas) se copian de `ARCH-SNAPSHOT.json` si existe en
-  el snapshot; si no existe o no se puede leer se dejan vacíos/nulos y se
-  registra el error, sin inventar valores. `builder`, `devtools_version`,
-  `pacman_version`, `gpg_version` e `image_digest` se toman del entorno real
-  del contenedor/imagen.
-- Clasificación `snapshot-lock-shape-validated`, `verification_status =
-  "not-verified-by-a"`.
-- No hay todavía un snapshot positivo real de D; las pruebas de este cambio
-  son negativas de forma/coherencia y una ejecución rolling experimental.
-
-## Prueba experimental con repos rolling
-
-Mientras D no entregue un snapshot utilizable, se permite explícitamente:
+Invocación en `snapshot-experimental` (job experimental explícito):
 
 ```bash
-ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 make build-packages
+verify-arch-snapshot \
+  --snapshot-dir "$ZANKOURIA_ARCH_SNAPSHOT_DIR" \
+  --snapshot-id "$ZANKOURIA_ARCH_SNAPSHOT_ID" \
+  --lock "$ZANKOURIA_ARCH_SNAPSHOT_LOCK" \
+  --trust-domain "$ZANKOURIA_TRUST_DOMAIN" \
+  --allow-pending-zk-030 \
+  --report "$BUILD_PATH/arch-snapshot-verification.json"
 ```
 
-Esta ruta usa los repos rolling del contenedor y queda marcada como
-`NON-REPRODUCIBLE/experimental` en logs, manifiesto, `out/builds/<id>/` y
-`out/packages/NON-REPRODUCIBLE-EXPERIMENTAL.txt`; no tiene `arch_build_reference`
-ni claims de snapshot. No es release ni evidencia de reproducibilidad. Sin
-snapshot y sin este flag el build falla cerrado.
+No se acepta rc=0 con JSON arbitrario. El builder exige conjuntamente:
 
-## Construcción y salida
+- exit code 0 y reporte regular no symlink;
+- JSON estricto UTF-8 sin BOM, sin claves duplicadas, sin floats/`NaN`/constantes;
+- claves exactas de nivel superior: `schema_version`, `result`, `scope`,
+  `trust_domain`, `snapshot_id`, `lock_sha256`, `generated_at`, `verification`,
+  `release_ready`, `blockers` (sin claves faltantes ni extra);
+- `schema_version == 1` entero, `result == "pass"`, `scope == "experimental"`,
+  `trust_domain == "upstream-arch"`;
+- `verification` exacto con `performed == true`, `verifier` exacto
+  (`name == "verify-arch-snapshot"`, `version` no vacía, `sha256` 64 hex igual
+  al SHA-256 calculado del archivo verificador y al pin versionado) y `checks`
+  exacto con `lock_schema`, `file_hashes`, `package_signatures` y
+  `database_integrity` todos `true` booleanos;
+- `release_ready == false` booleano (cualquier `release_ready=true` se rechaza);
+- `blockers` lista sin duplicados que contiene `ZK-030` y `ZK-007`;
+- `snapshot_id` y `lock_sha256` iguales al snapshot/lock actuales;
+- `generated_at` RFC3339 UTC `Z` real, no futuro y con antigüedad máxima
+  `ZANKOURIA_VERIFIER_MAX_AGE_SECONDS` (entero positivo configurable, defecto
+  300 s). No se reutiliza un reporte viejo: cada build usa un directorio nuevo
+  y rechaza un reporte preexistente.
+
+Al pasar se registra `verification_status=experimental-pass`,
+`release_ready=false`, blockers, versión/hash/fecha/hash del reporte y checks en
+`manifest.json` y `arch-build-reference.json`; el reporte se conserva en
+`out/builds/<id>/arch-snapshot-verification.json` y su hash se revalida tras el
+build. El verificador criptográfico real es el prototipo experimental de PR #8
+(ZK-032), no una cadena de confianza de producción.
+
+## Inputs de build, staging exacto y `build_inputs_sha256`
+
+Antes de Docker, el host:
+
+1. Ejecuta `fetch-dependencies.sh --verify` (checkouts limpios en los SHA de
+   `dependencies.lock`; el lock no se modifica en este cambio).
+2. Crea `out/builds/<id>/inputs/` con exactamente:
+   - `sources/zankouria-packages/` y `sources/zankouria-branding/` copiados sin
+     `.git`; la clave pública dev `zankouria-dev.gpg` se inserta en la ruta del
+     PKGBUILD de `zankouria-keyring` como input declarado (si el checkout ya
+     tuviera un archivo distinto, falla cerrado);
+   - `config/dependencies.lock`;
+   - en `snapshot-experimental`: `config/arch-snapshot.lock`,
+     `config/pacman.conf`, `verifier/verify-arch-snapshot` (copia del
+     verificador pinneado) y `config/verify-arch-snapshot.sha256` (pin).
+3. Genera `out/builds/<id>/build-inputs.host.json` (manifiesto host inicial,
+   nunca se sobrescribe) con `scripts/build-inputs.py`:
+   - `schema_version: 1`, `mode`, `inputs[]` ordenado por ruta con
+     `path/kind/sha256/size_bytes` (clasifica `pkgbuild`, `source_archive`,
+     `source_file`, `patch`, `dev_public_key`, `dependencies_lock`,
+     `snapshot_lock`, `pacman_conf`, `verifier`, `verifier_pin`);
+   - `external_inputs`: SHA-256 de `dependencies.lock`, commits fijados de
+     packages/branding, imagen builder (`ref` y `digest`), hashes de los scripts
+     del builder, e en snapshot la identidad/hashes de lock, manifiesto,
+     checksums, pacman.conf, keyring fijado (paquete/versión/directorio/hashes)
+     y verificador (hash, valor esperado del pin y hash del archivo de pin).
+4. Verifica el staging exacto (`verify`) antes de Docker y lo pasa al
+   contenedor montado read-only en `/inputs` y `/build-inputs.host.json:ro`.
+
+Representación canónica documentada: JSON UTF-8 sin BOM, claves ordenadas,
+separadores compactos `(',', ':')`, sin whitespace extra, enteros/cadenas/listas/
+objetos, `allow_nan=False`. El SHA-256 del manifiesto host se pasa como
+`BUILD_INPUTS_HOST_SHA256`.
+
+Dentro del contenedor, el inner:
+
+- verifica que `/build-inputs.host.json` coincide con
+  `BUILD_INPUTS_HOST_SHA256` y que `/inputs` contiene exactamente los archivos
+  declarados con hash y tamaño correctos (faltante, extra, alterado o symlink =
+  fallo cerrado);
+- verifica `verify-tree` de cada árbol fuente copiado a `$SRC_STAGE` y, antes de
+  cada paquete, del subárbol del paquete;
+- añade `container_inputs` con versiones exactas de toolchain
+  (`pacman_version`, `devtools_version`, `makepkg_version`, `gpg_version`,
+  `chroot_pacman_version`, `chroot_makepkg_version`), hashes de
+  `/etc/makepkg.conf` del contenedor, chroot base y chroot de build, hashes de
+  `pacman.conf` fuente/efectivo, `keyring_source`, UID/GID interno de builder,
+  política sin sudoers/sin binario sudo, `chroot_no_new_privileges`,
+  `dependency_installation` y `source_verification`; finaliza el JSON canónico
+  como `stage/build-inputs.json` **en ruta distinta** del manifiesto host,
+  calcula `build_inputs_sha256` sobre esos bytes finales (sin incluirse a sí
+  mismo, no circular), escribe `build-inputs.sha256` y lo registra en
+  `manifest.json` y `arch-build-reference.json`. `build-inputs.host.json`
+  (host) y `build-inputs.json`/`build-inputs.sha256` (final) se persisten en
+  `out/builds/<id>/`.
+- El host post-build verifica de forma separada e inequívoca:
+  1. `build-inputs.host.json` conserva el SHA-256 host inicial y el staging
+     `/inputs` sigue coincidiendo (`verify --expected-sha256`), sin sobrescribir
+     ni comparar el manifiesto final contra el SHA host;
+  2. `build-inputs.json` final existe, coincide con `build-inputs.sha256` y con
+     `build_inputs_sha256` de `manifest.json`/`arch-build-reference.json`, y
+     `verify-final` comprueba que es canónico, que es exactamente
+     `build-inputs.host.json` + `container_inputs` y que ambos hashes esperados
+     coinciden.
+  Cualquier alteración registra `reason=build-inputs-changed` (host/staging) o
+  `reason=build-inputs-final-changed` (manifiesto final) y detiene la
+  publicación. `finalize` rechaza escribir sobre el manifiesto host.
+
+`build-inputs.json` final no se incluye en su propio digest y `manifest.json`/
+hashes de artefactos se generan después; no hay dependencia circular.
+
+## Snapshot, keyring fijado y contrato de contenido
+
+El host valida en `snapshot-experimental` (fallo cerrado):
+
+- `arch-snapshot.lock` estricto (esquema D cerrado, sin claves desconocidas,
+  sin placeholders ni huellas ancla; `trust_domain` `zankouria-test` o
+  `zankouria-production` e igual a `ZANKOURIA_TRUST_DOMAIN`; `upstream-arch`
+  rechazado para el perfil Zankouria);
+- `ARCH-SNAPSHOT.json` estricto (`kind=zankouria.arch-snapshot`,
+  `architecture=x86_64`, `arch_snapshot_id` y fecha coherentes con el lock,
+  `captured_at_utc` UTC), repositorios `core` y `extra` con DBs regulares,
+  tamaño y SHA-256 coincidentes;
+- keyring fijado del snapshot: `package=archlinux-keyring`, `version`,
+  `extracted_directory` relativa segura y `extracted_files` exactamente
+  `archlinux.gpg`, `archlinux-trusted`, `archlinux-revoked` con
+  `path/sha256/size_bytes`; los archivos reales existen, no son symlinks y
+  coinciden en tamaño y SHA-256;
+- `checksums.sha256` fija `ARCH-SNAPSHOT.json`, las DBs `core`/`extra` y los
+  archivos del keyring con sus hashes; el árbol exacto del snapshot no contiene
+  faltantes, extras ni symlinks y cada entrada de checksums tiene su hash real.
+  Se permite `checksums.sha256` y, si existiera, `checksums.sha256.sig`;
+- `pacman.conf` estricto según la sección siguiente y referencia de keyring en
+  el manifiesto.
+
+Dentro del contenedor, el inner vuelve a validar lock/manifiesto/DBs/keyring/
+checksums/árbol efectivamente montado en `/arch-snapshot` y compara los hashes
+con los pins del host y del staging; cualquier diferencia falla cerrado. El
+keyring del snapshot se instala en `/usr/share/pacman/keyrings/archlinux.*` del
+contenedor y del chroot y se inicializa/puebla el `GPGDir` con
+`pacman-key --gpgdir ... --init` y
+`pacman-key --gpgdir ... --populate-from /usr/share/pacman/keyrings --populate archlinux`.
+En `snapshot-experimental` no se usa el keyring de la imagen base como ancla.
+En `rolling-experimental` sí se usa el keyring rolling de la imagen, marcado
+explícitamente `keyring_source=rolling-image-experimental`. El host y el inner
+revalidan hashes de lock/manifiesto/checksums/pacman.conf/keyring/reporte e
+inputs antes y después del build; un cambio registra
+`reason=snapshot-immutability-changed`.
+
+## Configuración efectiva de pacman en el chroot
+
+`pacman.conf` fuente (snapshot) se valida en el host con:
+
+- `[options]` obligatoria: `Architecture=x86_64`, `SigLevel` global solo
+  `Required DatabaseOptional` o `Required DatabaseRequired`,
+  `LocalFileSigLevel=Required`, `RemoteFileSigLevel=Required`, `GPGDir`,
+  `DBPath`, `CacheDir`, `LogFile`, `HookDir` absolutos, normalizados y aislados
+  (sin `/home`, `/mnt`, `/media`, `/root`, `/Users`, sin `..`, sin rutas bajo
+  montajes read-only `/arch-snapshot`, `/sources`, `/out`, `/keys`);
+- sin `Include`, `RootDir`, `XferCommand`, `CacheServer`, secciones
+  desconocidas, placeholders, `TrustAll`, `Never`, `Optional` de paquete,
+  `PackageOptional`, `PackageNever`, `PackageTrustAll`, `DatabaseNever` ni
+  `DatabaseTrustAll`;
+- repositorios permitidos `[core]` y `[extra]` obligatorios y `[zankouria]`
+  opcional. `[core]`/`[extra]` usan exactamente
+  `SigLevel = Required DatabaseOptional` (la DB upstream no tiene `.sig`; su
+  integridad depende del hash fijado en manifiesto/checksums y del verificador).
+  `[zankouria]` usa exactamente `Required DatabaseRequired`, nunca
+  `DatabaseOptional`. `Server` solo `file:///arch-snapshot/repos/$repo/os/$arch`
+  o la ruta literal del repo; sin servidores remotos ni mirrorlists.
+
+El inner escucha el `pacman.conf` montado, valida su hash y la visibilidad de
+repos, y tras `mkarchroot`:
+
+1. copia el `pacman.conf` al chroot, conserva el keyring fijado y ejecuta
+   `arch-nspawn "$CHROOT_ROOT" pacman-conf` para capturar la configuración
+   efectiva real del chroot (`logs/effective-pacman-conf.txt`);
+2. valida esa salida con `scripts/check-effective-pacman.py --mode ... --input
+   ... --source-conf ...`: comprueba expansión real de `SigLevel`, ausencia de
+   políticas debilitadas, repositorios permitidos, `Server` exactos de snapshot,
+   rutas aisladas, `mirrorlist`/`Include` no usados y coincidencia de
+   Architecture/rutas/repos con la fuente. Devtools `arch-nspawn` añade los
+   directorios de repo snapshot a `CacheDir`; el validador permite solo el
+   `CacheDir` principal de la fuente más los directorios exactos
+   `/arch-snapshot/repos/<repo>` derivados de los `Server` efectivos, y rechaza
+   cualquier otra ruta adicional;
+3. registra hashes del `pacman.conf` fuente, efectivo del contenedor, efectivo
+   del chroot y logs de validación.
+
+En `rolling-experimental`, el `pacman.conf` de la imagen se endurece a
+`LocalFileSigLevel=Required` y `RemoteFileSigLevel=Required`, se rechazan
+políticas debilitadas y se valida la salida efectiva con el mismo validador en
+modo rolling (permite servidores remotos pero no `PackageOptional`/`Never`/
+`TrustAll`, y mantiene la advertencia NON-REPRODUCIBLE).
+
+## makepkg, `--verifysource` y build completo sin `--skipinteg`
+
+Versiones verificadas en evidencia real de contenedor (`archlinux:latest`,
+imagen local `18430017fe50`):
+
+- `pacman 7.1.0.r9.g54d9411-4`;
+- `makepkg (pacman) 7.1.0`, con `--help` mostrando `--verifysource`
+  (descarga si hace falta y comprueba integridad; no extrae ni construye);
+- `devtools 1:1.5.3-1`.
+
+El inner verifica en tiempo de ejecución que `makepkg --verifysource` existe y
+que la primera línea de `makepkg --version` del contenedor coincide con la del
+chroot tras `mkarchroot`; si no, falla cerrado. Registra `makepkg_version`,
+`pacman_version`, `devtools_version`, `chroot_makepkg_version`,
+`chroot_pacman_version`, hashes de `makepkg.conf` y ejecuta, para cada paquete
+y **antes** del build en chroot, como usuario `builder` no root (UID distinto
+de 0; como root `makepkg` devuelve error 10):
+
+```bash
+runuser -u builder -- env \
+  PKGDEST=... LOGDEST=... SRCPKGDEST=... SRCDEST=... BUILDDIR=... \
+  makepkg --noconfirm --verifysource
+```
+
+No se pasan `--skipinteg`, `--skippgpcheck`, `--skipchecksums` ni equivalentes.
+El directorio del PKGBUILD se deja read-only (`chmod -R a-w`) y se revalida su
+árbol contra `build-inputs.json` antes y después de `--verifysource`. Los
+PKGBUILDs fijados actuales usan `source=()` o la clave dev con `SKIP`; el log de
+`makepkg --verifysource` se conserva sin ocultar avisos y el hash de la clave
+dev embebida se valida aparte.
+
+**Build completo sin `makechrootpkg`:** se inspeccionó `devtools 1:1.5.3-1` en
+el contenedor real y `makechrootpkg` fija
+`default_makepkg_args=(--syncdeps --noconfirm --log --holdver --skipinteg)`, sin
+opción para quitarlo; por eso **no se usa `makechrootpkg`** en el camino de
+construcción. En su lugar, el inner crea una copia limpia del chroot por paquete
+(`cp -a --reflink=auto`), añade el usuario no root `builder` con UID/GID interno
+distinto del host (default `65532:65532`), configura `/etc/makepkg.conf` de la
+copia, elimina los binarios `sudo`/`sudoedit`/`su` de la copia y no crea
+sudoers para `builder`. Las dependencias declaradas en `.SRCINFO` (`depends`,
+`makedepends`, `checkdepends`) se obtienen con `makepkg --printsrcinfo` como
+`builder` no root, se validan con una lista blanca de caracteres de paquete y
+se preinstalan como root en la copia del chroot con `pacman -Sy --noconfirm
+--needed` antes de ejecutar el código de build del PKGBUILD. Después se ejecuta:
+
+```bash
+arch-nspawn "$copydir" --no-new-privileges=yes \
+  --bind="$pkg_out/pkg:/pkgdest" \
+  --bind="$pkg_out/log:/logdest" \
+  --bind="$pkg_out/srcpkg:/srcpkgdest" \
+  --bind="$pkg_out/src:/srcdest" \
+  --bind-ro="$pkg_dir:/startdir" \
+  --tmpfs="/tmp:mode=1777,nosuid,nodev,size=50%,nr_inodes=2m" \
+  /chrootbuild
+```
+
+`/chrootbuild` ejecuta `runuser -u builder -- env HOME=/build SOURCE_DATE_EPOCH=...
+PACKAGER=... makepkg --syncdeps --noconfirm --log --holdver`, sin ningún flag de
+omisión de integridad. El PKGBUILD se monta read-only en `/startdir`; las
+salidas viven en directorios externos enlazados en `/pkgdest`, `/logdest`,
+`/srcpkgdest` y `/srcdest`. `arch-nspawn` conserva su manejo de bindings
+`file://` del snapshot y keyring fijado; el `makepkg` completo revalida
+checksums/firmas dentro del chroot con el keyring fijado. Si `--syncdeps`
+detectara una dependencia no preinstalada, no hay `sudo` y el build falla
+cerrado. Se registran
+`chroot_build_method=arch-nspawn-makepkg-nonroot-sin-flags-de-omision`,
+`build_makepkg_conf_sha256`, `preinstalled_deps` y los logs
+`deps-<pkg>*`/`build-<pkg>.log`/`makepkg-<pkg>/`. La verificación previa no root
+con `makepkg --verifysource` se mantiene como defensa en profundidad y para dar
+error temprano antes de crear la copia del chroot.
+
+### Aislamiento del contenedor y reducción de superficie (R2F-03)
+
+- El host monta en el contenedor **solo** el directorio del build actual
+  (`-v "$BUILD_PATH:/out"`), no todo `out/`: no se exponen otros builds,
+  `out/packages` previos, reportes de otros builds ni el árbol completo del
+  workspace. `/inputs`, `/build-inputs.host.json`, snapshot, lock y
+  `pacman.conf` se montan además `:ro`.
+- El usuario `builder` dentro del contenedor/chroot usa UID/GID interno
+  `65532:65532` (configurable por `ZANKOURIA_INNER_BUILDER_UID/GID`, validado
+  distinto de 0 y distinto de `HOST_UID/HOST_GID`). `HOST_UID/HOST_GID` se
+  conservan solo para el `chown` final de artefactos a nombre del usuario host.
+  El host crea `$BUILD_PATH` con `umask 022`/`chmod 0755` y `inputs` sin bits de
+  escritura de grupo/otros; el inner escribe `/out` como root en el contenedor
+  (ruta exacta del build), hace `chown -R "$HOST_UID:$HOST_GID"` y
+  `chmod -R go-w` al persistir/salir. Un proceso con UID `65532` no puede
+  escribir `/out`, otros builds, `out/packages` ni el manifiesto host, aunque
+  escape del chroot.
+- Se eliminan los binarios `sudo`/`sudoedit`/`su` de la copia del chroot y no
+  se crea sudoers para `builder`; las dependencias se preinstalan como root
+  antes de lanzar el `makepkg` no root. `makepkg` puede avisar de que usaría
+  `su` si faltara alguna dependencia, pero `su` no existe en la copia y
+  `--no-new-privileges=yes` impide elevación setuid: si faltara una
+  dependencia, `--syncdeps` falla cerrado. El `arch-nspawn` del build usa
+  `--no-new-privileges=yes` para que binarios setuid no eleven privilegios
+  dentro del chroot. Un PKGBUILD no confiable sigue ejecutándose como `builder`
+  (no root) en un chroot sin `sudo` y sin acceso al `/out` del contenedor.
+- **`--privileged` residual:** `mkarchroot`/`arch-nspawn`/`systemd-nspawn`
+  requieren montajes, namespaces, cgroups y dispositivos dentro del contenedor
+  Docker; no se validó en este ciclo un conjunto mínimo de
+  `--cap-add/--device/--security-opt` equivalentes, por lo que se mantiene
+  `--privileged` y se documenta como límite de confianza. El contenedor root
+  sigue en la TCB del builder; un PKGBUILD no confiable no debe considerarse
+  aislado frente a una vulnerabilidad del kernel/container runtime. No se
+  declara release ni frontera de seguridad.
+
+## Otras limitaciones y estado
+
+- El pin del verificador corresponde al hash final verificado del Agente 3
+  (`5a789dc0...`, commit `25ae51c7...`); las pruebas cruzadas reales
+  productor→validador Agente 2 y productor→consumidor están en el informe y
+  evidencias del Agente 4.
+- No hay build e2e positivo con snapshot D real: las pruebas de contrato usan
+  dobles controlados de Docker/verificador/stat y fixtures de snapshot; las
+  comprobaciones reales ejecutadas son versiones de toolchain,
+  `makepkg --verifysource` no root/root, `pacman-key`/`pacman-conf`, pruebas
+  cruzadas del reporte real y prueba de flujo de chroot con `mkarchroot`/
+  `arch-nspawn`/`makepkg` no root en contenedor (ver informe/evidencias).
+  La construcción completa de los seis paquetes con snapshot D sigue pendiente
+  de D/ZK-032/ZK-030.
+- Inmutabilidad parcial (R2F-04): el host valida el árbol exacto del snapshot
+  antes de Docker y el inner lo revalida dentro del contenedor; tras el build el
+  host recomprueba lock, manifiesto, checksums, `pacman.conf`, keyring y
+  reporte, pero no rehashea cada paquete del snapshot en host (mitigado por
+  montaje `:ro` y validación inner).
+- `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
+  los modos release (bloqueados) exigirían digest fijado.
+- `dependencies.lock` no se modificó; los commits fijados siguen siendo
+  `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
+  `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con
+  tarballs versionados siguen pendientes de merge/fijado.
+- La clave dev `out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`) es
+  material de desarrollo (`development-public-key-not-for-release`); no se
+  copian claves privadas ni se firman paquetes.
+- El workflow hosted de Linux sigue siendo validación no-release; no ejecuta
+  Docker/build real.
+
+## Construcción, salida y pruebas
 
 ```bash
 make deps
+make validate
+make test
+make test-build-contract
 
-# Snapshot fijado de D (ruta futura; hoy no hay snapshot positivo real):
+# Snapshot experimental (no-release; pin y verificador requeridos):
+ZANKOURIA_BUILD_MODE=snapshot-experimental \
 ZANKOURIA_ARCH_SNAPSHOT_ID=arch-x86_64-... \
 ZANKOURIA_ARCH_SNAPSHOT_DIR=/ruta/snapshot \
 ZANKOURIA_ARCH_SNAPSHOT_LOCK=/ruta/arch-snapshot.lock \
+ZANKOURIA_TRUST_DOMAIN=zankouria-test \
+ZANKOURIA_PACMAN_CONF=/ruta/snapshot/pacman.conf \
   make build-packages
 
-# Prueba experimental (rolling, NON-REPRODUCIBLE):
+# Prueba experimental rolling (NON-REPRODUCIBLE):
 ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 make build-packages
-
-# Un solo paquete con el mismo mecanismo (no publica en out/packages):
-ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1 make build-package PKG=zankouria-kde-theme
 ```
 
-Cada ejecución crea `out/builds/<timestamp>-<modo>/` con:
+Salida en `out/builds/<timestamp>-<modo>/`:
 
-- `packages/`: los seis `.pkg.tar.zst` (o el paquete individual).
-- `logs/`: log del orquestador, `mkarchroot.log`, `build-<pkg>.log`, logs de
-  makepkg, `namcap-<pkg>.log`, `validation.log`, `chroot-cleanup.log`,
-  `container-packages.txt` (solo rolling experimental) y metadatos de entorno.
-- `pkgmeta/`: `.PKGINFO`, `.BUILDINFO`, lista de contenido, `.meta` por paquete
-  y copia del lock en modo snapshot.
-- `manifest.json`, `manifest.sha256`, `SHA256SUMS` y, en modo snapshot,
-  `arch-build-reference.json`.
+- `packages/`, `logs/`, `pkgmeta/` (incluye `arch-snapshot.lock` en snapshot);
+- `manifest.json`, `manifest.sha256`, `SHA256SUMS`;
+- `build-inputs.host.json` (manifiesto host verificado, intacto),
+  `build-inputs.json` (final con `container_inputs`),
+  `build-inputs.sha256`, y `build_inputs_sha256`/`build_inputs_host_sha256` en
+  `manifest.json`;
+- en `snapshot-experimental`: `arch-snapshot-verification.json`,
+  `arch-build-reference.json`, reporte conservado y metadata de verificación
+  (`experimental-pass`, `release_ready=false`, blockers `ZK-030`/`ZK-007`).
 
-Validaciones incluidas: SHA/commit/árbol limpio de fuentes; `.PKGINFO` contra
-nombre/versión/arquitectura del PKGBUILD; rutas mínimas esperadas por paquete;
-`builddate`, `packager`, licencia; hash de la clave pública dev embebida en
-`zankouria-keyring`; `namcap` sobre paquete y PKGBUILD cuando está disponible
-(sus hallazgos se registran, no se ocultan); SHA-256 de artefactos y logs.
-
-Al terminar un build completo de seis paquetes, solo si todas las validaciones
-pasan, se reemplaza el contenido de `out/packages/` por ese conjunto y se
-copia el manifiesto, el `ARCH_BUILD_REFERENCE.json` cuando exista y el marcador
-experimental cuando aplique. Un build fallido o individual no publica parciales
-en `out/packages`. El chroot se elimina al final del contenedor (y el volumen
-Docker temporal se borra desde el host) sin borrar `out/builds/<id>/`.
-
-El build no firma paquetes ni DB: la firma por rol queda fuera del builder
-(procedimiento autorizado de release/ZK-034).
-
-## Clave de desarrollo del keyring
-
-En los commits fijados actuales y en los commits locales de B,
-`zankouria-keyring` requiere `zankouria-dev.gpg` y su PKGBUILD usa
-`sha256sums=('SKIP')`. Para la prueba se usa la clave pública dev
-`out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`). Es material de
-desarrollo: no se copian claves privadas al repo ni al contenedor, no se firman
-paquetes y el manifiesto la marca `development-public-key-not-for-release`.
-ZK-030 debe sustituirla por la clave pública de producción versionada con
-checksum real.
-
-## Dependencias pesadas, `--syncdeps` y coordinación con B
-
-B recomienda `--nodeps` para los paquetes de datos/Python porque no tienen
-`makedepends`/`checkdepends` y `depends` son runtime. A **mantiene
-`makechrootpkg --syncdeps` por requisito de ZK-020**: no se usa `--nodeps` en
-el camino de build de A ni se sustituye `makechrootpkg` por `makepkg` en host.
-La consecuencia es que `zankouria-branding` y `zankouria-kde-theme` siguen
-instalando su cierre runtime pesado (`plasma-desktop`, `breeze`, `sddm`,
-GStreamer, etc.; cientos de paquetes) en el chroot aunque solo empaqueten datos.
-No se oculta: el coste y la selección del cierre se resolverán con el snapshot
-fijado de D y una decisión de B/D sobre la separación de dependencias. La
-diferencia `--syncdeps` (A, requisito ZK-020) vs `--nodeps` (recomendación B)
-queda documentada y no se presenta `--nodeps` como flujo de release sin
-aprobación.
-
-Otras limitaciones:
-
-- El contenedor usa `archlinux:latest` (imagen configurable con
-  `ZANKOURIA_BUILDER_IMAGE`); se registra el digest disponible en el manifiesto,
-  pero C/D deben fijar imagen/snapshot para release.
-- `arch-nspawn` sobrescribe `mirrorlist` y reescribe `CacheDir` en cada
-  ejecución; por eso el `pacman.conf` del snapshot no debe depender de
-  `mirrorlist`.
-- Los commits antiguos fijados en `dependencies.lock` leen activos fuera de
-  `source=()`; A estagea el checkout completo y monta `/branding` solo lectura
-  para los paquetes de branding. Los commits locales de B ya usan tarballs
-  autocontenidos; al actualizar el lock esa dependencia desaparece.
-- `makechrootpkg` usa `--skipinteg` por defecto dentro del chroot; las fuentes
-  se verifican antes con `makepkg --verifysource` en el host del contenedor.
-  Los PKGBUILDs con `source=()` o `SKIP` muestran el aviso de devtools y quedan
-  documentados.
-- La prueba experimental usa repos rolling y no demuestra reproducibilidad
-  binaria ni release; hace falta snapshot D y verificación `verify-arch-snapshot`.
-- El workflow `.github/workflows/ci.yml` de Linux es una validación hosted
-  no-release: runner `ubuntu-latest` con contenedor `archlinux` fijado por
-  digest, ejecuta como builder no root `make check-deps deps`,
-  `make validate`, `make test` y `make test-coverage`; no invoca
-  `make build-packages`, Docker ni snapshot, no usa secretos/claves ni publica
-  artifacts/releases. El build limpio real se ejecuta en local o en un runner
-  self-hosted con devtools + snapshot D (interfaz A/D); C provee
-  `clean-chroot-build.yml` en packages/branding que invoca Linux y exige ese
-  runner, sin duplicarlo aquí. La imagen fijada por digest es rolling: el job
-  hosted es no reproducible/no-release y no se presenta como paridad.
-- C ya está alineado con la interfaz canónica ID/DIR/LOCK en los workflows
-  endurecidos de packages/branding (commits
-  `b32f00bc41ad8c9df3b01679c88987944c8f9b36` y
-  `f1350991c03ad73c7ac88ef0f610246e2dc7c3f0`), usando
-  `ZANKOURIA_ARCH_SNAPSHOT_ID`, `ZANKOURIA_ARCH_SNAPSHOT_DIR`,
-  `ZANKOURIA_ARCH_SNAPSHOT_LOCK` y `ZANKOURIA_TRUST_DOMAIN`. Mantiene el guard
-  de devtools y su limitación de alcance: el workflow de clean-chroot vive en
-  packages/branding pero construye el lock de Linux (no valida el commit del
-  PR/rama de packages/branding), exige runner self-hosted y no publica
-  artifacts/releases; no debe presentarse como release ni como paridad CI
-  hosted.
+`make test-build-contract` ejecuta pruebas positivas/negativas de contrato con
+dobles controlados (sin contenedor real), incluido un camino exitoso simulado
+que reproduce `inner finalize` → copia a `/out` → postcheck host con manifiesto
+host y final separados y `verify-final`, más negativos de manifiesto final/host
+alterado; también cubre: modos, release bloqueado, contrato
+experimental v1 del reporte (rc0+JSON inválido, claves extra/duplicadas,
+campos inválidos, checks falsos, `release_ready=true`, id/lock erróneos,
+`generated_at` viejo/futuro, verificador/pin inválidos), pin ausente/vacío/
+placeholder, staging de inputs faltante/extra/alterado/symlink, árbol/keyring
+del snapshot, `pacman.conf` fuente y efectivo, y reglas estáticas del inner.
+Las pruebas reales de toolchain/`makepkg --verifysource` se documentan en el
+informe de evidencias; no se presentan como build e2e de snapshot.
