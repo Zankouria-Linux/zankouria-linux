@@ -11,7 +11,7 @@
     "verifier": {
       "name": "verify-arch-snapshot",
       "version": "0.2.0-prototype",
-      "sha256": "5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928"
+      "sha256": "206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8"
     },
     "checks": {
       "lock_schema": true,
