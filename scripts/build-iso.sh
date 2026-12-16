@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Construye la ISO en un contenedor Arch rootful sin --privileged.
-# Builder experimental (no release): allowlist de capabilities, seccomp por
-# defecto, no-new-privileges, cgroupns privado, inputs en solo lectura montados
-# desde un staging dedicado y salida controlada. La red host sigue siendo
-# necesaria para mirrors/pacstrap Arch rolling; no se declara reproducible ni
-# frontera de seguridad de release. Ver docs/ISO_BUILDER_SECURITY.md.
+# Builder experimental (no release): imagen base fijada por digest, allowlist
+# mínima de 8 capabilities (CHOWN, DAC_OVERRIDE, FSETID, FOWNER, SETGID,
+# SETUID, SYS_CHROOT, SYS_ADMIN), seccomp por defecto, no-new-privileges,
+# cgroupns privado, inputs en solo lectura montados desde un staging dedicado y
+# salida controlada. La red host sigue siendo necesaria para mirrors/pacstrap
+# Arch rolling en el flujo online; no se declara reproducible ni frontera de
+# seguridad de release. Ver docs/ISO_BUILDER_SECURITY.md.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,7 +14,19 @@ cd "$ROOT"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-IMAGE="archlinux:latest"
+# Imagen base fijada por digest inmutable (archlinux:latest local verificado el
+# 2026-12-16: tag 20261206.0.635019, ID local también en builder-image.lock).
+# Se admite override explícito solo si no es mutable (:latest prohibido).
+DEFAULT_IMAGE="archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc"
+IMAGE="${ZANKOURIA_ISO_IMAGE:-$DEFAULT_IMAGE}"
+if [[ "$IMAGE" == *:latest ]]; then
+    die "Imagen ISO mutable rechazada: $IMAGE (no se permite :latest)"
+fi
+if [[ ! "$IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] && \
+   [[ ! "$IMAGE" =~ ^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    die "Imagen ISO inválida o sin fijar: $IMAGE (usa @sha256:<64hex> o tag versionado explícito)"
+fi
+
 OUT_REPO="$ROOT/out/repo"
 OUT_PACKAGES="$ROOT/out/packages"
 DEV_KEY_GPG="$ROOT/out/zankouria-dev-key.gpg"
@@ -38,6 +52,7 @@ for input in "$DEV_KEY_GPG" "$DEV_KEY_ENV" "$INNER_SCRIPT" "$PROFILE_DIR/profile
     [ -f "$input" ] || die "Falta $input"
     [ ! -L "$input" ] || die "Input rechazado por ser symlink: $input"
 done
+[ -s "$DEV_KEY_GPG" ] || die "out/zankouria-dev-key.gpg está vacío o no es legible"
 
 # La fingerprint se extrae sin sourcear el .env; el contenedor no recibe el
 # resto del archivo (ni rutas del keyring privado del host).
@@ -59,25 +74,37 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
 
+[ -d "$ROOT/out" ] && [ ! -L "$ROOT/out" ] || \
+    die "out debe ser un directorio regular, no un symlink"
 mkdir -p "$OUT_ISO" "$ROOT/out/logs" "$ROOT/out/iso-builds"
-[ -d "$OUT_ISO" ] && [ ! -L "$OUT_ISO" ] || die "out/iso debe ser un directorio regular, no un symlink"
+for dir in "$OUT_ISO" "$ROOT/out/logs" "$ROOT/out/iso-builds"; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || die "$dir debe ser un directorio regular, no un symlink"
+done
+if [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; then
+    die "Log rechazado (debe ser archivo regular): $LOG_FILE"
+fi
+[ ! -L "$LOG_FILE" ] || die "Log rechazado por ser symlink: $LOG_FILE"
 
 STAGE="$(mktemp -d "$ROOT/out/iso-builds/build.XXXXXX")"
 OUT_STAGE="$STAGE/out"
 STAGE_INPUTS="$STAGE/inputs"
-mkdir -p "$OUT_STAGE"
+install -d -m 0700 "$OUT_STAGE" "$STAGE_INPUTS"
 CONTAINER_NAME="zankouria-iso-build-$$"
 DOCKER_PID=""
+PUBLISH_TMP=""
 
 cleanup() {
     local rc=$?
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP
     # Remove container first; killing the client alone can leave it running
     # because attached `docker run` may not exit on SIGTERM.
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
     if [ -n "${DOCKER_PID:-}" ]; then
         kill -KILL "$DOCKER_PID" >/dev/null 2>&1 || true
         wait "$DOCKER_PID" 2>/dev/null || true
+    fi
+    if [ -n "${PUBLISH_TMP:-}" ]; then
+        rm -f -- "$PUBLISH_TMP" || true
     fi
     if [ -n "${STAGE:-}" ]; then
         rm -rf -- "$STAGE" || true
@@ -87,6 +114,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Copia de inputs a un staging privado por build: el repo original no se monta
 # en el contenedor (CAP_SYS_ADMIN en Docker rootful puede remontar un bind :ro
@@ -111,7 +139,9 @@ shopt -u nullglob
 cat <<EOF
 == Builder ISO experimental (sin --privileged) ==
 imagen=$IMAGE id=${IMAGE_ID:-desconocido}
-red=host (mirrors/pacstrap Arch rolling; no release/reproducible)
+red=host (requerida por pacman/pacstrap contra mirrors Arch rolling; riesgo residual documentado)
+capabilities=8 (CHOWN,DAC_OVERRIDE,FSETID,FOWNER,SETGID,SETUID,SYS_CHROOT,SYS_ADMIN)
+clave=dev-publica (no release; ISO sin firma)
 EOF
 
 docker_args=(
@@ -121,16 +151,15 @@ docker_args=(
     --cap-add=DAC_OVERRIDE
     --cap-add=FSETID
     --cap-add=FOWNER
-    --cap-add=KILL
     --cap-add=SETGID
     --cap-add=SETUID
-    --cap-add=SETPCAP
     --cap-add=SYS_CHROOT
     --cap-add=SYS_ADMIN
-    --cap-add=MKNOD
-    --cap-add=SETFCAP
     --security-opt=no-new-privileges=true
     --cgroupns=private
+    # Red host: pacman -Sy y pacstrap requieren DNS/salida a mirrors Arch
+    # rolling en este host; --network none y bridge dedicada se probaron y no
+    # tienen ruta. Ver docs/ISO_BUILDER_SECURITY.md.
     --network host
     -v "$STAGE_INPUTS:/staging:ro"
     -v "$OUT_STAGE:/out"
@@ -168,11 +197,12 @@ for iso in "${staged_isos[@]}"; do
     actual="$(sha256sum "$iso" | awk '{print $1}')"
     [ "$expected" = "$actual" ] || die "Checksum del contenedor no coincide para $base"
     tmp="$OUT_ISO/.$base.tmp.$$"
+    PUBLISH_TMP="$tmp"
     if ! cp -- "$iso" "$tmp"; then
-        rm -f -- "$tmp"
         die "No se pudo copiar la ISO al destino: $base"
     fi
     mv -fT -- "$tmp" "$OUT_ISO/$base"
+    PUBLISH_TMP=""
 done
 
 for iso in "$OUT_ISO"/*.iso; do

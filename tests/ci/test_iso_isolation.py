@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -27,15 +28,28 @@ EXPECTED_CAPS = (
     "DAC_OVERRIDE",
     "FSETID",
     "FOWNER",
-    "KILL",
     "SETGID",
     "SETUID",
-    "SETPCAP",
     "SYS_CHROOT",
     "SYS_ADMIN",
-    "MKNOD",
-    "SETFCAP",
 )
+REMOVED_CAPS = ("KILL", "SETPCAP", "MKNOD", "SETFCAP")
+PINNED_IMAGE = "archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc"
+CAP_BITS = {
+    "CHOWN": 0,
+    "DAC_OVERRIDE": 1,
+    "DAC_READ_SEARCH": 2,
+    "FOWNER": 3,
+    "FSETID": 4,
+    "KILL": 5,
+    "SETGID": 6,
+    "SETUID": 7,
+    "SETPCAP": 8,
+    "SYS_CHROOT": 18,
+    "SYS_ADMIN": 21,
+    "MKNOD": 27,
+    "SETFCAP": 31,
+}
 FPR = "A" * 40
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import hashlib
@@ -185,10 +199,15 @@ class IsoBuilderContractTests(IsoBuilderFixture):
             elif value == "--cap-add":
                 cap_values.append(run[index + 1])
         self.assertEqual(sorted(cap_values), sorted(EXPECTED_CAPS))
+        for removed in REMOVED_CAPS:
+            self.assertNotIn(removed, cap_values)
         self.assertIn("--security-opt=no-new-privileges=true", run)
         self.assertIn("--cgroupns=private", run)
         self.assertIn("--network", run)
         self.assertNotIn("--userns=private", run)
+        image_index = run.index("-w") + 2
+        self.assertEqual(run[image_index], PINNED_IMAGE)
+        self.assertNotIn(":latest", run[image_index])
         mounts: dict[str, tuple[str, bool]] = {}
         for index, value in enumerate(run[:-1]):
             if value == "-v":
@@ -246,6 +265,39 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertEqual(self.stage_dirs(), [])
         self.assertTrue((self.root / "out" / "logs" / "iso-build.log").is_file())
         self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+
+    def test_image_must_be_pinned_and_not_latest(self) -> None:
+        for image in ("archlinux:latest", "archlinux", "example.test/builder:latest"):
+            with self.subTest(image=image):
+                if self.log.exists():
+                    self.log.unlink()
+                result = self.run_builder(ZANKOURIA_ISO_IMAGE=image)
+                self.assertNotEqual(result.returncode, 0, image)
+                self.assertEqual(self.calls(), [], image)
+        if self.log.exists():
+            self.log.unlink()
+        result = self.run_builder(
+            ZANKOURIA_ISO_IMAGE="zankouria-builder:2026-12-16-v1"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run = self.run_call()
+        self.assertEqual(run[run.index("-w") + 2], "zankouria-builder:2026-12-16-v1")
+
+    def test_empty_dev_key_fails_closed(self) -> None:
+        (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"")
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_symlink_log_target_is_rejected(self) -> None:
+        logs = self.root / "out" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        sentinel = self.base / "sentinel"
+        sentinel.write_text("unchanged\n", encoding="utf-8")
+        (logs / "iso-build.log").symlink_to(sentinel)
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "unchanged\n")
 
     def test_missing_prerequisites_and_symlink_inputs_fail_closed(self) -> None:
         (self.root / "out" / "repo" / "x86_64" / "zankouria.db.tar.zst").unlink()
@@ -319,6 +371,21 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         out_dir = self.root / "out" / "iso"
         self.assertFalse(out_dir.exists() and any(out_dir.iterdir()))
 
+    def test_allowlist_mask_matches_build_script(self) -> None:
+        build_caps = re.findall(r"--cap-add=([A-Z0-9_]+)", BUILD_ISO.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(build_caps), sorted(EXPECTED_CAPS))
+        inner_text = INNER.read_text(encoding="utf-8")
+        match = re.search(r"expected=\$\(\((.*?)\)\)", inner_text, re.DOTALL)
+        self.assertIsNotNone(match, "no se encontró la máscara expected en el inner")
+        expr = match.group(1).replace("\\\n", " ")
+        value = subprocess.check_output(
+            ["bash", "-c", f"echo $(( {expr} ))"], text=True
+        ).strip()
+        expected = 0
+        for cap in EXPECTED_CAPS:
+            expected |= 1 << CAP_BITS[cap]
+        self.assertEqual(int(value), expected)
+
     def test_inner_static_contract(self) -> None:
         text = INNER.read_text(encoding="utf-8")
         self.assertNotIn('source "$ROOT/out/zankouria-dev-key.env"', text)
@@ -328,6 +395,12 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertIn("ZANKOURIA_DEV_KEY_FPR", text)
         self.assertIn("NoNewPrivs", text)
         self.assertIn("Seccomp", text)
+        self.assertIn("CapPrm", text)
+        self.assertIn("CapInh", text)
+        self.assertIn("CapAmb", text)
+        self.assertIn("/sys/fs/cgroup", text)
+        self.assertIn("findmnt -rn -o TARGET", text)
+        self.assertIn("tmp_iso", text)
         self.assertNotIn("console=ttyS0", text)
         self.assertNotIn("archisolabel=ZANKOURIA_0_1", text)
 
