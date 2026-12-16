@@ -592,6 +592,126 @@ class ConsumptionAndFreshnessTests(unittest.TestCase):
         self.assertTrue(any("future" in error for error in result.errors))
 
 
+class StrictJsonParserTests(unittest.TestCase):
+    def test_parse_strict_json_accepts_valid_json_without_duplicates(self) -> None:
+        report = valid_pass()
+        parsed = vsr.parse_strict_json(json.dumps(report))
+        self.assertEqual(parsed, report)
+
+    def test_parse_strict_json_rejects_duplicates_all_levels(self) -> None:
+        cases = [
+            (
+                "root_result",
+                '"result": "pass"',
+                '"result": "fail", "result": "pass"',
+                "$.result",
+            ),
+            (
+                "verification_performed",
+                '"performed": true',
+                '"performed": true, "performed": false',
+                "$.verification.performed",
+            ),
+            (
+                "verifier_name",
+                '"name": "verify-arch-snapshot"',
+                '"name": "verify-arch-snapshot", "name": "other"',
+                "$.verification.verifier.name",
+            ),
+            (
+                "checks_lock_schema",
+                '"lock_schema": true',
+                '"lock_schema": true, "lock_schema": false',
+                "$.verification.checks.lock_schema",
+            ),
+        ]
+        for name, old, new, expected_path in cases:
+            with self.subTest(name=name):
+                raw = json.dumps(valid_pass()).replace(old, new, 1)
+                self.assertNotEqual(raw, json.dumps(valid_pass()))
+                with self.assertRaises(vsr.DuplicateJSONKeyError) as raised:
+                    vsr.parse_strict_json(raw)
+                message = str(raised.exception)
+                self.assertIn(expected_path, message)
+                self.assertIn("duplicate key", message)
+                self.assertIsInstance(raised.exception, ValueError)
+
+    def test_parse_strict_json_reports_multiple_duplicates(self) -> None:
+        raw = json.dumps(valid_pass())
+        raw = raw.replace(
+            '"result": "pass"', '"result": "fail", "result": "pass"', 1
+        )
+        raw = raw.replace(
+            '"performed": true',
+            '"performed": true, "performed": false',
+            1,
+        )
+        with self.assertRaises(vsr.DuplicateJSONKeyError) as raised:
+            vsr.parse_strict_json(raw)
+        message = str(raised.exception)
+        self.assertIn("$.result", message)
+        self.assertIn("$.verification.performed", message)
+
+    def test_parse_strict_json_still_rejects_nonstandard_constants(self) -> None:
+        with self.assertRaises(ValueError):
+            vsr.parse_strict_json('{"result": NaN}')
+
+    def test_cli_root_duplicate_fail_then_pass_consume_exit_1(self) -> None:
+        raw = json.dumps(valid_pass()).replace(
+            '"result": "pass"', '"result": "fail", "result": "pass"', 1
+        )
+        # Without strict duplicate detection the last value would win as pass.
+        self.assertEqual(json.loads(raw), valid_pass())
+        proc = run_cli(raw=raw, args=consume_args())
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("duplicate JSON key", proc.stderr)
+        self.assertIn("$.result", proc.stderr)
+        self.assertNotIn("OK:", proc.stdout)
+
+        schema_proc = run_cli(raw=raw)
+        self.assertEqual(schema_proc.returncode, 1, schema_proc.stdout)
+        self.assertIn("duplicate JSON key", schema_proc.stderr)
+
+    def test_cli_nested_duplicates_rejected(self) -> None:
+        cases = [
+            (
+                '"performed": true',
+                '"performed": true, "performed": false',
+                "$.verification.performed",
+            ),
+            (
+                '"name": "verify-arch-snapshot"',
+                '"name": "verify-arch-snapshot", "name": "other"',
+                "$.verification.verifier.name",
+            ),
+            (
+                '"lock_schema": true',
+                '"lock_schema": true, "lock_schema": false',
+                "$.verification.checks.lock_schema",
+            ),
+        ]
+        for old, new, expected_path in cases:
+            with self.subTest(path=expected_path):
+                raw = json.dumps(valid_pass()).replace(old, new, 1)
+                proc = run_cli(raw=raw, args=consume_args())
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertIn("duplicate JSON key", proc.stderr)
+                self.assertIn(expected_path, proc.stderr)
+
+    def test_cli_duplicate_rejected_before_contract_validation(self) -> None:
+        raw = json.dumps(valid_pass())
+        raw = raw.replace(
+            '"result": "pass"', '"result": "fail", "result": "pass"', 1
+        )
+        raw = raw.replace(
+            '"trust_domain": "upstream-arch"', '"trust_domain": "wrong"', 1
+        )
+        proc = run_cli(raw=raw, args=consume_args())
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("duplicate JSON key", proc.stderr)
+        self.assertNotIn("trust_domain", proc.stderr)
+
+
 class CliConformanceTests(unittest.TestCase):
     def test_cli_valid_pass_schema_exit_0(self) -> None:
         proc = run_cli(valid_pass())

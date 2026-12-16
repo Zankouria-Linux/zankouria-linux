@@ -21,6 +21,13 @@ propiedades adicionales (`additionalProperties: false`), incluidas las
 anidadas. Los tipos son estrictos: `true`/`false` booleanos, enteros sin
 decimales, cadenas no vacías y arrays de cadenas únicas.
 
+El JSON de entrada tampoco puede contener claves duplicadas en ningún objeto
+(raíz o anidado). El CLI y el helper `parse_strict_json` rechazan duplicados de
+forma fail-closed antes de validar el contrato, con error claro y exit code `1`
+(por ejemplo `"result": "fail", "result": "pass"` en la raíz). JSON Schema no
+puede detectar claves duplicadas porque opera sobre la instancia ya parseada;
+por eso la API debe usar `parse_strict_json` antes de `validate_report`.
+
 | Campo | Tipo / regla |
 | --- | --- |
 | `schema_version` | entero constante `1` |
@@ -115,8 +122,9 @@ están mal formados es error de uso (salida `2`).
 
 - `0`: `schema`: contrato válido (incluso `result = "fail"`); `consume`:
   contrato válido, `result = "pass"`, expectativas coincidentes y fresco.
-- `1`: informe rechazado: JSON malformado, violación de schema/semántica,
-  mismatch de expectativas, caducado/futuro o `fail` en modo consume.
+- `1`: informe rechazado: JSON malformado, clave JSON duplicada en cualquier
+  objeto, violación de schema/semántica, mismatch de expectativas,
+  caducado/futuro o `fail` en modo consume.
 - `2`: error de invocación o E/S: archivo ilegible, flag inválido, `--now` o
   expectativa mal formados.
 
@@ -169,13 +177,15 @@ Validación solo de schema (no es aceptación operativa):
 python3 tools/snapshot-contract/validate_snapshot_report.py snapshot-report.json
 ```
 
-Uso importable:
+Uso importable (usar siempre `parse_strict_json`; `validate_report` recibe un
+objeto ya parseado y no puede recuperar duplicados si el llamador usó
+`json.loads` normal):
 
 ```python
-import json
-from validate_snapshot_report import validate_report
+from validate_snapshot_report import parse_strict_json, validate_report
 
-report = json.loads(open("snapshot-report.json", encoding="utf-8").read())
+with open("snapshot-report.json", encoding="utf-8") as handle:
+    report = parse_strict_json(handle.read())
 result = validate_report(
     report,
     expected_snapshot_id="arch-2026.12.16",
@@ -193,7 +203,8 @@ if not result.accepted:
 python3 -m unittest discover -s tests/snapshot-contract -v
 ```
 
-Cubren JSON malformado, campos faltantes/extra/tipos inesperados, reglas de
-`pass`/`fail`, hashes y `trust_domain`, identidad del verificador, mismatches
-esperados, `release_ready=true`, caducidad y códigos de salida del CLI. No
-usan claves reales.
+Cubren JSON malformado, claves JSON duplicadas en raíz y anidadas, campos
+faltantes/extra/tipos inesperados, reglas de `pass`/`fail`, hashes y
+`trust_domain`, identidad del verificador, mismatches esperados,
+`release_ready=true`, caducidad y códigos de salida del CLI. No usan claves
+reales.

@@ -58,6 +58,64 @@ class ValidationResult:
     errors: tuple[str, ...]
 
 
+class DuplicateJSONKeyError(ValueError):
+    """Se lanza cuando el JSON contiene una clave duplicada en cualquier objeto."""
+
+
+class _DuplicateTrackingDict(dict):
+    def __init__(self, pairs: list[tuple[str, Any]]):
+        super().__init__()
+        self.duplicate_keys: list[str] = []
+        seen: set[str] = set()
+        for key, value in pairs:
+            if key in seen and key not in self.duplicate_keys:
+                self.duplicate_keys.append(key)
+            seen.add(key)
+            self[key] = value
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
+def _collect_duplicate_keys(
+    value: Any, path: str, found: list[tuple[str, str]]
+) -> None:
+    if isinstance(value, dict):
+        if isinstance(value, _DuplicateTrackingDict):
+            for key in value.duplicate_keys:
+                found.append((path, key))
+        for key, item in value.items():
+            _collect_duplicate_keys(item, f"{path}.{key}", found)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _collect_duplicate_keys(item, f"{path}[{index}]", found)
+
+
+def parse_strict_json(text: str) -> Any:
+    """Parsea JSON rechazando claves duplicadas en cualquier objeto.
+
+    Debe usarse antes de validate_report en consumidores de API: una vez
+    parseado con json.loads normal las claves duplicadas ya se perdieron.
+    """
+    if not isinstance(text, str):
+        raise TypeError("parse_strict_json expects a string")
+    parsed = json.loads(
+        text,
+        parse_constant=_reject_json_constant,
+        object_pairs_hook=_DuplicateTrackingDict,
+    )
+    duplicates: list[tuple[str, str]] = []
+    _collect_duplicate_keys(parsed, "$", duplicates)
+    if duplicates:
+        raise DuplicateJSONKeyError(
+            "; ".join(
+                f"{path}.{key}: duplicate key {key!r}" for path, key in duplicates
+            )
+        )
+    return parsed
+
+
 def parse_utc_timestamp(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("must be an RFC3339 UTC timestamp string")
@@ -386,10 +444,6 @@ def validate_report(
     )
 
 
-def _reject_json_constant(token: str) -> Any:
-    raise ValueError(f"non-standard JSON constant {token!r}")
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -465,7 +519,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: cannot read report: {exc}", file=sys.stderr)
         return 2
     try:
-        report = json.loads(raw, parse_constant=_reject_json_constant)
+        report = parse_strict_json(raw)
+    except DuplicateJSONKeyError as exc:
+        print(f"ERROR: duplicate JSON key: {exc}", file=sys.stderr)
+        return 1
     except (json.JSONDecodeError, ValueError) as exc:
         print(f"ERROR: malformed JSON: {exc}", file=sys.stderr)
         return 1
