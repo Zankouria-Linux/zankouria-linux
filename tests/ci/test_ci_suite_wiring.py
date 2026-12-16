@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = ROOT / "Makefile"
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
-SUITES = ("build-contract", "snapshot-contract", "zk032", "ci")
+SUITES = ("build-contract", "snapshot-contract", "static", "zk032", "ci")
 
 
 def active_lines(text: str) -> list[str]:
@@ -120,8 +120,13 @@ class MakefileWiringTests(unittest.TestCase):
             "test-contracts",
             "test-build-contract",
             "test-snapshot-contract",
+            "test-static",
             "test-zk032",
             "test-ci",
+            "test-image",
+            "test-coverage",
+            "test-integration",
+            "validate",
             "verify-deps",
         ):
             self.assertIn(target, phony)
@@ -135,6 +140,7 @@ class MakefileWiringTests(unittest.TestCase):
             "test-contracts",
             "test-build-contract",
             "test-snapshot-contract",
+            "test-static",
             "test-zk032",
             "test-ci",
         ):
@@ -144,6 +150,7 @@ class MakefileWiringTests(unittest.TestCase):
                 "verify-deps",
                 "test-build-contract",
                 "test-snapshot-contract",
+                "test-static",
                 "test-zk032",
                 "test-ci",
             }
@@ -253,6 +260,10 @@ class WorkflowSafetyTests(unittest.TestCase):
             install_blocks[0],
             r"(?m)^\s*pacman -Syu --noconfirm\b.*\bgnupg\b",
         )
+        self.assertRegex(
+            install_blocks[0],
+            r"(?m)^\s*pacman -Syu --noconfirm\b.*\barchiso\b",
+        )
         suite = (ROOT / "tests" / "zk032" / "test_verify_arch_snapshot.py").read_text(
             encoding="utf-8"
         )
@@ -260,6 +271,15 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertTrue(fixture.is_file())
         self.assertNotIn("ZK032_DEMO_SNAPSHOT", suite)
         self.assertNotIn("/tmp/opencode", suite)
+
+    def test_hosted_ci_has_concurrency_timeout_and_no_path_filters(self) -> None:
+        self.assertIn("concurrency:", self.active)
+        self.assertIn("group: linux-ci-${{ github.ref }}", self.active)
+        self.assertIn("cancel-in-progress: true", self.active)
+        self.assertRegex(self.active, r"(?m)^\s+timeout-minutes:\s*15\s*$")
+        self.assertNotRegex(self.active, r"(?m)^\s+paths(?:-ignore)?:\s*")
+        self.assertNotRegex(self.active, r"(?m)^\s+if:\s*")
+        self.assertNotIn("continue-on-error", self.lower)
 
     def test_run_blocks_have_no_expressions_and_use_hosted_commands(self) -> None:
         blocks = run_blocks(self.raw)
@@ -276,6 +296,97 @@ class WorkflowSafetyTests(unittest.TestCase):
                 self.assertRegex(joined, r"\bmake\s+test(?!-)")
             else:
                 self.assertIn(command, joined)
+
+
+class GateContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+        cls.rules = parse_make_rules(cls.makefile)
+        cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+
+    def test_hosted_required_suites_are_in_make_test_closure(self) -> None:
+        closure = transitive_prereqs(self.rules, "test")
+        required = {
+            "verify-deps",
+            "test-unit",
+            "test-contracts",
+            "test-build-contract",
+            "test-snapshot-contract",
+            "test-static",
+            "test-zk032",
+            "test-ci",
+        }
+        self.assertTrue(required <= closure, required - closure)
+        for excluded in (
+            "test-integration",
+            "build-packages",
+            "build-repository",
+            "build-iso",
+        ):
+            self.assertNotIn(excluded, closure, excluded)
+
+    def test_contract_aggregate_declares_every_hosted_suite_explicitly(self) -> None:
+        prereqs = set(self.rules["test-contracts"])
+        for target in (
+            "verify-deps",
+            "test-build-contract",
+            "test-snapshot-contract",
+            "test-static",
+            "test-zk032",
+            "test-ci",
+        ):
+            self.assertIn(target, prereqs, target)
+
+    def test_static_and_zk032_targets_fail_closed_without_required_tools(self) -> None:
+        static_recipe = make_recipe(self.makefile, "test-static")
+        self.assertIn("test -d", static_recipe)
+        self.assertIn("ARCHISO_RELENG", static_recipe)
+        self.assertIn("/usr/share/archiso/configs/releng", static_recipe)
+        zk032_recipe = make_recipe(self.makefile, "test-zk032")
+        self.assertIn("command -v gpg", zk032_recipe)
+
+    def test_image_target_runs_builder_image_suite_also_covered_by_ci_suite(self) -> None:
+        recipe = make_recipe(self.makefile, "test-image")
+        self.assertEqual(recipe.count("unittest discover"), 1)
+        self.assertIn(
+            "python3 -m unittest discover -s tests/ci -p 'test_builder_image.py' -v",
+            recipe,
+        )
+        ci_recipe = make_recipe(self.makefile, "test-ci")
+        self.assertIn(
+            "python3 -m unittest discover -s tests/ci -p 'test_*.py' -v",
+            ci_recipe,
+        )
+        for relative in (
+            "tests/ci/test_builder_image.py",
+            "tests/ci/test_iso_isolation.py",
+            "tests/ci/test_ci_suite_wiring.py",
+            "tests/static/test_iso_boot_entries.py",
+            "tests/zk032/synthetic_fixture.py",
+        ):
+            self.assertTrue((ROOT / relative).is_file(), relative)
+
+    def test_integration_is_separate_and_explicitly_requires_docker_and_artifacts(self) -> None:
+        recipe = make_recipe(self.makefile, "test-integration")
+        self.assertIn("bash tests/integration/run.sh", recipe)
+        self.assertIn("Docker", recipe)
+        self.assertIn("out/zankouria-dev-key.env", recipe)
+        self.assertIn("out/packages", recipe)
+        help_recipe = make_recipe(self.makefile, "help")
+        self.assertIn("make test-integration", help_recipe)
+        self.assertIn("Docker", help_recipe)
+        self.assertNotIn("test-integration", transitive_prereqs(self.rules, "test"))
+
+    def test_hosted_workflow_runs_validate_test_coverage_and_not_integration(self) -> None:
+        body = "\n".join(run for _, run in run_blocks(self.workflow))
+        self.assertIn("make check-deps deps", body)
+        self.assertIn("make validate", body)
+        self.assertRegex(body, r"\bmake\s+test(?!-)")
+        self.assertIn("make test-coverage", body)
+        self.assertNotIn("test-integration", body)
+        self.assertNotIn("tests/integration", body)
+        self.assertNotRegex(body, r"\bmake\s+build-")
 
 
 if __name__ == "__main__":

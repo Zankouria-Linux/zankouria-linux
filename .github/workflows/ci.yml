@@ -16,11 +16,22 @@ name: linux-ci-validacion-hosted-no-release
 #   repositorios binarios ni artifacts (no se sube salida de paquetes sin firma).
 #   Cualquier artifact CI futuro debe llamarse "*-ci-unsigned-non-release",
 #   declarar retention-days y no publicarse.
+# - make test cubre unit packages + contratos hosted-safe: build-contract,
+#   snapshot-contract, static/ISO-boot (requiere archiso), zk032 con fixture gpg
+#   y ci (builder image, aislamiento ISO y wiring). Las 3 pruebas de tests/static
+#   que inspeccionan una ISO generada se omiten explicitamente sin ZANKOURIA_ISO.
+#   test-integration (Docker/chroot/hardware, red host) queda fuera del gate hosted.
+# - shellcheck en make validate sigue siendo opcional y se reporta como SKIP si no
+#   esta instalado; no se instala aqui para no mover scripts fuera de alcance.
 on:
   push:
   pull_request:
 
 permissions: {}
+
+concurrency:
+  group: linux-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate-hosted-nonrelease:
@@ -41,7 +52,7 @@ jobs:
         run: |
           pacman-key --init
           pacman-key --populate archlinux
-          pacman -Syu --noconfirm base-devel python git python-coverage gnupg
+          pacman -Syu --noconfirm base-devel python git python-coverage gnupg archiso
       - name: Preparar usuario de build no root
         run: |
           useradd -m -s /bin/bash builder
@@ -52,7 +63,7 @@ jobs:
       - name: Validar scripts, PKGBUILDs y pruebas unitarias (CI no-release)
         run: |
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make validate"
-      # make test = test-unit + test-contracts (build-contract, snapshot-contract, zk032, ci)
+      # make test = test-unit + test-contracts (build-contract, snapshot-contract, static, zk032, ci)
       - name: Suites unitarias y de contrato/verificador (CI no-release)
         run: |
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make test"
