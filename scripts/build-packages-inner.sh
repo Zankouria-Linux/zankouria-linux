@@ -196,6 +196,33 @@ cleanup_chroot_safe() {
     cleaned=1
 }
 
+finalize_build_output_permissions() {
+    local path
+    # Solo rutas escribibles por el build. No atravesar /out/inputs,
+    # /out/build-inputs.host.json ni /out/arch-snapshot-verification.json,
+    # que están montados :ro dentro de /out.
+    for path in \
+        "$BUILD_OUT/packages" \
+        "$BUILD_OUT/logs" \
+        "$BUILD_OUT/pkgmeta" \
+        "$BUILD_OUT/manifest.json" \
+        "$BUILD_OUT/SHA256SUMS" \
+        "$BUILD_OUT/manifest.sha256" \
+        "$BUILD_OUT/build-inputs.json" \
+        "$BUILD_OUT/build-inputs.sha256" \
+        "$BUILD_OUT/arch-build-reference.json" \
+        "$BUILD_OUT/NON-REPRODUCIBLE-EXPERIMENTAL.txt"; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        if [ -d "$path" ] && [ ! -L "$path" ]; then
+            chown -R "$HOST_UID:$HOST_GID" "$path"
+            chmod -R go-w "$path"
+        else
+            chown "$HOST_UID:$HOST_GID" "$path"
+            chmod go-w "$path"
+        fi
+    done
+}
+
 on_exit() {
     local rc=$?
     set +e
@@ -207,9 +234,8 @@ on_exit() {
         if [ -d "$LOG_STAGE" ]; then
             cp -a "$LOG_STAGE/." "$BUILD_OUT/logs/" 2>/dev/null || true
         fi
+        finalize_build_output_permissions
     fi
-    chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT" 2>/dev/null || true
-    chmod -R go-w "$BUILD_OUT" 2>/dev/null || true
     exit "$rc"
 }
 trap on_exit EXIT
@@ -237,8 +263,23 @@ remove_chroot_copy() {
     rm -rf "$copydir" || die "No se pudo eliminar la copia de chroot $copydir"
 }
 
+sanitize_chroot_elevation() {
+    local copydir="$1" forbidden_bin
+    rm -f "$copydir/usr/bin/sudo" "$copydir/usr/bin/sudoedit" \
+        "$copydir/usr/bin/su" "$copydir/usr/bin/doas" \
+        "$copydir/usr/bin/pkexec" "$copydir/usr/bin/run0" \
+        "$copydir/usr/bin/systemd-run" "$copydir/etc/sudoers.d/builder-pacman" || \
+        die "No se pudieron eliminar binarios/archivos de elevación del chroot: $copydir"
+    for forbidden_bin in usr/bin/sudo usr/bin/sudoedit usr/bin/su usr/bin/doas \
+        usr/bin/pkexec usr/bin/run0 usr/bin/systemd-run etc/sudoers.d/builder-pacman; do
+        if [ -e "$copydir/$forbidden_bin" ] || [ -L "$copydir/$forbidden_bin" ]; then
+            die "Binario/archivo de elevación no eliminado del chroot: $forbidden_bin"
+        fi
+    done
+}
+
 prepare_chroot_copy() {
-    local copydir="$1" build_uid build_gid shadow_day forbidden_bin
+    local copydir="$1" build_uid build_gid shadow_day
     rm -rf "$copydir"
     cp -a --reflink=auto "$CHROOT_ROOT" "$copydir"
     [ -f "$copydir/.arch-chroot" ] || die "Copia de chroot inválida: $copydir"
@@ -253,15 +294,7 @@ prepare_chroot_copy() {
     install -d -o "$build_uid" -g "$build_gid" -m 755 \
         "$copydir/build" "$copydir/startdir" "$copydir/pkgdest" \
         "$copydir/srcpkgdest" "$copydir/srcdest" "$copydir/logdest"
-    rm -f "$copydir/usr/bin/sudo" "$copydir/usr/bin/sudoedit" \
-        "$copydir/usr/bin/su" "$copydir/usr/bin/doas" \
-        "$copydir/usr/bin/pkexec" "$copydir/usr/bin/run0" \
-        "$copydir/usr/bin/systemd-run" "$copydir/etc/sudoers.d/builder-pacman"
-    for forbidden_bin in usr/bin/sudo usr/bin/sudoedit usr/bin/su usr/bin/doas \
-        usr/bin/pkexec usr/bin/run0 usr/bin/systemd-run etc/sudoers.d/builder-pacman; do
-        [ ! -e "$copydir/$forbidden_bin" ] || \
-            die "Binario/archivo de elevación no eliminado del chroot: $forbidden_bin"
-    done
+    sanitize_chroot_elevation "$copydir"
     sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER|PACMAN_AUTH)=/d' \
         "$copydir/etc/makepkg.conf"
     {
@@ -1103,6 +1136,9 @@ for name in "${build_names[@]}"; do
     copydir="$CHROOT_STAGE/work-$name"
     prepare_chroot_copy "$copydir"
     install_chroot_dependencies "$copydir" "$pkg_dir" "$name"
+    # Las dependencias (p. ej. polkit vía KDE/SDDM) pueden reinstalar pkexec u
+    # otros binarios de elevación en la copia; limpiar de nuevo antes del build.
+    sanitize_chroot_elevation "$copydir"
     extra_bind_args=()
     if [ "$src_repo" = "zankouria-branding" ]; then
         extra_bind_args=("--bind-ro=$SRC_STAGE/zankouria-branding/branding:/branding")
@@ -1807,9 +1843,8 @@ fi
 if [ -f "$STAGE/NON-REPRODUCIBLE-EXPERIMENTAL.txt" ]; then
     cp -a "$STAGE/NON-REPRODUCIBLE-EXPERIMENTAL.txt" "$BUILD_OUT/"
 fi
+finalize_build_output_permissions
 persisted=1
-chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT"
-chmod -R go-w "$BUILD_OUT"
 
 # El log del orquestador lo escribe el host con tee; el host añade su hash al
 # terminar para no incluirlo en el manifiesto mientras aún se está escribiendo.

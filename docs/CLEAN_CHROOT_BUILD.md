@@ -324,12 +324,16 @@ opción para quitarlo; por eso **no se usa `makechrootpkg`** en el camino de
 construcción. En su lugar, el inner crea una copia limpia del chroot por paquete
 (`cp -a --reflink=auto`), añade el usuario no root `builder` con UID/GID interno
 distinto del host (default `65532:65532`), configura `/etc/makepkg.conf` de la
-copia, elimina los binarios `sudo`/`sudoedit`/`su` de la copia y no crea
-sudoers para `builder`. Las dependencias declaradas en `.SRCINFO` (`depends`,
-`makedepends`, `checkdepends`) se obtienen con `makepkg --printsrcinfo` como
-`builder` no root, se validan con una lista blanca de caracteres de paquete y
-se preinstalan como root en la copia del chroot con `pacman -Sy --noconfirm
---needed` antes de ejecutar el código de build del PKGBUILD. Después se ejecuta:
+copia, elimina los binarios `sudo`/`sudoedit`/`su`/`doas`/`pkexec`/`run0`/
+`systemd-run` de la copia y no crea sudoers para `builder`. Las dependencias
+declaradas en `.SRCINFO` (`depends`, `makedepends`, `checkdepends`) se obtienen
+con `makepkg --printsrcinfo` como `builder` no root, se validan con una lista
+blanca de caracteres de paquete y se preinstalan como root en la copia del
+chroot con `pacman -Sy --noconfirm --needed` antes de ejecutar el código de
+build del PKGBUILD; si esas dependencias reinstalan binarios de elevación (por
+ejemplo `polkit` instala `/usr/bin/pkexec`), la limpieza se repite de forma
+centralizada inmediatamente después de preinstalar dependencias y antes de
+invocar `/chrootbuild`. Después se ejecuta:
 
 ```bash
 arch-nspawn "$copydir" --no-new-privileges=yes \
@@ -374,8 +378,14 @@ error temprano antes de crear la copia del chroot.
   conservan solo para el `chown` final de artefactos a nombre del usuario host.
   El host crea `$BUILD_PATH` con `umask 022`/`chmod 0755` y `inputs` sin bits de
   escritura de grupo/otros; el inner escribe `/out` como root en el contenedor
-  (ruta exacta del build), hace `chown -R "$HOST_UID:$HOST_GID"` y
-  `chmod -R go-w` al persistir/salir. Un proceso con UID `65532` no puede
+  (ruta exacta del build). Al persistir, `finalize_build_output_permissions`
+  ajusta ownership `HOST_UID:HOST_GID` y `go-w` **solo** a las rutas
+  escribibles: `packages/`, `logs/`, `pkgmeta/` y los archivos raíz
+  `manifest.json`, `SHA256SUMS`, `manifest.sha256`, `build-inputs.json`,
+  `build-inputs.sha256`, `arch-build-reference.json` y
+  `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; no recorre `/out/inputs`,
+  `/out/build-inputs.host.json` ni `/out/arch-snapshot-verification.json`, que
+  permanecen como montajes `:ro`. Un proceso con UID `65532` no puede
   escribir `/out`, otros builds, `out/packages` ni el manifiesto host, aunque
   escape del chroot.
 - El PKGBUILD se valida con `verify-tree`, se deja read-only
@@ -384,7 +394,9 @@ error temprano antes de crear la copia del chroot.
   saneado (`env -i`) y `--noprofile --norc`.
 - Se eliminan los binarios `sudo`/`sudoedit`/`su`/`doas`/`pkexec`/`run0`/
   `systemd-run` de la copia del chroot y no se crea sudoers para `builder`; la
-  ausencia se verifica al preparar la copia y otra vez al inicio de
+  limpieza/verificación está centralizada en `sanitize_chroot_elevation`, se
+  ejecuta al preparar la copia, **de nuevo después de instalar dependencias**
+  (polkit/KDE pueden reinstalar `pkexec`) y otra vez al inicio de
   `chrootdeps`/`chrootbuild`. `/etc/makepkg.conf` de la copia fija
   `PACMAN_AUTH=(/bin/false)` para que `--syncdeps` no pueda elevar privilegios
   por `sudo`/`su`/`doas`; las dependencias se preinstalan como root antes de
