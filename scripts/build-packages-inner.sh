@@ -121,6 +121,9 @@ case "${BUILD_MODE:-}" in
     *) die "BUILD_MODE inválido: ${BUILD_MODE:-}" ;;
 esac
 
+command -v python3 >/dev/null 2>&1 || \
+    die "La imagen builder (${BUILDER_IMAGE:-desconocida}) no incluye python3; el inner lo necesita antes de instalar herramientas. Usa una imagen experimental derivada con python3 (p. ej. construida localmente desde el snapshot, sin publicar); archlinux:latest stock no es suficiente."
+
 require_ro_mount() {
     local path="$1" label="$2" opts=""
     if command -v findmnt >/dev/null 2>&1; then
@@ -454,7 +457,11 @@ fi
 if ! grep -qE '^[[:space:]]*NoExtract[[:space:]]*=.*etc/pacman\.conf' "$WORK/pacman.conf"; then
     printf '\nNoExtract = etc/pacman.conf etc/pacman.d/mirrorlist\n' >> "$WORK/pacman.conf"
 fi
+grep -qE '^[[:space:]]*NoExtract[[:space:]]*=.*etc/pacman\.conf' "$WORK/pacman.conf" || \
+    die "No se pudo fijar NoExtract en el pacman.conf efectivo"
 PACMAN_CONF="$WORK/pacman.conf"
+# El hash original ($SNAPSHOT_CONF_SHA256) se valida sobre el archivo fuente
+# montado y el staging; este hash es el del archivo efectivo derivado en $WORK.
 PACMAN_CONF_EFFECTIVE_SHA="$(sha256sum "$PACMAN_CONF" | awk '{print $1}')"
 CONTAINER_PACMAN_CONF_SHA="$(sha256sum /etc/pacman.conf | awk '{print $1}')"
 
@@ -481,7 +488,7 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         die "Falta checksums.sha256 regular en el snapshot montado"
     if ! snapshot_eval="$(python3 - \
         "$SNAPSHOT_LOCK_IN" "$INPUTS_DIR/config/arch-snapshot.lock" \
-        "$PACMAN_CONF" "$INPUTS_DIR/config/pacman.conf" \
+        "$PACMAN_CONF_SRC" "$INPUTS_DIR/config/pacman.conf" \
         "$SNAPSHOT_DIR_HOST" /arch-snapshot \
         /arch-snapshot/ARCH-SNAPSHOT.json /arch-snapshot/checksums.sha256 \
         "$ARCH_SNAPSHOT_ID" "$ZANKOURIA_TRUST_DOMAIN" \
@@ -489,6 +496,7 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         "$SNAPSHOT_MANIFEST_SHA256" "$SNAPSHOT_CHECKSUMS_SHA256" <<'PY'
 import hashlib
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -825,7 +833,10 @@ echo "== Instalando devtools y utilidades en el contenedor =="
 command -v makepkg >/dev/null 2>&1 || die "Falta makepkg en el contenedor builder"
 MAKEPKG_VERSION="$(makepkg --version 2>/dev/null | head -n1 || true)"
 [ -n "$MAKEPKG_VERSION" ] || die "No se pudo leer la versión de makepkg"
-makepkg --help 2>/dev/null | grep -q -- '--verifysource' || \
+if ! MAKEPKG_HELP_OUTPUT="$(makepkg --help 2>/dev/null)"; then
+    die "No se pudo ejecutar makepkg --help (versión: $MAKEPKG_VERSION)"
+fi
+grep -F -- '--verifysource' <<< "$MAKEPKG_HELP_OUTPUT" >/dev/null || \
     die "makepkg del contenedor no soporta --verifysource (versión: $MAKEPKG_VERSION)"
 MAKEPKG_CONF_SHA256="$(sha256sum /etc/makepkg.conf | awk '{print $1}')"
 pacman -Sy --noconfirm --needed --config "$PACMAN_CONF" \

@@ -1268,6 +1268,67 @@ class BuildContractTests(unittest.TestCase):
         result = self.h.run(extra={"ZANKOURIA_TRUST_DOMAIN": ""})
         self._assert_negative(result, "ZANKOURIA_TRUST_DOMAIN", "dominio ausente")
 
+    def test_snapshot_eval_block_imports_os_and_uses_original_conf_hash(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        call_start = inner.index('if ! snapshot_eval="$(python3 - \\')
+        block_start = inner.index("<<'PY'\n", call_start) + len("<<'PY'\n")
+        block_end = inner.index("\nPY\n)", block_start)
+        block = inner[block_start:block_end] + "\n"
+        harness = Harness()
+        try:
+            harness.make_snapshot()
+            conf = harness.conf
+            self.assertNotIn("NoExtract", conf.read_text(encoding="utf-8"))
+            lock_sha = sha256_bytes(harness.lock.read_bytes())
+            conf_sha = sha256_bytes(conf.read_bytes())
+            manifest_sha = sha256_bytes(
+                (harness.snapshot / "ARCH-SNAPSHOT.json").read_bytes()
+            )
+            checksums_sha = sha256_bytes(
+                (harness.snapshot / "checksums.sha256").read_bytes()
+            )
+            args = [
+                str(harness.lock),
+                str(harness.lock),
+                str(conf),
+                str(conf),
+                str(harness.snapshot),
+                str(harness.snapshot),
+                str(harness.snapshot / "ARCH-SNAPSHOT.json"),
+                str(harness.snapshot / "checksums.sha256"),
+                SNAPSHOT_ID,
+                "zankouria-test",
+                lock_sha,
+                conf_sha,
+                manifest_sha,
+                checksums_sha,
+            ]
+
+            def run_block():
+                return subprocess.run(
+                    ["python3", "-", *args],
+                    input=block,
+                    text=True,
+                    capture_output=True,
+                )
+
+            result = run_block()
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("LOCK_TRUST_DOMAIN=zankouria-test", result.stdout)
+            conf.write_text(
+                conf.read_text(encoding="utf-8")
+                + "\nNoExtract = etc/pacman.conf etc/pacman.d/mirrorlist\n",
+                encoding="utf-8",
+            )
+            result = run_block()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "pacman.conf cambió entre la validación del host y el contenedor",
+                result.stderr,
+            )
+        finally:
+            harness.close()
+
     def test_trust_domain_unknown_fails(self):
         self.h.make_snapshot()
         result = self.h.run(trust_domain="dominio-inventado")
@@ -1632,8 +1693,16 @@ class BuildContractTests(unittest.TestCase):
             "/usr/bin/systemd-run",
             "runuser -u builder -- env -i",
             "container_isolation_profile=cap-drop-all-explicit-caps-default-seccomp-no-new-privileges",
+            "command -v python3",
+            "no incluye python3",
+            "MAKEPKG_HELP_OUTPUT",
+            "grep -F -- '--verifysource'",
+            "\"$PACMAN_CONF_SRC\" \"$INPUTS_DIR/config/pacman.conf\"",
+            "effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA",
+            "No se pudo fijar NoExtract",
         ):
             self.assertIn(needle, inner, needle)
+        self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
         self.assertNotIn("bash -c 'source ./PKGBUILD", inner)
         self.assertNotIn("NOPASSWD", inner)
         # The old inconsistent mode names must not remain accepted.
@@ -2121,10 +2190,22 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         result = self._run(
             self.effective_output(
-                cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/core", "/arch-snapshot/repos/extra"),
+                cachedirs=(
+                    "/var/cache/pacman/pkg",
+                    "/arch-snapshot/repos",
+                    "/arch-snapshot/repos/core",
+                    "/arch-snapshot/repos/extra",
+                ),
                 include_zankouria=True,
             ),
             self.source_conf(include_zankouria=True),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        result = self._run(
+            self.effective_output(
+                cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/")
+            ),
+            self.source_conf(),
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         rolling_source = self.source_conf().replace(
@@ -2170,6 +2251,16 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
                 "CacheDir adicional",
             ),
             (
+                self.effective_output(cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot")),
+                "CacheDir adicional",
+            ),
+            (
+                self.effective_output(
+                    cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/../escape")
+                ),
+                "CacheDir adicional",
+            ),
+            (
                 self.effective_output(extra_repo=False),
                 "falta repositorio requerido [extra]",
             ),
@@ -2197,6 +2288,32 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
         result = self._run(self.effective_output(), bad_source)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Include", result.stderr)
+
+
+class BuilderShellRegressionTests(unittest.TestCase):
+    def test_makepkg_help_check_is_pipefail_sigpipe_safe(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
+        script = r"""
+set -euo pipefail
+makepkg() {
+    printf '%s\n' 'Usage: makepkg [options]'
+    printf '%s\n' '  --verifysource  Verify sources'
+    i=0
+    while [ "$i" -lt 20000 ]; do
+        printf 'filler line %s\n' "$i"
+        i=$((i + 1))
+    done
+}
+if ! MAKEPKG_HELP_OUTPUT="$(makepkg --help 2>/dev/null)"; then exit 2; fi
+grep -F -- '--verifysource' <<< "$MAKEPKG_HELP_OUTPUT" >/dev/null || exit 3
+exit 0
+"""
+        result = subprocess.run(["bash", "-c", script], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        missing = script.replace("--verifysource  Verify sources", "--other-flag")
+        result = subprocess.run(["bash", "-c", missing], text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
 
 
 class RepoPinTests(unittest.TestCase):

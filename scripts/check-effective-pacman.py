@@ -269,6 +269,10 @@ def validate_effective(parsed: dict, mode: str, source: dict | None) -> None:
         allowed_extra_cache = {
             f"/arch-snapshot/repos/{repo}" for repo in repo_names
         }
+        # devtools 1.5.3-1 (arch-nspawn) añade también el directorio padre
+        # /arch-snapshot/repos (normalizado sin '/' final); se admite solo esa
+        # forma exacta además de los repos snapshot derivados de Server.
+        allowed_extra_cache.add("/arch-snapshot/repos")
         for extra in cache_values[1:]:
             if extra not in allowed_extra_cache:
                 fail(

@@ -55,8 +55,13 @@ Reglas explícitas:
   (lo hace el inner y falla cerrado si no puede). El contenedor root sigue en
   la TCB del builder y no se presenta como frontera de seguridad de release.
 - La imagen builder debe existir localmente (`docker image inspect` previo);
-  se rechaza el pull implícito de una imagen mutable. Solo se aceptan las URLs
-  oficiales de `zankouria-packages` y `zankouria-branding` fijadas en
+  se rechaza el pull implícito de una imagen mutable. La imagen debe incluir
+  `python3` en el arranque: el inner lo comprueba con un preflight explícito
+  antes de cualquier uso de Python, y falla cerrado indicando que
+  `archlinux:latest` stock no es suficiente. Se requiere una imagen builder
+  experimental con `python3` (p. ej. derivada localmente del snapshot, sin
+  publicar; o una imagen que añada `python3` de forma controlada). Solo se
+  aceptan las URLs de `zankouria-packages` y `zankouria-branding` fijadas en
   `dependencies.lock`; clave dev, lock, `pacman.conf` y verificador deben ser
   archivos regulares (no symlinks). El staging copia únicamente el árbol
   rastreado del commit fijado con `git archive --format=tar HEAD`, excluyendo
@@ -255,6 +260,12 @@ inputs antes y después del build; un cambio registra
 El inner escucha el `pacman.conf` montado, valida su hash y la visibilidad de
 repos, y tras `mkarchroot`:
 
+0. Valida el hash del `pacman.conf` original montado y del staging contra
+   `SNAPSHOT_CONF_SHA256` antes de derivar la copia efectiva en
+   `$WORK/pacman.conf`; la derivación (añadir `NoExtract` si falta y el
+   endurecimiento rolling) se registra con hash efectivo separado
+   (`effective_pacman_conf_sha256`) y no se compara contra el hash original del
+   snapshot. Alteraciones del original o del staging siguen fallando cerrado.
 1. copia el `pacman.conf` al chroot, conserva el keyring fijado y ejecuta
    `arch-nspawn "$CHROOT_ROOT" pacman-conf` para capturar la configuración
    efectiva real del chroot (`logs/effective-pacman-conf.txt`);
@@ -424,13 +435,15 @@ error temprano antes de crear la copia del chroot.
 - `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
   los modos release (bloqueados) exigirían digest fijado. El builder rechaza
   pull implícito: la imagen debe estar presente localmente.
-- En la verificación de este ciclo con `archlinux:latest` (`18430017fe50`) se
-  observó que la imagen base no incluye `python3` en el arranque, aunque el
-  inner lo invoca antes de instalar `devtools`/`namcap`; las pruebas reales de
-  perfil aislamiento/chroot/makepkg se hicieron con una imagen derivada de
-  prueba con `devtools`, `btrfs-progs`, `dbus`, `namcap` y `libarchive`, y no
-  constituyen un build e2e de snapshot D. El bootstrap de Python previo a las
-  herramientas queda pendiente de resolución en el carril correspondiente.
+- La imagen builder debe incluir `python3` desde el arranque. La imagen stock
+  `archlinux:latest` (`18430017fe50`) no lo incluye; el inner lo detecta con un
+  preflight explícito (`command -v python3` antes de cualquier uso de Python) y
+  falla cerrado con un mensaje claro, sin intentar instalar nada de forma
+  frágil. Para el flujo real se requiere una imagen experimental derivada con
+  `python3` (p. ej. construida localmente desde el snapshot, sin publicar) o una
+  imagen base que lo aporte de forma controlada. No se afirma que la imagen
+  stock sea suficiente y no se ha ejecutado un build e2e de snapshot D en este
+  carril.
 - `dependencies.lock` no se modificó; los commits fijados siguen siendo
   `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
   `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con
