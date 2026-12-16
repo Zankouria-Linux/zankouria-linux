@@ -137,29 +137,48 @@ def validate_rel_path(value: str, label: str) -> str:
     return value
 
 
-def classify_path(rel: str) -> str:
-    name = rel.rsplit("/", 1)[-1]
-    if rel == "config/dependencies.lock":
-        return "dependencies_lock"
-    if rel == "config/arch-snapshot.lock":
-        return "snapshot_lock"
-    if rel == "config/pacman.conf":
-        return "pacman_conf"
-    if rel == "config/verify-arch-snapshot.sha256":
-        return "verifier_pin"
-    if rel == "verifier/verify-arch-snapshot":
-        return "verifier"
-    if rel.startswith("sources/"):
+SOURCE_PREFIXES = (
+    "sources/zankouria-packages/",
+    "sources/zankouria-branding/",
+)
+CONFIG_KINDS = {
+    "config/dependencies.lock": "dependencies_lock",
+    "config/arch-snapshot.lock": "snapshot_lock",
+    "config/pacman.conf": "pacman_conf",
+    "config/verify-arch-snapshot.sha256": "verifier_pin",
+    "verifier/verify-arch-snapshot": "verifier",
+}
+SNAPSHOT_CONFIG_PATHS = {
+    "config/arch-snapshot.lock",
+    "config/pacman.conf",
+    "config/verify-arch-snapshot.sha256",
+    "verifier/verify-arch-snapshot",
+}
+DEV_PUBLIC_KEY_REL = (
+    "sources/zankouria-packages/packages/keyring/zankouria-keyring/zankouria-dev.gpg"
+)
+
+
+def classify_path(rel: str, mode: str) -> str:
+    if rel in CONFIG_KINDS:
+        if mode != "snapshot-experimental" and rel in SNAPSHOT_CONFIG_PATHS:
+            fail(f"{mode} no admite inputs de snapshot: {rel}")
+        return CONFIG_KINDS[rel]
+    if rel.startswith(SOURCE_PREFIXES):
+        name = rel.rsplit("/", 1)[-1]
+        if name == "zankouria-dev.gpg":
+            if rel != DEV_PUBLIC_KEY_REL:
+                fail(f"clave dev fuera de la ruta declarada: {rel}")
+            return "dev_public_key"
         if name == "PKGBUILD":
             return "pkgbuild"
-        if name == "zankouria-dev.gpg":
-            return "dev_public_key"
         if name.endswith((".patch", ".diff")):
             return "patch"
         if ARCHIVE_RE.search(name):
             return "source_archive"
         return "source_file"
-    return "other"
+    fail(f"input no declarado o no permitido: {rel}")
+    raise AssertionError("unreachable")
 
 
 def require_hex64(value: str | None, label: str) -> str:
@@ -198,11 +217,30 @@ def cmd_create(args) -> None:
         entries.append(
             {
                 "path": rel,
-                "kind": classify_path(rel),
+                "kind": classify_path(rel, mode),
                 "sha256": sha256_file(path),
                 "size_bytes": path.stat().st_size,
             }
         )
+    entries_by_path = {entry["path"]: entry for entry in entries}
+    if "config/dependencies.lock" not in entries_by_path:
+        fail("inputs de build: falta config/dependencies.lock")
+    if mode == "snapshot-experimental":
+        missing_config = sorted(SNAPSHOT_CONFIG_PATHS - set(entries_by_path))
+        if missing_config:
+            fail(
+                "inputs de build: faltan inputs de snapshot obligatorios: "
+                + ", ".join(missing_config)
+            )
+    else:
+        unexpected_config = sorted(
+            p for p in SNAPSHOT_CONFIG_PATHS if p in entries_by_path
+        )
+        if unexpected_config:
+            fail(
+                "inputs de build: rolling-experimental no admite inputs de snapshot: "
+                + ", ".join(unexpected_config)
+            )
 
     external = {
         "dependencies_lock_sha256": require_hex64(
@@ -311,6 +349,9 @@ def load_manifest(path: Path) -> tuple[dict, bytes]:
     manifest = load_json_strict_bytes(raw, "build-inputs.json")
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         fail("build-inputs.json: schema_version debe ser 1")
+    mode = manifest.get("mode")
+    if mode not in {"rolling-experimental", "snapshot-experimental"}:
+        fail(f"build-inputs.json: mode inválido: {mode!r}")
     entries = manifest.get("inputs")
     if not isinstance(entries, list) or not entries:
         fail("build-inputs.json: inputs debe ser lista no vacía")
@@ -339,6 +380,28 @@ def load_manifest(path: Path) -> tuple[dict, bytes]:
             fail(f"{label}.size_bytes inválido")
         if not isinstance(entry["kind"], str) or not entry["kind"]:
             fail(f"{label}.kind inválido")
+        expected_kind = classify_path(rel, mode)
+        if entry["kind"] != expected_kind:
+            fail(
+                f"{label}.kind={entry['kind']!r} no coincide con el input declarado "
+                f"({expected_kind})"
+            )
+    if "config/dependencies.lock" not in seen:
+        fail("build-inputs.json: falta config/dependencies.lock")
+    if mode == "snapshot-experimental":
+        missing_config = sorted(SNAPSHOT_CONFIG_PATHS - seen)
+        if missing_config:
+            fail(
+                "build-inputs.json: faltan inputs de snapshot obligatorios: "
+                + ", ".join(missing_config)
+            )
+    else:
+        unexpected_config = sorted(p for p in SNAPSHOT_CONFIG_PATHS if p in seen)
+        if unexpected_config:
+            fail(
+                "build-inputs.json: rolling-experimental no admite inputs de snapshot: "
+                + ", ".join(unexpected_config)
+            )
     return manifest, raw
 
 
