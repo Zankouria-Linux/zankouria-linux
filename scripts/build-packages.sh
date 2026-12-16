@@ -66,7 +66,9 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          Imagen builder
+  ZANKOURIA_BUILDER_IMAGE          Imagen builder local (debe incluir python3;
+                                   archlinux:latest stock no lo trae: usar imagen
+                                   experimental derivada con python3, sin publicar)
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
   ZANKOURIA_PACKAGER               Packager de .PKGINFO (defecto dev)
 
