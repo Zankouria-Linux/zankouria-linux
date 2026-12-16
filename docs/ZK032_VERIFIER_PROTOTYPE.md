@@ -267,9 +267,12 @@ La ruta usada por este ciclo es el directorio aislado
   `checksums.sha256.sig`, la revalidacion post-firma vuelve a recorrer el arbol
   completo (detecta archivos extra/faltantes/enlaces nuevos), `gpg` se ejecuta
   con `LC_ALL=C`/`LANGUAGE=C`/`TZ=UTC` y exige exactamente un `GOODSIG`/`VALIDSIG`.
-  Cualquier cambio en este script invalida el pin externo
-  `config/verify-arch-snapshot.sha256`; ese pin y los consumidores del builder
-  deben actualizarse en la integracion (fuera del alcance de este prototipo).
+  El pin externo `config/verify-arch-snapshot.sha256` se actualizo localmente
+  al SHA-256 real del script endurecido
+  (`206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`,
+  commit `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`); los consumidores del
+  builder deben recalcularlo y la publicacion/re-auditoria de integracion sigue
+  pendiente. Cualquier cambio posterior del script invalida ese pin.
 
 ## 6. Propuesta de integracion con el builder (consumidor, sin editar su codigo)
 

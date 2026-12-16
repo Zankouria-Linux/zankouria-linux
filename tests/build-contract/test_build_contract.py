@@ -2006,7 +2006,7 @@ class RepoPinTests(unittest.TestCase):
         pin = (ROOT / "config" / "verify-arch-snapshot.sha256").read_text(encoding="utf-8")
         self.assertEqual(
             pin,
-            "5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928\n",
+            "206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8\n",
         )
 
 
