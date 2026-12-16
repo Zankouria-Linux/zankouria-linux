@@ -1700,8 +1700,23 @@ class BuildContractTests(unittest.TestCase):
             "\"$PACMAN_CONF_SRC\" \"$INPUTS_DIR/config/pacman.conf\"",
             "effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA",
             "No se pudo fijar NoExtract",
+            "sanitize_chroot_elevation",
+            "finalize_build_output_permissions",
+            "$BUILD_OUT/manifest.json",
+            "$BUILD_OUT/build-inputs.json",
+            "$BUILD_OUT/arch-build-reference.json",
         ):
             self.assertIn(needle, inner, needle)
+        self.assertGreaterEqual(inner.count('sanitize_chroot_elevation "$copydir"'), 2)
+        self.assertNotIn('chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT"', inner)
+        self.assertNotIn('chmod -R go-w "$BUILD_OUT"', inner)
+        prepare_idx = inner.index('prepare_chroot_copy "$copydir"')
+        deps_idx = inner.index('install_chroot_dependencies "$copydir" "$pkg_dir" "$name"')
+        sanitize_after_deps = inner.index('sanitize_chroot_elevation "$copydir"', deps_idx)
+        build_idx = inner.index('arch-nspawn "$copydir" --no-new-privileges=yes', deps_idx)
+        self.assertLess(prepare_idx, deps_idx)
+        self.assertLess(deps_idx, sanitize_after_deps)
+        self.assertLess(sanitize_after_deps, build_idx)
         self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
         self.assertNotIn("bash -c 'source ./PKGBUILD", inner)
         self.assertNotIn("NOPASSWD", inner)
@@ -2291,6 +2306,12 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
 
 
 class BuilderShellRegressionTests(unittest.TestCase):
+    @staticmethod
+    def _extract_function(inner: str, name: str) -> str:
+        start = inner.index(f"{name}() {{")
+        end = inner.index("\n}\n", start) + 3
+        return inner[start:end]
+
     def test_makepkg_help_check_is_pipefail_sigpipe_safe(self):
         inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
         self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
@@ -2314,6 +2335,108 @@ exit 0
         missing = script.replace("--verifysource  Verify sources", "--other-flag")
         result = subprocess.run(["bash", "-c", missing], text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
+
+    def test_sanitize_chroot_elevation_removes_reinstalled_binaries_and_fails_closed(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        func = self._extract_function(inner, "sanitize_chroot_elevation")
+        with tempfile.TemporaryDirectory(prefix="zk-elev-", dir=TMP_BASE) as tmp:
+            copydir = Path(tmp) / "copydir"
+            script = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+{func}
+copydir={str(copydir)!r}
+mkdir -p "$copydir/usr/bin" "$copydir/etc/sudoers.d" "$copydir/build"
+for f in sudo sudoedit su doas pkexec run0 systemd-run; do
+    printf bin > "$copydir/usr/bin/$f"
+done
+printf cfg > "$copydir/etc/sudoers.d/builder-pacman"
+printf keep > "$copydir/usr/bin/runuser"
+sanitize_chroot_elevation "$copydir"
+for f in sudo sudoedit su doas pkexec run0 systemd-run; do
+    [ ! -e "$copydir/usr/bin/$f" ] || exit 11
+done
+[ ! -e "$copydir/etc/sudoers.d/builder-pacman" ] || exit 12
+[ -x "$copydir/usr/bin/runuser" ] || [ -e "$copydir/usr/bin/runuser" ] || exit 13
+# Simula que install_chroot_dependencies reinstala pkexec (polkit).
+printf bin > "$copydir/usr/bin/pkexec"
+printf cfg > "$copydir/etc/sudoers.d/builder-pacman"
+sanitize_chroot_elevation "$copydir"
+[ ! -e "$copydir/usr/bin/pkexec" ] || exit 14
+[ ! -e "$copydir/etc/sudoers.d/builder-pacman" ] || exit 15
+# Si un binario prohibido no se puede eliminar, debe fallar cerrado.
+mkdir "$copydir/usr/bin/pkexec"
+if ( sanitize_chroot_elevation "$copydir" ) 2>/dev/null; then
+    echo UNEXPECTED_SUCCESS
+    exit 16
+fi
+echo SANITIZE_OK
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], text=True, capture_output=True
+            )
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("SANITIZE_OK", result.stdout)
+
+    def test_finalize_output_permissions_uses_explicit_paths_and_fails_closed(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        func = self._extract_function(inner, "finalize_build_output_permissions")
+        self.assertNotIn("|| true", func)
+        with tempfile.TemporaryDirectory(prefix="zk-out-", dir=TMP_BASE) as tmp:
+            out = Path(tmp) / "out"
+            for sub in ("packages", "logs", "pkgmeta", "inputs"):
+                (out / sub).mkdir(parents=True)
+            (out / "inputs" / "config").write_text("ro\n", encoding="utf-8")
+            (out / "build-inputs.host.json").write_text("ro\n", encoding="utf-8")
+            (out / "arch-snapshot-verification.json").write_text("ro\n", encoding="utf-8")
+            root_files = [
+                "manifest.json",
+                "SHA256SUMS",
+                "manifest.sha256",
+                "build-inputs.json",
+                "build-inputs.sha256",
+                "arch-build-reference.json",
+                "NON-REPRODUCIBLE-EXPERIMENTAL.txt",
+            ]
+            for name in root_files:
+                (out / name).write_text("ok\n", encoding="utf-8")
+            log = Path(tmp) / "calls.log"
+            script = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+chown() {{ printf 'chown %s\\n' "$*" >> {str(log)!r}; }}
+chmod() {{ printf 'chmod %s\\n' "$*" >> {str(log)!r}; }}
+{func}
+BUILD_OUT={str(out)!r}
+HOST_UID=1234
+HOST_GID=5678
+finalize_build_output_permissions
+"""
+            result = subprocess.run(["bash", "-c", script], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            calls = log.read_text(encoding="utf-8")
+            for expected in ("packages", "logs", "pkgmeta", *root_files):
+                self.assertIn(f"{out}/{expected}", calls)
+            self.assertNotIn(f"{out}/inputs", calls)
+            self.assertNotIn(f"{out}/build-inputs.host.json", calls)
+            self.assertNotIn(f"{out}/arch-snapshot-verification.json", calls)
+            self.assertNotIn(f"chown -R 1234:5678 {out}\n", calls)
+            failing = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+chown() {{ return 1; }}
+chmod() {{ return 1; }}
+{func}
+BUILD_OUT={str(out)!r}
+HOST_UID=1234
+HOST_GID=5678
+finalize_build_output_permissions
+"""
+            result = subprocess.run(
+                ["bash", "-c", failing], text=True, capture_output=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+
 
 
 class RepoPinTests(unittest.TestCase):
