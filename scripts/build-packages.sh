@@ -66,7 +66,9 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          Imagen builder
+  ZANKOURIA_BUILDER_IMAGE          Imagen builder local (debe incluir python3;
+                                   archlinux:latest stock no lo trae: usar imagen
+                                   experimental derivada con python3, sin publicar)
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
   ZANKOURIA_PACKAGER               Packager de .PKGINFO (defecto dev)
 
@@ -134,11 +136,14 @@ if [ -n "$ONLY_PACKAGE" ]; then
 fi
 
 if [ -z "$ONLY_PACKAGE" ] || [ "$ONLY_PACKAGE" = "zankouria-keyring" ]; then
-    [ -f "$DEV_KEY" ] || die "Falta la clave pública de desarrollo $DEV_KEY (material dev, no producción)"
+    [ -f "$DEV_KEY" ] && [ ! -L "$DEV_KEY" ] && [ -s "$DEV_KEY" ] || \
+        die "Falta la clave pública de desarrollo regular, no vacía y no symlink $DEV_KEY (material dev, no producción)"
 fi
 
 DEV_KEY_SHA=""
-if [ -f "$DEV_KEY" ]; then
+if [ -e "$DEV_KEY" ]; then
+    [ -f "$DEV_KEY" ] && [ ! -L "$DEV_KEY" ] && [ -s "$DEV_KEY" ] || \
+        die "ZANKOURIA_DEV_KEY_FILE debe ser un archivo regular no vacío (no symlink): $DEV_KEY"
     DEV_KEY_SHA="$(sha256sum "$DEV_KEY" | awk '{print $1}')"
 fi
 
@@ -240,12 +245,14 @@ case "$MODE" in
         SNAPSHOT_DIR="$(cd "$SNAPSHOT_DIR" && pwd -P)"
         check_posix_fs "$SNAPSHOT_DIR" "El snapshot Arch"
         [ -n "$SNAPSHOT_LOCK" ] || die "Falta ZANKOURIA_ARCH_SNAPSHOT_LOCK (ruta al arch-snapshot.lock) en modo $MODE"
-        [ -f "$SNAPSHOT_LOCK" ] || die "Falta arch-snapshot.lock: $SNAPSHOT_LOCK"
+        [ -f "$SNAPSHOT_LOCK" ] && [ ! -L "$SNAPSHOT_LOCK" ] || \
+            die "Falta arch-snapshot.lock regular (no symlink): $SNAPSHOT_LOCK"
         SNAPSHOT_LOCK="$(cd "$(dirname "$SNAPSHOT_LOCK")" && pwd -P)/$(basename "$SNAPSHOT_LOCK")"
         if [ -z "$SNAPSHOT_CONF" ]; then
             SNAPSHOT_CONF="$SNAPSHOT_DIR/pacman.conf"
         fi
-        [ -f "$SNAPSHOT_CONF" ] || die "Falta pacman.conf de snapshot: $SNAPSHOT_CONF"
+        [ -f "$SNAPSHOT_CONF" ] && [ ! -L "$SNAPSHOT_CONF" ] || \
+            die "Falta pacman.conf de snapshot regular (no symlink): $SNAPSHOT_CONF"
         SNAPSHOT_CONF="$(cd "$(dirname "$SNAPSHOT_CONF")" && pwd -P)/$(basename "$SNAPSHOT_CONF")"
         [ -n "$TRUST_DOMAIN" ] || die "Falta ZANKOURIA_TRUST_DOMAIN en modo $MODE (zankouria-test|zankouria-production)"
         case "$TRUST_DOMAIN" in
@@ -921,8 +928,8 @@ if [ "$MODE" = "snapshot-experimental" ]; then
     fi
     [ -n "$VERIFY_BIN" ] || \
         die "El modo $MODE falla cerrado: falta el verificador 'verify-arch-snapshot' (tools/zk032/verify-arch-snapshot o ZANKOURIA_VERIFIER_PATH)"
-    [ -f "$VERIFY_BIN" ] && [ ! -d "$VERIFY_BIN" ] || \
-        die "El verificador no es un archivo regular: $VERIFY_BIN"
+    [ -f "$VERIFY_BIN" ] && [ ! -L "$VERIFY_BIN" ] && [ ! -d "$VERIFY_BIN" ] || \
+        die "El verificador no es un archivo regular (no symlink): $VERIFY_BIN"
     [ -x "$VERIFY_BIN" ] || die "El verificador no es ejecutable: $VERIFY_BIN"
     VERIFY_BIN="$(cd "$(dirname "$VERIFY_BIN")" && pwd -P)/$(basename "$VERIFY_BIN")"
     VERIFIER_SHA256="$(sha256sum "$VERIFY_BIN" | awk '{print $1}')"
@@ -963,6 +970,9 @@ fi
 
 command -v docker >/dev/null 2>&1 || die "Docker no está instalado"
 docker info >/dev/null 2>&1 || die "Docker no está disponible para el usuario actual"
+# Precondición: no se permite pull implícito de una imagen mutable en el build.
+docker image inspect "$IMAGE" >/dev/null 2>&1 || \
+    die "La imagen builder no está presente localmente: $IMAGE (se rechaza pull implícito; cárgala/fíjala antes del build)"
 BUILDER_IMAGE_DIGEST="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" 2>/dev/null | head -n1 || true)"
 BUILD_CONTEXT="${ZANKOURIA_BUILD_CONTEXT:-local}"
 if [ -n "${CI:-}" ] && [ "$BUILD_CONTEXT" = "local" ]; then
@@ -1021,11 +1031,15 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 # Staging exacto de inputs declarados: solo lo inventariado llega al contenedor.
+# git archive usa el árbol rastreado del commit fijado y excluye archivos
+# ignorados/no versionados (p. ej. __pycache__) que no forman parte de la fuente.
 INPUTS_DIR="$BUILD_PATH/inputs"
-mkdir -p "$INPUTS_DIR/sources" "$INPUTS_DIR/config"
-cp -a "$PKGS/." "$INPUTS_DIR/sources/zankouria-packages/"
-cp -a "$BRANDING/." "$INPUTS_DIR/sources/zankouria-branding/"
-rm -rf "$INPUTS_DIR/sources/zankouria-packages/.git" "$INPUTS_DIR/sources/zankouria-branding/.git"
+mkdir -p "$INPUTS_DIR/sources/zankouria-packages" \
+    "$INPUTS_DIR/sources/zankouria-branding" "$INPUTS_DIR/config"
+git -C "$PKGS" archive --format=tar HEAD | \
+    tar -xf - -C "$INPUTS_DIR/sources/zankouria-packages"
+git -C "$BRANDING" archive --format=tar HEAD | \
+    tar -xf - -C "$INPUTS_DIR/sources/zankouria-branding"
 install -m 0644 "$ROOT/dependencies.lock" "$INPUTS_DIR/config/dependencies.lock"
 if [ -f "$DEV_KEY" ]; then
     keyring_pkg_dir="$INPUTS_DIR/sources/zankouria-packages/packages/keyring/zankouria-keyring"
@@ -1317,8 +1331,26 @@ else
     SNAPSHOT_LOCK_IN_VALUE="/arch-snapshot.lock"
 fi
 
+# Contención del modo privilegiado: sin modo privilegiado ni dispositivos del host.
+# Allowlist explícita de capacidades necesarias para mkarchroot/arch-nspawn/
+# systemd-nspawn/btrfs; seccomp por defecto y no-new-privileges en el contenedor.
 docker_args=(
-    run --rm --name "$CONTAINER_NAME" --privileged
+    run --rm --name "$CONTAINER_NAME"
+    --cap-drop=ALL
+    --cap-add=CHOWN
+    --cap-add=DAC_OVERRIDE
+    --cap-add=FSETID
+    --cap-add=FOWNER
+    --cap-add=KILL
+    --cap-add=SETGID
+    --cap-add=SETUID
+    --cap-add=SETPCAP
+    --cap-add=SYS_CHROOT
+    --cap-add=SYS_ADMIN
+    --cap-add=MKNOD
+    --cap-add=SETFCAP
+    --security-opt=no-new-privileges=true
+    --cgroupns=private
 )
 if [ "$MODE" = "rolling-experimental" ]; then
     docker_args+=(--network host)
@@ -1327,8 +1359,10 @@ else
 fi
 docker_args+=(
     -v "$BUILD_PATH:/out"
+    -v "$INPUTS_DIR:/out/inputs:ro"
     -v "$INPUTS_DIR:/inputs:ro"
     -v "$HOST_INPUTS_MANIFEST:/build-inputs.host.json:ro"
+    -v "$HOST_INPUTS_MANIFEST:/out/build-inputs.host.json:ro"
     -v "$VOLUME:/var/tmp/zankouria-build"
     -v "$ROOT/scripts/build-packages-inner.sh:/usr/local/bin/zankouria-build-packages-inner.sh:ro"
     -v "$ROOT/scripts/build-inputs.py:/usr/local/bin/zankouria-build-inputs.py:ro"
@@ -1374,6 +1408,7 @@ if [ "$MODE" != "rolling-experimental" ]; then
     docker_args+=(-v "$SNAPSHOT_CONF:/arch-pacman.conf:ro")
     docker_args+=(-v "$SNAPSHOT_LOCK:/arch-snapshot.lock:ro")
     docker_args+=(-v "$SNAPSHOT_DIR:/arch-snapshot:ro")
+    docker_args+=(-v "$VERIFIER_REPORT:/out/arch-snapshot-verification.json:ro")
 fi
 
 # La caché compartida solo se permite en rolling experimental; snapshot-experimental

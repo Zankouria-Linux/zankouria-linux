@@ -17,9 +17,16 @@ Prototipo experimental del verificador offline de snapshots Arch:
 Documentacion completa, contrato y propuesta de integracion:
 `docs/ZK032_VERIFIER_PROTOTYPE.md`.
 
-Pruebas:
+Pruebas (requieren `gpg` y un snapshot demo experimental; si no existe, las
+pruebas de integracion se omiten explicitamente y no simulan exito):
 
 ```text
-ZK032_DEMO_SNAPSHOT=/tmp/opencode/d-snapshot-demo/snapshot \
+ZK032_DEMO_SNAPSHOT=/ruta/al/fixture/d-snapshot-demo/snapshot \
   python3 -m unittest discover -s tests/zk032 -v
 ```
+
+El fixture reconstruido por el ciclo `post-approval-consolidation-2026-12-16`
+se documenta en `docs/ZK032_VERIFIER_PROTOTYPE.md` (bytes exactos de
+archive.archlinux.org verificados contra el manifiesto/checksums de la demo;
+no se versiona en Git). Las pruebas nuevas incluyen compatibilidad con el
+parser/validador estricto `tools/snapshot-contract/validate_snapshot_report.py`.

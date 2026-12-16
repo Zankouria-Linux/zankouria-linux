@@ -82,7 +82,9 @@ printf 'ARGV:' >> "$log"; printf ' %s' "$@" >> "$log"; printf '\\n' >> "$log"
 for a in "$@"; do printf 'ARG:%s\\n' "$a" >> "$log"; done
 case "${{1:-}}" in
     info) exit 0 ;;
-    image) printf '%s\\n' "${{FAKE_DOCKER_DIGEST:-{IMAGE_DIGEST}}}"; exit 0 ;;
+    image)
+        if [ "${{FAKE_DOCKER_IMAGE_FAIL:-0}}" = "1" ]; then exit 1; fi
+        printf '%s\\n' "${{FAKE_DOCKER_DIGEST:-{IMAGE_DIGEST}}}"; exit 0 ;;
     volume) exit 0 ;;
     rm) exit 0 ;;
     run)
@@ -780,6 +782,71 @@ class BuildContractTests(unittest.TestCase):
         self.assertIn("verifier", kinds)
         self.assertIn("verifier_pin", kinds)
 
+    def test_container_isolation_profile_replaces_privileged(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"FAKE_DOCKER_RUN_RC": "1"})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.h.assert_docker_started(result, "perfil de aislamiento")
+        text = self.h.docker_text
+        self.assertNotIn("--privileged", text)
+        self.assertNotIn("--device", text)
+        self.assertIn("--cap-drop=ALL", text)
+        for cap in (
+            "CHOWN", "DAC_OVERRIDE", "FSETID", "FOWNER", "KILL", "SETGID",
+            "SETUID", "SETPCAP", "SYS_CHROOT", "SYS_ADMIN", "MKNOD", "SETFCAP",
+        ):
+            self.assertIn(f"--cap-add={cap}", text)
+        self.assertIn("--security-opt=no-new-privileges=true", text)
+        self.assertIn("--cgroupns=private", text)
+        build_dir = next((self.h.root / "out" / "builds").iterdir())
+        self.assertIn(f"{build_dir / 'inputs'}:/out/inputs:ro", text)
+        self.assertIn(
+            f"{build_dir / 'build-inputs.host.json'}:/out/build-inputs.host.json:ro",
+            text,
+        )
+        self.assertIn(
+            f"{build_dir / 'arch-snapshot-verification.json'}:/out/arch-snapshot-verification.json:ro",
+            text,
+        )
+
+    def test_missing_local_builder_image_rejected_no_implicit_pull(self):
+        self.h.make_snapshot()
+        result = self.h.run(extra={"FAKE_DOCKER_IMAGE_FAIL": "1"})
+        self._assert_negative(result, "no está presente localmente", "imagen ausente")
+
+    def test_dependencies_lock_rejects_non_official_repository_urls(self):
+        self.h.make_snapshot()
+        lock_path = self.h.root / "dependencies.lock"
+        text = lock_path.read_text(encoding="utf-8")
+        lock_path.write_text(
+            text.replace(
+                "https://github.com/Zankouria-Linux/zankouria-packages.git",
+                "https://github.com/attacker/zankouria-packages.git",
+            ),
+            encoding="utf-8",
+        )
+        result = self.h.run()
+        self._assert_negative(result, "URL no permitida", "url no confiable")
+
+    def test_dev_key_symlink_rejected(self):
+        self.h.make_snapshot()
+        key = self.h.root / "out" / "zankouria-dev-key.gpg"
+        real = self.h.root / "real-dev-key.gpg"
+        real.write_bytes(b"real-key")
+        key.unlink()
+        key.symlink_to(real)
+        result = self.h.run()
+        self._assert_negative(result, "symlink", "dev key symlink")
+
+    def test_snapshot_lock_symlink_rejected(self):
+        self.h.make_snapshot()
+        real = self.h.root / "real-arch-snapshot.lock"
+        real.write_bytes(self.h.lock.read_bytes())
+        self.h.lock.unlink()
+        self.h.lock.symlink_to(real)
+        result = self.h.run()
+        self._assert_negative(result, "symlink", "snapshot lock symlink")
+
     def test_snapshot_authenticated_legacy_alias_maps_to_experimental(self):
         self.h.make_snapshot()
         result = self.h.run(mode="snapshot-authenticated", extra={"FAKE_DOCKER_RUN_RC": "1"})
@@ -1004,6 +1071,14 @@ class BuildContractTests(unittest.TestCase):
             if p.is_file()
         )
         self.assertEqual(sorted(entries), actual)
+        self.assertFalse(
+            any("__pycache__" in path or path.endswith(".pyc") for path in entries),
+            "el staging no debe incluir artefactos ignorados/__pycache__",
+        )
+        self.assertFalse(
+            any("/.git/" in path or path.startswith(".git/") for path in entries),
+            "el staging no debe incluir metadatos .git",
+        )
         self.assertEqual(manifest["external_inputs"]["snapshot"]["arch_snapshot_id"], SNAPSHOT_ID)
         self.assertEqual(
             manifest["external_inputs"]["snapshot"]["lock_sha256"],
@@ -1192,6 +1267,67 @@ class BuildContractTests(unittest.TestCase):
         self.h.make_snapshot()
         result = self.h.run(extra={"ZANKOURIA_TRUST_DOMAIN": ""})
         self._assert_negative(result, "ZANKOURIA_TRUST_DOMAIN", "dominio ausente")
+
+    def test_snapshot_eval_block_imports_os_and_uses_original_conf_hash(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        call_start = inner.index('if ! snapshot_eval="$(python3 - \\')
+        block_start = inner.index("<<'PY'\n", call_start) + len("<<'PY'\n")
+        block_end = inner.index("\nPY\n)", block_start)
+        block = inner[block_start:block_end] + "\n"
+        harness = Harness()
+        try:
+            harness.make_snapshot()
+            conf = harness.conf
+            self.assertNotIn("NoExtract", conf.read_text(encoding="utf-8"))
+            lock_sha = sha256_bytes(harness.lock.read_bytes())
+            conf_sha = sha256_bytes(conf.read_bytes())
+            manifest_sha = sha256_bytes(
+                (harness.snapshot / "ARCH-SNAPSHOT.json").read_bytes()
+            )
+            checksums_sha = sha256_bytes(
+                (harness.snapshot / "checksums.sha256").read_bytes()
+            )
+            args = [
+                str(harness.lock),
+                str(harness.lock),
+                str(conf),
+                str(conf),
+                str(harness.snapshot),
+                str(harness.snapshot),
+                str(harness.snapshot / "ARCH-SNAPSHOT.json"),
+                str(harness.snapshot / "checksums.sha256"),
+                SNAPSHOT_ID,
+                "zankouria-test",
+                lock_sha,
+                conf_sha,
+                manifest_sha,
+                checksums_sha,
+            ]
+
+            def run_block():
+                return subprocess.run(
+                    ["python3", "-", *args],
+                    input=block,
+                    text=True,
+                    capture_output=True,
+                )
+
+            result = run_block()
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("LOCK_TRUST_DOMAIN=zankouria-test", result.stdout)
+            conf.write_text(
+                conf.read_text(encoding="utf-8")
+                + "\nNoExtract = etc/pacman.conf etc/pacman.d/mirrorlist\n",
+                encoding="utf-8",
+            )
+            result = run_block()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "pacman.conf cambió entre la validación del host y el contenedor",
+                result.stderr,
+            )
+        finally:
+            harness.close()
 
     def test_trust_domain_unknown_fails(self):
         self.h.make_snapshot()
@@ -1542,8 +1678,47 @@ class BuildContractTests(unittest.TestCase):
             "arch-nspawn-makepkg-nonroot-sin-flags-de-omision",
             "BUILD_OUT=\"/out\"",
             "BUILD_INPUTS_MANIFEST=\"/build-inputs.host.json\"",
+            "verify_container_isolation",
+            "CapEff",
+            "CapBnd",
+            "NoNewPrivs",
+            "Seccomp",
+            "Dispositivo de carácter no permitido en /dev",
+            "dispositivos de bloque del host",
+            "set_cgroup_rw",
+            "cgroup2-rw-private",
+            "PACMAN_AUTH=(/bin/false)",
+            "binario de elevación en chroot",
+            "/usr/bin/doas",
+            "/usr/bin/systemd-run",
+            "runuser -u builder -- env -i",
+            "container_isolation_profile=cap-drop-all-explicit-caps-default-seccomp-no-new-privileges",
+            "command -v python3",
+            "no incluye python3",
+            "MAKEPKG_HELP_OUTPUT",
+            "grep -F -- '--verifysource'",
+            "\"$PACMAN_CONF_SRC\" \"$INPUTS_DIR/config/pacman.conf\"",
+            "effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA",
+            "No se pudo fijar NoExtract",
+            "sanitize_chroot_elevation",
+            "finalize_build_output_permissions",
+            "$BUILD_OUT/manifest.json",
+            "$BUILD_OUT/build-inputs.json",
+            "$BUILD_OUT/arch-build-reference.json",
         ):
             self.assertIn(needle, inner, needle)
+        self.assertGreaterEqual(inner.count('sanitize_chroot_elevation "$copydir"'), 2)
+        self.assertNotIn('chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT"', inner)
+        self.assertNotIn('chmod -R go-w "$BUILD_OUT"', inner)
+        prepare_idx = inner.index('prepare_chroot_copy "$copydir"')
+        deps_idx = inner.index('install_chroot_dependencies "$copydir" "$pkg_dir" "$name"')
+        sanitize_after_deps = inner.index('sanitize_chroot_elevation "$copydir"', deps_idx)
+        build_idx = inner.index('arch-nspawn "$copydir" --no-new-privileges=yes', deps_idx)
+        self.assertLess(prepare_idx, deps_idx)
+        self.assertLess(deps_idx, sanitize_after_deps)
+        self.assertLess(sanitize_after_deps, build_idx)
+        self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
+        self.assertNotIn("bash -c 'source ./PKGBUILD", inner)
         self.assertNotIn("NOPASSWD", inner)
         # The old inconsistent mode names must not remain accepted.
         self.assertNotIn("snapshot-lock-shape-validated", inner)
@@ -1560,6 +1735,9 @@ class BuildContractTests(unittest.TestCase):
         self.assertNotIn("-v \"$OUT:/out\"", host)
         self.assertIn("build-inputs.host.json", host)
         self.assertIn("verify-final", host)
+        self.assertNotIn(" --privileged", host)
+        self.assertIn("git -C \"$PKGS\" archive --format=tar HEAD", host)
+        self.assertIn("https://github.com/Zankouria-Linux/zankouria-packages.git", (SCRIPTS / "fetch-dependencies.sh").read_text(encoding="utf-8"))
         result = subprocess.run(["bash", "-n", str(SCRIPTS / "build-packages-inner.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -1569,12 +1747,22 @@ class BuildInputsHelperTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="zkbi-", dir=TMP_BASE)
         self.root = Path(self._tmp.name)
         self.inputs = self.root / "inputs"
-        (self.inputs / "sources" / "pkg").mkdir(parents=True)
+        (self.inputs / "sources" / "zankouria-packages" / "pkg").mkdir(parents=True)
         (self.inputs / "config").mkdir(parents=True)
-        (self.inputs / "sources" / "pkg" / "PKGBUILD").write_text("pkgname=x\n", encoding="utf-8")
-        (self.inputs / "sources" / "pkg" / "foo.tar.gz").write_bytes(b"tarball")
-        (self.inputs / "sources" / "pkg" / "fix.patch").write_text("---\n", encoding="utf-8")
+        (self.inputs / "sources" / "zankouria-packages" / "pkg" / "PKGBUILD").write_text("pkgname=x\n", encoding="utf-8")
+        (self.inputs / "sources" / "zankouria-packages" / "pkg" / "foo.tar.gz").write_bytes(b"tarball")
+        (self.inputs / "sources" / "zankouria-packages" / "pkg" / "fix.patch").write_text("---\n", encoding="utf-8")
         (self.inputs / "config" / "dependencies.lock").write_text("A=1\n", encoding="utf-8")
+        snapshot_configs = {
+            "config/arch-snapshot.lock": "{}\n",
+            "config/pacman.conf": "[options]\n",
+            "config/verify-arch-snapshot.sha256": "a" * 64 + "\n",
+            "verifier/verify-arch-snapshot": "#!/usr/bin/env bash\nexit 0\n",
+        }
+        for rel, data in snapshot_configs.items():
+            path = self.inputs / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(data, encoding="utf-8")
         self.manifest = self.root / "build-inputs.json"
         self.env = os.environ.copy()
         self.env.update(
@@ -1647,14 +1835,14 @@ class BuildInputsHelperTests(unittest.TestCase):
         self.assertIn("source_archive", kinds)
         self.assertIn("patch", kinds)
         self.assertEqual(self._verify().returncode, 0)
-        target = self.inputs / "sources" / "pkg" / "foo.tar.gz"
+        target = self.inputs / "sources" / "zankouria-packages" / "pkg" / "foo.tar.gz"
         original = target.read_bytes()
         target.unlink()
         result = self._verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("input faltante", result.stderr)
         target.write_bytes(original)
-        extra = self.inputs / "sources" / "pkg" / "extra.txt"
+        extra = self.inputs / "sources" / "zankouria-packages" / "pkg" / "extra.txt"
         extra.write_text("extra", encoding="utf-8")
         result = self._verify()
         self.assertNotEqual(result.returncode, 0)
@@ -1665,7 +1853,7 @@ class BuildInputsHelperTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("input alterado", result.stderr)
         target.write_bytes(original)
-        symlink = self.inputs / "sources" / "pkg" / "link"
+        symlink = self.inputs / "sources" / "zankouria-packages" / "pkg" / "link"
         symlink.symlink_to("PKGBUILD")
         result = self._verify()
         self.assertNotEqual(result.returncode, 0)
@@ -1673,7 +1861,7 @@ class BuildInputsHelperTests(unittest.TestCase):
 
     def test_verify_tree_staging_and_manifest_hash(self):
         tree = self.root / "staged-tree"
-        shutil.copytree(self.inputs / "sources" / "pkg", tree)
+        shutil.copytree(self.inputs / "sources" / "zankouria-packages" / "pkg", tree)
         base = [
             "python3",
             str(SCRIPTS / "build-inputs.py"),
@@ -1681,7 +1869,7 @@ class BuildInputsHelperTests(unittest.TestCase):
             "--manifest",
             str(self.manifest),
             "--prefix",
-            "sources/pkg",
+            "sources/zankouria-packages/pkg",
             "--dir",
             str(tree),
         ]
@@ -1792,6 +1980,100 @@ class BuildInputsHelperTests(unittest.TestCase):
         )
         self.assertNotEqual(no_overwrite.returncode, 0)
         self.assertIn("sobrescribir", no_overwrite.stderr)
+
+    def test_unknown_input_path_and_kind_rejected(self):
+        extra = self.inputs / "evil.txt"
+        extra.write_text("evil\n", encoding="utf-8")
+        out = self.root / "evil.json"
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "create",
+                "--inputs",
+                str(self.inputs),
+                "--output",
+                str(out),
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input no declarado", result.stderr)
+        extra.unlink()
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        for entry in manifest["inputs"]:
+            if entry["path"].endswith("/PKGBUILD"):
+                entry["kind"] = "source_file"
+        tampered = self.root / "tampered-manifest.json"
+        tampered.write_text(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        digest = sha256_bytes(tampered.read_bytes())
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "verify",
+                "--inputs",
+                str(self.inputs),
+                "--manifest",
+                str(tampered),
+                "--expected-sha256",
+                digest,
+            ],
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("kind", result.stderr)
+
+    def test_snapshot_and_rolling_input_sets_enforced(self):
+        missing_tree = self.root / "missing-snapshot-inputs"
+        shutil.copytree(self.inputs, missing_tree)
+        (missing_tree / "config" / "pacman.conf").unlink()
+        out = self.root / "missing.json"
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "create",
+                "--inputs",
+                str(missing_tree),
+                "--output",
+                str(out),
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("faltan inputs de snapshot", result.stderr)
+
+        rolling_env = {
+            key: value
+            for key, value in self.env.items()
+            if not key.startswith("ZK_BI_SNAPSHOT") and not key.startswith("ZK_BI_VERIFIER")
+        }
+        rolling_env["ZK_BI_MODE"] = "rolling-experimental"
+        result = subprocess.run(
+            [
+                "python3",
+                str(SCRIPTS / "build-inputs.py"),
+                "create",
+                "--inputs",
+                str(self.inputs),
+                "--output",
+                str(out),
+            ],
+            env=rolling_env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no admite inputs de snapshot", result.stderr)
 
 
 class EffectivePacmanCheckerTests(unittest.TestCase):
@@ -1923,10 +2205,22 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         result = self._run(
             self.effective_output(
-                cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/core", "/arch-snapshot/repos/extra"),
+                cachedirs=(
+                    "/var/cache/pacman/pkg",
+                    "/arch-snapshot/repos",
+                    "/arch-snapshot/repos/core",
+                    "/arch-snapshot/repos/extra",
+                ),
                 include_zankouria=True,
             ),
             self.source_conf(include_zankouria=True),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        result = self._run(
+            self.effective_output(
+                cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/")
+            ),
+            self.source_conf(),
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         rolling_source = self.source_conf().replace(
@@ -1972,6 +2266,16 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
                 "CacheDir adicional",
             ),
             (
+                self.effective_output(cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot")),
+                "CacheDir adicional",
+            ),
+            (
+                self.effective_output(
+                    cachedirs=("/var/cache/pacman/pkg", "/arch-snapshot/repos/../escape")
+                ),
+                "CacheDir adicional",
+            ),
+            (
                 self.effective_output(extra_repo=False),
                 "falta repositorio requerido [extra]",
             ),
@@ -2001,12 +2305,146 @@ class EffectivePacmanCheckerTests(unittest.TestCase):
         self.assertIn("Include", result.stderr)
 
 
+class BuilderShellRegressionTests(unittest.TestCase):
+    @staticmethod
+    def _extract_function(inner: str, name: str) -> str:
+        start = inner.index(f"{name}() {{")
+        end = inner.index("\n}\n", start) + 3
+        return inner[start:end]
+
+    def test_makepkg_help_check_is_pipefail_sigpipe_safe(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        self.assertNotIn("makepkg --help 2>/dev/null | grep -q", inner)
+        script = r"""
+set -euo pipefail
+makepkg() {
+    printf '%s\n' 'Usage: makepkg [options]'
+    printf '%s\n' '  --verifysource  Verify sources'
+    i=0
+    while [ "$i" -lt 20000 ]; do
+        printf 'filler line %s\n' "$i"
+        i=$((i + 1))
+    done
+}
+if ! MAKEPKG_HELP_OUTPUT="$(makepkg --help 2>/dev/null)"; then exit 2; fi
+grep -F -- '--verifysource' <<< "$MAKEPKG_HELP_OUTPUT" >/dev/null || exit 3
+exit 0
+"""
+        result = subprocess.run(["bash", "-c", script], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        missing = script.replace("--verifysource  Verify sources", "--other-flag")
+        result = subprocess.run(["bash", "-c", missing], text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_sanitize_chroot_elevation_removes_reinstalled_binaries_and_fails_closed(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        func = self._extract_function(inner, "sanitize_chroot_elevation")
+        with tempfile.TemporaryDirectory(prefix="zk-elev-", dir=TMP_BASE) as tmp:
+            copydir = Path(tmp) / "copydir"
+            script = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+{func}
+copydir={str(copydir)!r}
+mkdir -p "$copydir/usr/bin" "$copydir/etc/sudoers.d" "$copydir/build"
+for f in sudo sudoedit su doas pkexec run0 systemd-run; do
+    printf bin > "$copydir/usr/bin/$f"
+done
+printf cfg > "$copydir/etc/sudoers.d/builder-pacman"
+printf keep > "$copydir/usr/bin/runuser"
+sanitize_chroot_elevation "$copydir"
+for f in sudo sudoedit su doas pkexec run0 systemd-run; do
+    [ ! -e "$copydir/usr/bin/$f" ] || exit 11
+done
+[ ! -e "$copydir/etc/sudoers.d/builder-pacman" ] || exit 12
+[ -x "$copydir/usr/bin/runuser" ] || [ -e "$copydir/usr/bin/runuser" ] || exit 13
+# Simula que install_chroot_dependencies reinstala pkexec (polkit).
+printf bin > "$copydir/usr/bin/pkexec"
+printf cfg > "$copydir/etc/sudoers.d/builder-pacman"
+sanitize_chroot_elevation "$copydir"
+[ ! -e "$copydir/usr/bin/pkexec" ] || exit 14
+[ ! -e "$copydir/etc/sudoers.d/builder-pacman" ] || exit 15
+# Si un binario prohibido no se puede eliminar, debe fallar cerrado.
+mkdir "$copydir/usr/bin/pkexec"
+if ( sanitize_chroot_elevation "$copydir" ) 2>/dev/null; then
+    echo UNEXPECTED_SUCCESS
+    exit 16
+fi
+echo SANITIZE_OK
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], text=True, capture_output=True
+            )
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("SANITIZE_OK", result.stdout)
+
+    def test_finalize_output_permissions_uses_explicit_paths_and_fails_closed(self):
+        inner = (SCRIPTS / "build-packages-inner.sh").read_text(encoding="utf-8")
+        func = self._extract_function(inner, "finalize_build_output_permissions")
+        self.assertNotIn("|| true", func)
+        with tempfile.TemporaryDirectory(prefix="zk-out-", dir=TMP_BASE) as tmp:
+            out = Path(tmp) / "out"
+            for sub in ("packages", "logs", "pkgmeta", "inputs"):
+                (out / sub).mkdir(parents=True)
+            (out / "inputs" / "config").write_text("ro\n", encoding="utf-8")
+            (out / "build-inputs.host.json").write_text("ro\n", encoding="utf-8")
+            (out / "arch-snapshot-verification.json").write_text("ro\n", encoding="utf-8")
+            root_files = [
+                "manifest.json",
+                "SHA256SUMS",
+                "manifest.sha256",
+                "build-inputs.json",
+                "build-inputs.sha256",
+                "arch-build-reference.json",
+                "NON-REPRODUCIBLE-EXPERIMENTAL.txt",
+            ]
+            for name in root_files:
+                (out / name).write_text("ok\n", encoding="utf-8")
+            log = Path(tmp) / "calls.log"
+            script = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+chown() {{ printf 'chown %s\\n' "$*" >> {str(log)!r}; }}
+chmod() {{ printf 'chmod %s\\n' "$*" >> {str(log)!r}; }}
+{func}
+BUILD_OUT={str(out)!r}
+HOST_UID=1234
+HOST_GID=5678
+finalize_build_output_permissions
+"""
+            result = subprocess.run(["bash", "-c", script], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            calls = log.read_text(encoding="utf-8")
+            for expected in ("packages", "logs", "pkgmeta", *root_files):
+                self.assertIn(f"{out}/{expected}", calls)
+            self.assertNotIn(f"{out}/inputs", calls)
+            self.assertNotIn(f"{out}/build-inputs.host.json", calls)
+            self.assertNotIn(f"{out}/arch-snapshot-verification.json", calls)
+            self.assertNotIn(f"chown -R 1234:5678 {out}\n", calls)
+            failing = f"""
+set -euo pipefail
+die() {{ echo "STOP: $*" >&2; exit 1; }}
+chown() {{ return 1; }}
+chmod() {{ return 1; }}
+{func}
+BUILD_OUT={str(out)!r}
+HOST_UID=1234
+HOST_GID=5678
+finalize_build_output_permissions
+"""
+            result = subprocess.run(
+                ["bash", "-c", failing], text=True, capture_output=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+
+
+
 class RepoPinTests(unittest.TestCase):
     def test_repo_verifier_pin_is_final_agent3_hash(self):
         pin = (ROOT / "config" / "verify-arch-snapshot.sha256").read_text(encoding="utf-8")
         self.assertEqual(
             pin,
-            "5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928\n",
+            "206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8\n",
         )
 
 

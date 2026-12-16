@@ -52,7 +52,8 @@ jobs:
       - name: Validar scripts, PKGBUILDs y pruebas unitarias (CI no-release)
         run: |
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make validate"
-      - name: Pruebas unitarias (CI no-release)
+      # make test = test-unit + test-contracts (build-contract, snapshot-contract, zk032, ci)
+      - name: Suites unitarias y de contrato/verificador (CI no-release)
         run: |
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE' && make test"
       - name: Cobertura (CI no-release)

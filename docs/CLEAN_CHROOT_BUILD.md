@@ -45,9 +45,31 @@ Reglas explícitas:
 - `release-candidate` y `production-release` (y el alias `release-production`)
   fallan cerrado con mensaje explícito que menciona ZK-030 y ZK-007. Ningún
   `release_ready=false` ni reporte experimental puede autorizar producción.
-- El contenedor se ejecuta con `--privileged` porque `mkarchroot` y
-  `arch-nspawn` necesitan mounts y namespaces; no se presenta como aislamiento
-  de release.
+- El contenedor ya **no** usa `--privileged`: se ejecuta con `--cap-drop=ALL`
+  y una allowlist explícita de 12 capacidades (`CHOWN`, `DAC_OVERRIDE`,
+  `FSETID`, `FOWNER`, `KILL`, `SETGID`, `SETUID`, `SETPCAP`, `SYS_CHROOT`,
+  `SYS_ADMIN`, `MKNOD`, `SETFCAP`), `--security-opt=no-new-privileges=true`,
+  seccomp por defecto de Docker, `--cgroupns=private` y sin `--device`.
+  `mkarchroot`/`arch-nspawn` necesitan `SYS_ADMIN` y remontar
+  `/sys/fs/cgroup` en lectura/escritura dentro del cgroup namespace privado
+  (lo hace el inner y falla cerrado si no puede). El contenedor root sigue en
+  la TCB del builder y no se presenta como frontera de seguridad de release.
+- La imagen builder debe existir localmente (`docker image inspect` previo);
+  se rechaza el pull implícito de una imagen mutable. La imagen debe incluir
+  `python3` en el arranque: el inner lo comprueba con un preflight explícito
+  antes de cualquier uso de Python, y falla cerrado indicando que
+  `archlinux:latest` stock no es suficiente. Se requiere una imagen builder
+  experimental con `python3` (p. ej. derivada localmente del snapshot, sin
+  publicar; o una imagen que añada `python3` de forma controlada). Solo se
+  aceptan las URLs de `zankouria-packages` y `zankouria-branding` fijadas en
+  `dependencies.lock`; clave dev, lock, `pacman.conf` y verificador deben ser
+  archivos regulares (no symlinks). El staging copia únicamente el árbol
+  rastreado del commit fijado con `git archive --format=tar HEAD`, excluyendo
+  archivos ignorados/no versionados.
+- `build-inputs.py` aplica una allowlist cerrada de rutas y `kind` por modo:
+  rechaza entradas no declaradas, `kind` incoherente, configs de snapshot en
+  rolling o configs obligatorias ausentes en snapshot; la clave dev solo se
+  admite en la ruta declarada del paquete `zankouria-keyring`.
 
 ## Verificador: contrato experimental común v1 y pin
 
@@ -57,10 +79,9 @@ El builder resuelve el ejecutable en este orden:
 `PATH`. Exige archivo regular y ejecutable. Calcula su SHA-256 de forma
 independiente y lo compara con el pin versionado `config/verify-arch-snapshot.sha256`
 (una línea con 64 hex; ausencia, vacío, placeholder, múltiples líneas o
-discrepancia = fallo cerrado antes de invocar el verificador). El pin final es
-el SHA-256 verificado del script de Agente 3 en
-`25ae51c741baf507b2db1bdbde7f4cdc8f2af842`:
-`5a789dc07e98b82c53b546734b77ea4aaa24408de8a2e02a28ab3770ec611928`.
+discrepancia = fallo cerrado antes de invocar el verificador). El pin actualizado corresponde al SHA-256 verificado del script endurecido
+por Agente 5 en `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`:
+`206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`.
 No se usa auto-hash circular ni el JSON del reporte como pin.
 
 Invocación en `snapshot-experimental` (job experimental explícito):
@@ -238,6 +259,12 @@ inputs antes y después del build; un cambio registra
 El inner escucha el `pacman.conf` montado, valida su hash y la visibilidad de
 repos, y tras `mkarchroot`:
 
+0. Valida el hash del `pacman.conf` original montado y del staging contra
+   `SNAPSHOT_CONF_SHA256` antes de derivar la copia efectiva en
+   `$WORK/pacman.conf`; la derivación (añadir `NoExtract` si falta y el
+   endurecimiento rolling) se registra con hash efectivo separado
+   (`effective_pacman_conf_sha256`) y no se compara contra el hash original del
+   snapshot. Alteraciones del original o del staging siguen fallando cerrado.
 1. copia el `pacman.conf` al chroot, conserva el keyring fijado y ejecuta
    `arch-nspawn "$CHROOT_ROOT" pacman-conf` para capturar la configuración
    efectiva real del chroot (`logs/effective-pacman-conf.txt`);
@@ -297,12 +324,16 @@ opción para quitarlo; por eso **no se usa `makechrootpkg`** en el camino de
 construcción. En su lugar, el inner crea una copia limpia del chroot por paquete
 (`cp -a --reflink=auto`), añade el usuario no root `builder` con UID/GID interno
 distinto del host (default `65532:65532`), configura `/etc/makepkg.conf` de la
-copia, elimina los binarios `sudo`/`sudoedit`/`su` de la copia y no crea
-sudoers para `builder`. Las dependencias declaradas en `.SRCINFO` (`depends`,
-`makedepends`, `checkdepends`) se obtienen con `makepkg --printsrcinfo` como
-`builder` no root, se validan con una lista blanca de caracteres de paquete y
-se preinstalan como root en la copia del chroot con `pacman -Sy --noconfirm
---needed` antes de ejecutar el código de build del PKGBUILD. Después se ejecuta:
+copia, elimina los binarios `sudo`/`sudoedit`/`su`/`doas`/`pkexec`/`run0`/
+`systemd-run` de la copia y no crea sudoers para `builder`. Las dependencias
+declaradas en `.SRCINFO` (`depends`, `makedepends`, `checkdepends`) se obtienen
+con `makepkg --printsrcinfo` como `builder` no root, se validan con una lista
+blanca de caracteres de paquete y se preinstalan como root en la copia del
+chroot con `pacman -Sy --noconfirm --needed` antes de ejecutar el código de
+build del PKGBUILD; si esas dependencias reinstalan binarios de elevación (por
+ejemplo `polkit` instala `/usr/bin/pkexec`), la limpieza se repite de forma
+centralizada inmediatamente después de preinstalar dependencias y antes de
+invocar `/chrootbuild`. Después se ejecuta:
 
 ```bash
 arch-nspawn "$copydir" --no-new-privileges=yes \
@@ -336,39 +367,67 @@ error temprano antes de crear la copia del chroot.
   (`-v "$BUILD_PATH:/out"`), no todo `out/`: no se exponen otros builds,
   `out/packages` previos, reportes de otros builds ni el árbol completo del
   workspace. `/inputs`, `/build-inputs.host.json`, snapshot, lock y
-  `pacman.conf` se montan además `:ro`.
+  `pacman.conf` se montan además `:ro`; el montaje reescribe además
+  `/out/inputs`, `/out/build-inputs.host.json` y
+  `/out/arch-snapshot-verification.json` como `:ro` para que la vista
+  escribible de `/out` no permita alterar los inputs ni el reporte del
+  verificador.
 - El usuario `builder` dentro del contenedor/chroot usa UID/GID interno
   `65532:65532` (configurable por `ZANKOURIA_INNER_BUILDER_UID/GID`, validado
   distinto de 0 y distinto de `HOST_UID/HOST_GID`). `HOST_UID/HOST_GID` se
   conservan solo para el `chown` final de artefactos a nombre del usuario host.
   El host crea `$BUILD_PATH` con `umask 022`/`chmod 0755` y `inputs` sin bits de
   escritura de grupo/otros; el inner escribe `/out` como root en el contenedor
-  (ruta exacta del build), hace `chown -R "$HOST_UID:$HOST_GID"` y
-  `chmod -R go-w` al persistir/salir. Un proceso con UID `65532` no puede
+  (ruta exacta del build). Al persistir, `finalize_build_output_permissions`
+  ajusta ownership `HOST_UID:HOST_GID` y `go-w` **solo** a las rutas
+  escribibles: `packages/`, `logs/`, `pkgmeta/` y los archivos raíz
+  `manifest.json`, `SHA256SUMS`, `manifest.sha256`, `build-inputs.json`,
+  `build-inputs.sha256`, `arch-build-reference.json` y
+  `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; no recorre `/out/inputs`,
+  `/out/build-inputs.host.json` ni `/out/arch-snapshot-verification.json`, que
+  permanecen como montajes `:ro`. Un proceso con UID `65532` no puede
   escribir `/out`, otros builds, `out/packages` ni el manifiesto host, aunque
   escape del chroot.
-- Se eliminan los binarios `sudo`/`sudoedit`/`su` de la copia del chroot y no
-  se crea sudoers para `builder`; las dependencias se preinstalan como root
-  antes de lanzar el `makepkg` no root. `makepkg` puede avisar de que usaría
-  `su` si faltara alguna dependencia, pero `su` no existe en la copia y
-  `--no-new-privileges=yes` impide elevación setuid: si faltara una
-  dependencia, `--syncdeps` falla cerrado. El `arch-nspawn` del build usa
-  `--no-new-privileges=yes` para que binarios setuid no eleven privilegios
-  dentro del chroot. Un PKGBUILD no confiable sigue ejecutándose como `builder`
-  (no root) en un chroot sin `sudo` y sin acceso al `/out` del contenedor.
-- **`--privileged` residual:** `mkarchroot`/`arch-nspawn`/`systemd-nspawn`
-  requieren montajes, namespaces, cgroups y dispositivos dentro del contenedor
-  Docker; no se validó en este ciclo un conjunto mínimo de
-  `--cap-add/--device/--security-opt` equivalentes, por lo que se mantiene
-  `--privileged` y se documenta como límite de confianza. El contenedor root
-  sigue en la TCB del builder; un PKGBUILD no confiable no debe considerarse
-  aislado frente a una vulnerabilidad del kernel/container runtime. No se
-  declara release ni frontera de seguridad.
+- El PKGBUILD se valida con `verify-tree`, se deja read-only
+  (`chmod -R a-w`) y se evalúa **como `builder` no root** (antes se hacía
+  `source ./PKGBUILD` como root en el contenedor); la evaluación usa entorno
+  saneado (`env -i`) y `--noprofile --norc`.
+- Se eliminan los binarios `sudo`/`sudoedit`/`su`/`doas`/`pkexec`/`run0`/
+  `systemd-run` de la copia del chroot y no se crea sudoers para `builder`; la
+  limpieza/verificación está centralizada en `sanitize_chroot_elevation`, se
+  ejecuta al preparar la copia, **de nuevo después de instalar dependencias**
+  (polkit/KDE pueden reinstalar `pkexec`) y otra vez al inicio de
+  `chrootdeps`/`chrootbuild`. `/etc/makepkg.conf` de la copia fija
+  `PACMAN_AUTH=(/bin/false)` para que `--syncdeps` no pueda elevar privilegios
+  por `sudo`/`su`/`doas`; las dependencias se preinstalan como root antes de
+  lanzar el `makepkg` no root. Si faltara una dependencia, `--syncdeps` falla
+  cerrado. El `arch-nspawn` del build usa `--no-new-privileges=yes` para que
+  binarios setuid no eleven privilegios dentro del chroot. Un PKGBUILD no
+  confiable sigue ejecutándose como `builder` (no root) en un chroot sin
+  `sudo` y sin acceso de escritura al `/out` del contenedor.
+- **Perfil de capacidades sin `--privileged`:** el contenedor usa
+  `--cap-drop=ALL`, las 12 capacidades de la allowlist del inner,
+  `--security-opt=no-new-privileges=true`, seccomp por defecto de Docker y
+  `--cgroupns=private`; no se añade `--device`, de modo que `/dev` conserva
+  solo los dispositivos básicos por defecto de Docker (sin dispositivos de
+  bloque ni `/dev/mem`, `/dev/kmem`, `/dev/port`, `/dev/kmsg`, `/dev/kvm`,
+  `/dev/dri`). El inner verifica al arrancar `CapEff`/`CapBnd` exactos,
+  `NoNewPrivs=1`, `Seccomp=2` y la lista de `/dev`, remonta `/sys/fs/cgroup`
+  `rw` dentro del cgroup namespace privado y registra el resultado en
+  `container_inputs`/`manifest.json`; si el perfil no coincide, falla cerrado
+  antes de `mkarchroot`.
+- **Límites que permanecen:** el contenedor sigue siendo rootful (Podman
+  rootless no está disponible y Docker no acepta `--userns=private` en este
+  host), `CAP_SYS_ADMIN` es necesaria para mounts/namespaces/btrfs y el
+  remontaje de cgroup2, y el root del contenedor permanece en la TCB del
+  builder. Un PKGBUILD no confiable no debe considerarse aislado frente a una
+  vulnerabilidad del kernel, del runtime de contenedores o del propio root del
+  builder. No se declara release ni frontera de seguridad.
 
 ## Otras limitaciones y estado
 
-- El pin del verificador corresponde al hash final verificado del Agente 3
-  (`5a789dc0...`, commit `25ae51c7...`); las pruebas cruzadas reales
+- El pin del verificador corresponde al hash endurecido del Agente 5
+  (`206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`, commit `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`); las pruebas cruzadas reales
   productor→validador Agente 2 y productor→consumidor están en el informe y
   evidencias del Agente 4.
 - No hay build e2e positivo con snapshot D real: las pruebas de contrato usan
@@ -385,7 +444,17 @@ error temprano antes de crear la copia del chroot.
   reporte, pero no rehashea cada paquete del snapshot en host (mitigado por
   montaje `:ro` y validación inner).
 - `archlinux:latest` es imagen mutable por defecto en `snapshot-experimental`;
-  los modos release (bloqueados) exigirían digest fijado.
+  los modos release (bloqueados) exigirían digest fijado. El builder rechaza
+  pull implícito: la imagen debe estar presente localmente.
+- La imagen builder debe incluir `python3` desde el arranque. La imagen stock
+  `archlinux:latest` (`18430017fe50`) no lo incluye; el inner lo detecta con un
+  preflight explícito (`command -v python3` antes de cualquier uso de Python) y
+  falla cerrado con un mensaje claro, sin intentar instalar nada de forma
+  frágil. Para el flujo real se requiere una imagen experimental derivada con
+  `python3` (p. ej. construida localmente desde el snapshot, sin publicar) o una
+  imagen base que lo aporte de forma controlada. No se afirma que la imagen
+  stock sea suficiente y no se ha ejecutado un build e2e de snapshot D en este
+  carril.
 - `dependencies.lock` no se modificó; los commits fijados siguen siendo
   `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
   `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con

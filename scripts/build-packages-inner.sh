@@ -33,6 +33,13 @@ GPG_DIR_PROBE=""
 BUILD_MAKEPKG_CONF_SHA256=""
 BUILDER_UID="${ZANKOURIA_INNER_BUILDER_UID:-65532}"
 BUILDER_GID="${ZANKOURIA_INNER_BUILDER_GID:-65532}"
+ISOLATION_CAP_EFF=""
+ISOLATION_CAP_BND=""
+ISOLATION_NO_NEW_PRIVS=""
+ISOLATION_SECCOMP=""
+ISOLATION_CGROUP_MODE=""
+ISOLATION_DEVICES_SHA256=""
+ISOLATION_DEVICES_COUNT=""
 
 EXPECTED_PACKAGES=(
     zankouria-base
@@ -45,6 +52,66 @@ EXPECTED_PACKAGES=(
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
+verify_container_isolation() {
+    local cap_eff cap_bnd got expected no_new seccomp path target
+    [ -r /proc/self/status ] || die "No se puede leer /proc/self/status en el contenedor"
+    cap_eff="$(awk '/^CapEff:/{print $2; exit}' /proc/self/status)"
+    cap_bnd="$(awk '/^CapBnd:/{print $2; exit}' /proc/self/status)"
+    no_new="$(awk '/^NoNewPrivs:/{print $2; exit}' /proc/self/status)"
+    seccomp="$(awk '/^Seccomp:/{print $2; exit}' /proc/self/status)"
+    [[ "$cap_eff" =~ ^[0-9a-fA-F]+$ ]] || die "CapEff ausente/ilegible en /proc/self/status"
+    [[ "$cap_bnd" =~ ^[0-9a-fA-F]+$ ]] || die "CapBnd ausente/ilegible en /proc/self/status"
+    # Allowlist exacta: CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, SETGID,
+    # SETUID, SETPCAP, SYS_CHROOT, SYS_ADMIN, MKNOD, SETFCAP (sin --privileged).
+    expected=$(( (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | \
+        (1 << 7) | (1 << 8) | (1 << 18) | (1 << 21) | (1 << 27) | (1 << 31) ))
+    got=$((16#$cap_eff))
+    [ "$got" -eq "$expected" ] || \
+        die "CapEff ($cap_eff) no coincide con la allowlist del builder (sin --privileged)"
+    got=$((16#$cap_bnd))
+    [ "$got" -eq "$expected" ] || \
+        die "CapBnd ($cap_bnd) no coincide con la allowlist del builder (sin --privileged)"
+    [ "$no_new" = "1" ] || die "El contenedor no tiene NoNewPrivs=1 (falta --security-opt=no-new-privileges=true)"
+    [ "$seccomp" = "2" ] || die "El contenedor no tiene seccomp en modo filtro (Seccomp=$seccomp)"
+    if find /dev -xdev -type b -print -quit 2>/dev/null | grep -q .; then
+        die "El contenedor expone dispositivos de bloque del host en /dev"
+    fi
+    while IFS= read -r -d '' path; do
+        case "$path" in
+            /dev/null|/dev/zero|/dev/full|/dev/random|/dev/urandom|/dev/tty|/dev/console|/dev/ptmx|/dev/pts/ptmx) ;;
+            *) die "Dispositivo de carácter no permitido en /dev: $path" ;;
+        esac
+    done < <(find /dev -xdev -type c -print0 2>/dev/null)
+    while IFS= read -r -d '' path; do
+        target="$(readlink "$path" 2>/dev/null || true)"
+        case "$target" in
+            /proc/*|/dev/*|pts/*) ;;
+            *) die "Symlink no permitido en /dev: $path -> ${target:-desconocido}" ;;
+        esac
+    done < <(find /dev -xdev -type l -print0 2>/dev/null)
+    ISOLATION_CAP_EFF="$cap_eff"
+    ISOLATION_CAP_BND="$cap_bnd"
+    ISOLATION_NO_NEW_PRIVS="$no_new"
+    ISOLATION_SECCOMP="$seccomp"
+    ISOLATION_DEVICES_SHA256="$(find /dev -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | LC_ALL=C sort | sha256sum | awk '{print $1}')"
+    ISOLATION_DEVICES_COUNT="$(find /dev -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d '[:space:]')"
+}
+
+set_cgroup_rw() {
+    local fstype opts
+    fstype="$(findmnt -n -o FSTYPE /sys/fs/cgroup 2>/dev/null || true)"
+    [ "$fstype" = "cgroup2" ] || \
+        die "El contenedor no expone cgroup2 en /sys/fs/cgroup (fstype: ${fstype:-desconocido})"
+    mount -o remount,rw /sys/fs/cgroup 2>/dev/null || \
+        die "No se pudo remontar /sys/fs/cgroup rw dentro del cgroup namespace privado"
+    opts="$(findmnt -n -o OPTIONS /sys/fs/cgroup 2>/dev/null || true)"
+    case ",$opts," in
+        *,rw,*) ;;
+        *) die "cgroup2 no quedó en lectura/escritura para systemd-nspawn (opciones: ${opts:-desconocidas})" ;;
+    esac
+    ISOLATION_CGROUP_MODE="cgroup2-rw-private"
+}
+
 case "${BUILD_MODE:-}" in
     rolling-experimental) IS_SNAPSHOT_MODE=0 ;;
     snapshot-experimental) IS_SNAPSHOT_MODE=1 ;;
@@ -53,6 +120,9 @@ case "${BUILD_MODE:-}" in
         ;;
     *) die "BUILD_MODE inválido: ${BUILD_MODE:-}" ;;
 esac
+
+command -v python3 >/dev/null 2>&1 || \
+    die "La imagen builder (${BUILDER_IMAGE:-desconocida}) no incluye python3; el inner lo necesita antes de instalar herramientas. Usa una imagen experimental derivada con python3 (p. ej. construida localmente desde el snapshot, sin publicar); archlinux:latest stock no es suficiente."
 
 require_ro_mount() {
     local path="$1" label="$2" opts=""
@@ -126,6 +196,33 @@ cleanup_chroot_safe() {
     cleaned=1
 }
 
+finalize_build_output_permissions() {
+    local path
+    # Solo rutas escribibles por el build. No atravesar /out/inputs,
+    # /out/build-inputs.host.json ni /out/arch-snapshot-verification.json,
+    # que están montados :ro dentro de /out.
+    for path in \
+        "$BUILD_OUT/packages" \
+        "$BUILD_OUT/logs" \
+        "$BUILD_OUT/pkgmeta" \
+        "$BUILD_OUT/manifest.json" \
+        "$BUILD_OUT/SHA256SUMS" \
+        "$BUILD_OUT/manifest.sha256" \
+        "$BUILD_OUT/build-inputs.json" \
+        "$BUILD_OUT/build-inputs.sha256" \
+        "$BUILD_OUT/arch-build-reference.json" \
+        "$BUILD_OUT/NON-REPRODUCIBLE-EXPERIMENTAL.txt"; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        if [ -d "$path" ] && [ ! -L "$path" ]; then
+            chown -R "$HOST_UID:$HOST_GID" "$path"
+            chmod -R go-w "$path"
+        else
+            chown "$HOST_UID:$HOST_GID" "$path"
+            chmod go-w "$path"
+        fi
+    done
+}
+
 on_exit() {
     local rc=$?
     set +e
@@ -137,15 +234,17 @@ on_exit() {
         if [ -d "$LOG_STAGE" ]; then
             cp -a "$LOG_STAGE/." "$BUILD_OUT/logs/" 2>/dev/null || true
         fi
+        finalize_build_output_permissions
     fi
-    chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT" 2>/dev/null || true
-    chmod -R go-w "$BUILD_OUT" 2>/dev/null || true
     exit "$rc"
 }
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+
+verify_container_isolation
+set_cgroup_rw
 
 remove_chroot_copy() {
     local copydir="$1" target
@@ -164,6 +263,21 @@ remove_chroot_copy() {
     rm -rf "$copydir" || die "No se pudo eliminar la copia de chroot $copydir"
 }
 
+sanitize_chroot_elevation() {
+    local copydir="$1" forbidden_bin
+    rm -f "$copydir/usr/bin/sudo" "$copydir/usr/bin/sudoedit" \
+        "$copydir/usr/bin/su" "$copydir/usr/bin/doas" \
+        "$copydir/usr/bin/pkexec" "$copydir/usr/bin/run0" \
+        "$copydir/usr/bin/systemd-run" "$copydir/etc/sudoers.d/builder-pacman" || \
+        die "No se pudieron eliminar binarios/archivos de elevación del chroot: $copydir"
+    for forbidden_bin in usr/bin/sudo usr/bin/sudoedit usr/bin/su usr/bin/doas \
+        usr/bin/pkexec usr/bin/run0 usr/bin/systemd-run etc/sudoers.d/builder-pacman; do
+        if [ -e "$copydir/$forbidden_bin" ] || [ -L "$copydir/$forbidden_bin" ]; then
+            die "Binario/archivo de elevación no eliminado del chroot: $forbidden_bin"
+        fi
+    done
+}
+
 prepare_chroot_copy() {
     local copydir="$1" build_uid build_gid shadow_day
     rm -rf "$copydir"
@@ -180,9 +294,8 @@ prepare_chroot_copy() {
     install -d -o "$build_uid" -g "$build_gid" -m 755 \
         "$copydir/build" "$copydir/startdir" "$copydir/pkgdest" \
         "$copydir/srcpkgdest" "$copydir/srcdest" "$copydir/logdest"
-    rm -f "$copydir/usr/bin/sudo" "$copydir/usr/bin/sudoedit" \
-        "$copydir/usr/bin/su" "$copydir/etc/sudoers.d/builder-pacman"
-    sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER)=/d' \
+    sanitize_chroot_elevation "$copydir"
+    sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER|PACMAN_AUTH)=/d' \
         "$copydir/etc/makepkg.conf"
     {
         printf 'BUILDDIR=/build\n'
@@ -193,6 +306,8 @@ prepare_chroot_copy() {
         printf 'NPROC=%q\n' "${NPROC:-}"
         printf 'MAKEFLAGS=%q\n' "${MAKEFLAGS:-}"
         printf 'PACKAGER=%q\n' "$PACKAGER"
+        # makepkg nunca debe elevar privilegios vía sudo/su/doas; deps ya están.
+        printf 'PACMAN_AUTH=(/bin/false)\n'
     } >> "$copydir/etc/makepkg.conf"
     {
         echo '#!/bin/bash'
@@ -201,6 +316,9 @@ prepare_chroot_copy() {
         echo 'cd /startdir'
         echo 'RUNUSER=/usr/bin/runuser; [ -x "$RUNUSER" ] || RUNUSER=/usr/sbin/runuser'
         echo '[ -x "$RUNUSER" ] || { echo "STOP: falta runuser en el chroot" >&2; exit 1; }'
+        echo 'for forbidden in /usr/bin/sudo /usr/bin/sudoedit /usr/bin/su /usr/bin/doas /usr/bin/pkexec /usr/bin/run0 /usr/bin/systemd-run; do'
+        echo '    [ ! -e "$forbidden" ] || { echo "STOP: binario de elevación en chroot: $forbidden" >&2; exit 1; }'
+        echo 'done'
         echo 'exec "$RUNUSER" -u builder -- env HOME=/build makepkg --printsrcinfo'
     } > "$copydir/chrootdeps"
     chmod 0755 "$copydir/chrootdeps"
@@ -213,6 +331,9 @@ prepare_chroot_copy() {
         echo 'cd /startdir'
         echo 'RUNUSER=/usr/bin/runuser; [ -x "$RUNUSER" ] || RUNUSER=/usr/sbin/runuser'
         echo '[ -x "$RUNUSER" ] || { echo "STOP: falta runuser en el chroot" >&2; exit 1; }'
+        echo 'for forbidden in /usr/bin/sudo /usr/bin/sudoedit /usr/bin/su /usr/bin/doas /usr/bin/pkexec /usr/bin/run0 /usr/bin/systemd-run; do'
+        echo '    [ ! -e "$forbidden" ] || { echo "STOP: binario de elevación en chroot: $forbidden" >&2; exit 1; }'
+        echo 'done'
         echo 'exec "$RUNUSER" -u builder -- env HOME=/build SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" PACKAGER="$PACKAGER" makepkg --syncdeps --noconfirm --log --holdver'
     } > "$copydir/chrootbuild"
     chmod 0755 "$copydir/chrootbuild"
@@ -369,7 +490,11 @@ fi
 if ! grep -qE '^[[:space:]]*NoExtract[[:space:]]*=.*etc/pacman\.conf' "$WORK/pacman.conf"; then
     printf '\nNoExtract = etc/pacman.conf etc/pacman.d/mirrorlist\n' >> "$WORK/pacman.conf"
 fi
+grep -qE '^[[:space:]]*NoExtract[[:space:]]*=.*etc/pacman\.conf' "$WORK/pacman.conf" || \
+    die "No se pudo fijar NoExtract en el pacman.conf efectivo"
 PACMAN_CONF="$WORK/pacman.conf"
+# El hash original ($SNAPSHOT_CONF_SHA256) se valida sobre el archivo fuente
+# montado y el staging; este hash es el del archivo efectivo derivado en $WORK.
 PACMAN_CONF_EFFECTIVE_SHA="$(sha256sum "$PACMAN_CONF" | awk '{print $1}')"
 CONTAINER_PACMAN_CONF_SHA="$(sha256sum /etc/pacman.conf | awk '{print $1}')"
 
@@ -396,7 +521,7 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         die "Falta checksums.sha256 regular en el snapshot montado"
     if ! snapshot_eval="$(python3 - \
         "$SNAPSHOT_LOCK_IN" "$INPUTS_DIR/config/arch-snapshot.lock" \
-        "$PACMAN_CONF" "$INPUTS_DIR/config/pacman.conf" \
+        "$PACMAN_CONF_SRC" "$INPUTS_DIR/config/pacman.conf" \
         "$SNAPSHOT_DIR_HOST" /arch-snapshot \
         /arch-snapshot/ARCH-SNAPSHOT.json /arch-snapshot/checksums.sha256 \
         "$ARCH_SNAPSHOT_ID" "$ZANKOURIA_TRUST_DOMAIN" \
@@ -404,6 +529,7 @@ if [ "$IS_SNAPSHOT_MODE" -eq 1 ]; then
         "$SNAPSHOT_MANIFEST_SHA256" "$SNAPSHOT_CHECKSUMS_SHA256" <<'PY'
 import hashlib
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -740,7 +866,10 @@ echo "== Instalando devtools y utilidades en el contenedor =="
 command -v makepkg >/dev/null 2>&1 || die "Falta makepkg en el contenedor builder"
 MAKEPKG_VERSION="$(makepkg --version 2>/dev/null | head -n1 || true)"
 [ -n "$MAKEPKG_VERSION" ] || die "No se pudo leer la versión de makepkg"
-makepkg --help 2>/dev/null | grep -q -- '--verifysource' || \
+if ! MAKEPKG_HELP_OUTPUT="$(makepkg --help 2>/dev/null)"; then
+    die "No se pudo ejecutar makepkg --help (versión: $MAKEPKG_VERSION)"
+fi
+grep -F -- '--verifysource' <<< "$MAKEPKG_HELP_OUTPUT" >/dev/null || \
     die "makepkg del contenedor no soporta --verifysource (versión: $MAKEPKG_VERSION)"
 MAKEPKG_CONF_SHA256="$(sha256sum /etc/makepkg.conf | awk '{print $1}')"
 pacman -Sy --noconfirm --needed --config "$PACMAN_CONF" \
@@ -818,6 +947,16 @@ keyring_source=${KEYRING_SOURCE:-}
 keyring_archlinux_gpg_sha256=${SNAPSHOT_KEYRING_GPG_SHA256:-}
 keyring_archlinux_trusted_sha256=${SNAPSHOT_KEYRING_TRUSTED_SHA256:-}
 keyring_archlinux_revoked_sha256=${SNAPSHOT_KEYRING_REVOKED_SHA256:-}
+container_privileged=0
+container_cap_drop=all
+container_cap_effective=$ISOLATION_CAP_EFF
+container_cap_bounding=$ISOLATION_CAP_BND
+container_no_new_privileges=$ISOLATION_NO_NEW_PRIVS
+container_seccomp=$ISOLATION_SECCOMP
+container_cgroup_mode=$ISOLATION_CGROUP_MODE
+container_devices_sha256=$ISOLATION_DEVICES_SHA256
+container_devices_count=$ISOLATION_DEVICES_COUNT
+container_isolation_profile=cap-drop-all-explicit-caps-default-seccomp-no-new-privileges
 pacman_conf_sha256=$PACMAN_CONF_SOURCE_SHA
 effective_pacman_conf_sha256=$PACMAN_CONF_EFFECTIVE_SHA
 container_pacman_conf_sha256=$CONTAINER_PACMAN_CONF_SHA
@@ -931,12 +1070,6 @@ declare -A pkg_version_of pkg_arch_of pkg_file_of pkg_repo_of pkg_commit_of pkg_
 for name in "${build_names[@]}"; do
     pkg_dir="${pkg_dir_of[$name]}"
     echo "===== BUILD $name ====="
-    read -r e_pkgver e_pkgrel e_arch < <(
-        cd "$pkg_dir"
-        bash -c 'source ./PKGBUILD; printf "%s %s %s\n" "$pkgver" "$pkgrel" "${arch[0]}"'
-    )
-    [ -n "$e_pkgver" ] && [ -n "$e_pkgrel" ] && [ -n "$e_arch" ] || die "No se pudo leer pkgver/pkgrel/arch de $name"
-
     case "$pkg_dir" in
         "$SRC_STAGE/zankouria-packages"/*)
             src_repo="zankouria-packages"
@@ -951,18 +1084,28 @@ for name in "${build_names[@]}"; do
             ;;
     esac
     rel_path="${pkg_dir#"$SRC_STAGE"/}"
+    python3 "$BUILD_INPUTS_TOOL" verify-tree \
+        --manifest "$BUILD_INPUTS_MANIFEST" \
+        --prefix "sources/$rel_path" \
+        --dir "$pkg_dir"
+    chmod -R a-w "$pkg_dir"
+    # El PKGBUILD se evalúa como usuario builder no root sobre árbol read-only.
+    read -r e_pkgver e_pkgrel e_arch < <(
+        cd "$pkg_dir"
+        runuser -u builder -- env -i \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
+            HOME=/home/builder \
+            CARCH=x86_64 \
+            bash --noprofile --norc -c \
+            'set -euo pipefail; source ./PKGBUILD >&2; printf "%s %s %s\n" "$pkgver" "$pkgrel" "${arch[0]}"'
+    )
+    [ -n "$e_pkgver" ] && [ -n "$e_pkgrel" ] && [ -n "$e_arch" ] || die "No se pudo leer pkgver/pkgrel/arch de $name"
 
     pkg_out="$WORK/pkgout/$name"
     rm -rf "$pkg_out"
     mkdir -p "$pkg_out/pkg" "$pkg_out/log" "$pkg_out/srcpkg" "$pkg_out/src" \
         "$pkg_out/verify-build" "$pkg_out/verify-log"
     chown -R "$BUILDER_UID:$BUILDER_GID" "$pkg_out"
-
-    python3 "$BUILD_INPUTS_TOOL" verify-tree \
-        --manifest "$BUILD_INPUTS_MANIFEST" \
-        --prefix "sources/$rel_path" \
-        --dir "$pkg_dir"
-    chmod -R a-w "$pkg_dir"
 
     echo "== Verificación de fuentes con makepkg --verifysource (usuario builder no root): $name =="
     set +e
@@ -993,6 +1136,9 @@ for name in "${build_names[@]}"; do
     copydir="$CHROOT_STAGE/work-$name"
     prepare_chroot_copy "$copydir"
     install_chroot_dependencies "$copydir" "$pkg_dir" "$name"
+    # Las dependencias (p. ej. polkit vía KDE/SDDM) pueden reinstalar pkexec u
+    # otros binarios de elevación en la copia; limpiar de nuevo antes del build.
+    sanitize_chroot_elevation "$copydir"
     extra_bind_args=()
     if [ "$src_repo" = "zankouria-branding" ]; then
         extra_bind_args=("--bind-ro=$SRC_STAGE/zankouria-branding/branding:/branding")
@@ -1226,6 +1372,18 @@ container = {
     ),
     "source_verification": "makepkg-verifysource-non-root",
     "full_build_integrity": "makepkg-non-root-sin-flags-de-omision",
+    "container_isolation": {
+        "privileged": env.get("container_privileged", ""),
+        "cap_drop": env.get("container_cap_drop", ""),
+        "cap_effective": env.get("container_cap_effective", ""),
+        "cap_bounding": env.get("container_cap_bounding", ""),
+        "no_new_privileges": env.get("container_no_new_privileges", ""),
+        "seccomp": env.get("container_seccomp", ""),
+        "cgroup_mode": env.get("container_cgroup_mode", ""),
+        "devices_sha256": env.get("container_devices_sha256", ""),
+        "devices_count": env.get("container_devices_count", ""),
+        "profile": env.get("container_isolation_profile", ""),
+    },
 }
 pathlib.Path(sys.argv[2]).write_text(
     json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
@@ -1640,6 +1798,13 @@ manifest = {
         "build_makepkg_conf_sha256": arch_env.get("build_makepkg_conf_sha256", ""),
         "keyring_source": arch_env.get("keyring_source", ""),
         "package_staging_readonly": True,
+        "container_privileged": arch_env.get("container_privileged", ""),
+        "container_cap_drop": arch_env.get("container_cap_drop", ""),
+        "container_cap_effective": arch_env.get("container_cap_effective", ""),
+        "container_no_new_privileges": arch_env.get("container_no_new_privileges", ""),
+        "container_seccomp": arch_env.get("container_seccomp", ""),
+        "container_cgroup_mode": arch_env.get("container_cgroup_mode", ""),
+        "container_isolation_profile": arch_env.get("container_isolation_profile", ""),
     },
     "packages": packages,
     "logs": logs,
@@ -1678,9 +1843,8 @@ fi
 if [ -f "$STAGE/NON-REPRODUCIBLE-EXPERIMENTAL.txt" ]; then
     cp -a "$STAGE/NON-REPRODUCIBLE-EXPERIMENTAL.txt" "$BUILD_OUT/"
 fi
+finalize_build_output_permissions
 persisted=1
-chown -R "$HOST_UID:$HOST_GID" "$BUILD_OUT"
-chmod -R go-w "$BUILD_OUT"
 
 # El log del orquestador lo escribe el host con tee; el host añade su hash al
 # terminar para no incluirlo en el manifiesto mientras aún se está escribiendo.
