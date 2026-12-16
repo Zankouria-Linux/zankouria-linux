@@ -41,7 +41,7 @@ jobs:
         run: |
           pacman-key --init
           pacman-key --populate archlinux
-          pacman -Syu --noconfirm base-devel python git python-coverage
+          pacman -Syu --noconfirm base-devel python git python-coverage gnupg
       - name: Preparar usuario de build no root
         run: |
           useradd -m -s /bin/bash builder

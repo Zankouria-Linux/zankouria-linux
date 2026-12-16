@@ -2,9 +2,11 @@
 """Pruebas ZK-032 del prototipo verify-arch-snapshot.
 
 Unitarias: JCS, fechas/ID, JSON estricto, lock/schema.
-Integracion: copia temporal del snapshot demo controlado (nunca se muta el
-original). Positivo con gpg + keyring fijado; negativos de lock, manifiesto,
-checksums, DBs, keyring, paquetes, firmas y archivos extra/faltantes.
+Integracion: copia temporal de un fixture sintetico efimero generado por la
+propia suite (claves OpenPGP de prueba en GNUPGHOME temporal eliminado al
+terminar; nunca se usa el keyring del host ni claves de produccion). Positivo
+con gpg + keyring fijado; negativos de lock, manifiesto, checksums, DBs,
+keyring, paquetes, firmas y archivos extra/faltantes.
 """
 
 from __future__ import annotations
@@ -28,10 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "zk032" / "verify-arch-snapshot"
-DEMO_SNAPSHOT = Path(os.environ.get("ZK032_DEMO_SNAPSHOT", "/tmp/opencode/d-snapshot-demo/snapshot"))
-DEMO_AVAILABLE = (DEMO_SNAPSHOT / "ARCH-SNAPSHOT.json").is_file()
+FIXTURE_PATH = Path(__file__).resolve().parent / "synthetic_fixture.py"
 GPG_AVAILABLE = shutil.which("gpg") is not None
-DEMO_SID = "arch-x86_64-2026-12-10-71672e526504f37d96c1bc570eea0202179096e9a21cfa3a260416706d53705d"
 CONTRACT_TOP_KEYS = [
     "schema_version",
     "result",
@@ -71,6 +71,18 @@ def load_validator_module():
 
 
 VALIDATOR = load_validator_module()
+
+
+def load_fixture_module():
+    loader = importlib.machinery.SourceFileLoader("zk032_synthetic_fixture", str(FIXTURE_PATH))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+SYNTHETIC_FIXTURE = load_fixture_module()
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -515,18 +527,29 @@ class SnapshotContractStrictUnitTests(unittest.TestCase):
             self.assertFalse(result.contract_valid, (field_path, result.errors))
 
 
-@unittest.skipUnless(DEMO_AVAILABLE, f"snapshot demo no disponible en {DEMO_SNAPSHOT}")
+@unittest.skipUnless(GPG_AVAILABLE, "gpg no disponible")
 class DemoIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._fixture_tmp = tempfile.TemporaryDirectory(prefix="zk032-fixture-")
+        cls.fixture = SYNTHETIC_FIXTURE.build_synthetic_snapshot(
+            Path(cls._fixture_tmp.name) / "snapshot", MODULE
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._fixture_tmp.cleanup()
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="zk032-test-")
         self.tmp = Path(self._tmp.name)
         self.root = self.tmp / "snapshot"
-        shutil.copytree(DEMO_SNAPSHOT, self.root)
+        shutil.copytree(self.fixture["root"], self.root)
         self.lock_path = self.tmp / "arch-snapshot.lock"
         self.report_path = self.tmp / "report.json"
-        self.write_lock(self.load_lock_default())
         manifest = json.loads((self.root / "ARCH-SNAPSHOT.json").read_text(encoding="utf-8"))
         self.snapshot_id = manifest["arch_snapshot_id"]
+        self.write_lock(self.load_lock_default())
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -534,7 +557,7 @@ class DemoIntegrationTests(unittest.TestCase):
     def load_lock_default(self) -> dict:
         manifest_bytes = (self.root / "ARCH-SNAPSHOT.json").read_bytes()
         checksums_bytes = (self.root / "checksums.sha256").read_bytes()
-        return base_lock(manifest_bytes, checksums_bytes, DEMO_SID)
+        return base_lock(manifest_bytes, checksums_bytes, self.snapshot_id)
 
     def write_lock(self, lock: dict) -> None:
         self.lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
@@ -733,7 +756,7 @@ class DemoIntegrationTests(unittest.TestCase):
         self.assertIn("PASS experimental", result.stdout)
         self.assert_contract(report)
         self.assertEqual(report["result"], "pass")
-        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["snapshot_id"], self.snapshot_id)
         self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
         generated = dt.datetime.strptime(
             report["generated_at"], "%Y-%m-%dT%H:%M:%SZ"
@@ -803,7 +826,7 @@ class DemoIntegrationTests(unittest.TestCase):
         result, report = self.run_cli()
         self.assert_fail(result, report, "lock_schema.*JSON invalido")
         self.assertTrue(report["verification"]["performed"])
-        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["snapshot_id"], self.snapshot_id)
         self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
         self.assertEqual(
             report["verification"]["checks"],
@@ -822,7 +845,7 @@ class DemoIntegrationTests(unittest.TestCase):
         result, report = self.run_cli(snapshot_id="latest")
         self.assert_fail(result, report, "preflight.*snapshot-id|preflight.*ID")
         self.assertFalse(report["verification"]["performed"])
-        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["snapshot_id"], self.snapshot_id)
         self.assertEqual(report["lock_sha256"], sha256_file(self.lock_path))
         self.assertEqual(
             report["verification"]["checks"],
@@ -1217,7 +1240,7 @@ class DemoIntegrationTests(unittest.TestCase):
         self.lock_path.write_text(duplicate_lock, encoding="utf-8")
         result, report = self.run_cli()
         self.assert_fail(result, report, "lock_schema.*clave duplicada")
-        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["snapshot_id"], self.snapshot_id)
         self.assertTrue(report["verification"]["performed"])
         self.assertEqual(
             report["verification"]["checks"],
@@ -1250,7 +1273,7 @@ class DemoIntegrationTests(unittest.TestCase):
         self.write_lock(lock)
         result, report = self.run_cli()
         self.assert_fail(result, report, "ARCH-SNAPSHOT.json.*clave duplicada")
-        self.assertEqual(report["snapshot_id"], DEMO_SID)
+        self.assertEqual(report["snapshot_id"], self.snapshot_id)
         self.assertFalse(report["verification"]["checks"]["lock_schema"])
         self.assertFalse(report["verification"]["checks"]["file_hashes"])
 
@@ -1259,7 +1282,7 @@ class DemoIntegrationTests(unittest.TestCase):
             with self.subTest(missing=rel):
                 if self.root.exists():
                     shutil.rmtree(self.root)
-                shutil.copytree(DEMO_SNAPSHOT, self.root)
+                shutil.copytree(self.fixture["root"], self.root)
                 self.write_lock(self.load_lock_default())
                 self.report_path.unlink(missing_ok=True)
                 (self.root / rel).unlink()

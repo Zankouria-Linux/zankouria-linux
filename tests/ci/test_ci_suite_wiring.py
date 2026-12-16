@@ -244,6 +244,23 @@ class WorkflowSafetyTests(unittest.TestCase):
         for token in forbidden:
             self.assertNotIn(token, self.lower, token)
 
+    def test_zk032_hosted_fixture_requires_gpg_and_no_external_demo(self) -> None:
+        install_blocks = [
+            body for _, body in run_blocks(self.raw) if "pacman -Syu" in body
+        ]
+        self.assertEqual(len(install_blocks), 1)
+        self.assertRegex(
+            install_blocks[0],
+            r"(?m)^\s*pacman -Syu --noconfirm\b.*\bgnupg\b",
+        )
+        suite = (ROOT / "tests" / "zk032" / "test_verify_arch_snapshot.py").read_text(
+            encoding="utf-8"
+        )
+        fixture = ROOT / "tests" / "zk032" / "synthetic_fixture.py"
+        self.assertTrue(fixture.is_file())
+        self.assertNotIn("ZK032_DEMO_SNAPSHOT", suite)
+        self.assertNotIn("/tmp/opencode", suite)
+
     def test_run_blocks_have_no_expressions_and_use_hosted_commands(self) -> None:
         blocks = run_blocks(self.raw)
         self.assertTrue(blocks)
