@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PKGS ?= $(if $(ZANKOURIA_PACKAGES_DIR),$(ZANKOURIA_PACKAGES_DIR),$(ROOT)/deps/zankouria-packages)
 BRANDING ?= $(if $(ZANKOURIA_BRANDING_DIR),$(ZANKOURIA_BRANDING_DIR),$(ROOT)/deps/zankouria-branding)
 
-.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-build-contract test-coverage test-integration clean status
+.PHONY: help deps check-deps verify-deps validate build-packages build-package build-repository build-iso test test-unit test-contracts test-build-contract test-snapshot-contract test-zk032 test-ci test-coverage test-integration clean status
 
 help:
 	@echo "Zankouria Linux 0.1 — objetivos disponibles:"
@@ -15,8 +15,12 @@ help:
 	@echo "  make build-package PKG=<nombre>  Construye un solo paquete en chroot limpio"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"
-	@echo "  make test              Pruebas unitarias y contrato del builder"
+	@echo "  make test              Todas las suites unitarias y de contrato (requiere deps)"
+	@echo "  make test-contracts    Contratos de builder, snapshot-report, ZK-032 y CI"
 	@echo "  make test-build-contract  Pruebas de contrato del builder (dobles, sin contenedor)"
+	@echo "  make test-snapshot-contract  Conformance JSON Schema/parser estricto/validador de reporte"
+	@echo "  make test-zk032        Verificador ZK-032 (demo opcional con ZK032_DEMO_SNAPSHOT)"
+	@echo "  make test-ci           Comprobaciones estáticas de cableado Makefile/CI"
 	@echo "  make test-integration  Instalación y eliminación en contenedor Arch"
 	@echo "  make status            Estado de artefactos y git"
 	@echo "  make clean             Elimina out/ y work/"
@@ -54,13 +58,24 @@ build-repository:
 build-iso:
 	bash scripts/build-iso.sh
 
-test: test-unit test-build-contract
+test: verify-deps test-unit test-contracts
 
-test-unit:
+test-unit: verify-deps
 	$(MAKE) -C "$(PKGS)" test
+
+test-contracts: verify-deps test-build-contract test-snapshot-contract test-zk032 test-ci
 
 test-build-contract:
 	python3 -m unittest discover -s tests/build-contract -p 'test_*.py' -v
+
+test-snapshot-contract:
+	python3 -m unittest discover -s tests/snapshot-contract -p 'test_*.py' -v
+
+test-zk032:
+	python3 -m unittest discover -s tests/zk032 -p 'test_*.py' -v
+
+test-ci:
+	python3 -m unittest discover -s tests/ci -p 'test_*.py' -v
 
 test-coverage:
 	$(MAKE) -C "$(PKGS)" test-coverage
