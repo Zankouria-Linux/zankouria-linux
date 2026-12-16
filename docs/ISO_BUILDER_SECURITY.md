@@ -2,48 +2,47 @@
 
 Este documento describe el estado y el hardening de `scripts/build-iso.sh` y
 `scripts/iso-build-inner.sh`. La base endurecida se introdujo en el ciclo
-`reproducible-builds-2026-12-16` (rama `next/iso-builder-isolation-hardening`,
-PR #12 fusionada); este ciclo (`operational-build-integration-2026-12-16`,
-rama `next/iso-builder-hardening-reproducible-deps`) fija la imagen base por
-digest, reduce la allowlist de capabilities de 12 a 8, refuerza la verificación
-runtime y documenta con sondas reales qué privilegios y red siguen siendo
-necesarios.
+`reproducible-builds-2026-12-16` (PR #12) y se amplió en
+`operational-build-integration-2026-12-16` (PR #16). El ciclo actual
+`pre-merge-integration-2026-12-16` (rama local
+`next/iso-builder-isolation-network-toolchain`, base
+`0a42c840633ffef1354ab218facbd438db5164be`) añade red controlada por proxy
+Unix con allowlist, imagen y snapshot fijados por digest/fecha, y
+verificación fail-closed de ausencia de cadena de producción.
 
 El builder de ISO sigue siendo **experimental y no-release**: no es un build
-reproducible, no usa un snapshot Arch completo ni firmas de release, no firma
-la ISO y no se declara como frontera de seguridad de producción. El detalle
-de estado inicial, cambios, pruebas, evidencias, riesgos residuales y
-recomendación está en el informe del ciclo
+reproducible, no firma la ISO y no se declara como frontera de seguridad de
+producción. El contenedor sigue siendo rootful con `CAP_SYS_ADMIN` en la TCB.
+El detalle de estado inicial, cambios, pruebas, evidencias, riesgos residuales
+y recomendación está en el informe del ciclo
 (`04-iso-builder-hardening.md`, fuera del repositorio).
 
-## Estado inicial (base fusionada PR #12)
+## Estado inicial (base 0a42c840)
 
-Antes del ciclo `reproducible-builds-2026-12-16`, `scripts/build-iso.sh`
-ejecutaba `docker run --privileged --network host -v "$ROOT":/work ...` con
-imagen mutable `archlinux:latest`, caché compartida, `.env` sourceado y `chown
--R` silenciado. PR #12 sustituyó `--privileged` por:
+En `0a42c840633ffef1354ab218facbd438db5164be` (incluye PR #12 y #16):
 
-- `--cap-drop=ALL` + allowlist de 12 capabilities (`CHOWN, DAC_OVERRIDE,
-  FSETID, FOWNER, KILL, SETGID, SETUID, SETPCAP, SYS_CHROOT, SYS_ADMIN,
-  MKNOD, SETFCAP`);
-- `--security-opt=no-new-privileges=true`, seccomp por defecto,
-  `--cgroupns=private`, sin `--device`;
-- staging privado por build (`out/iso-builds/build.XXXXXX/inputs`) montado
-  `:ro` en `/staging` y salida aislada `/out`;
-- validación de `CapEff`/`CapBnd`, `NoNewPrivs`, `Seccomp`, `/dev` y mounts
-  `ro` en el inner; extracción de fingerprint sin `source`; sin montar el
-  repo original ni `.env`; limpieza con trap y salida publicada con validación
-  de formato/nombre/checksum.
-
-Riesgos residuales que quedaban explícitos en esa base:
-
-- `archlinux:latest` seguía siendo una referencia mutable (la imagen se
-  exigía localmente, pero no había digest fijado);
-- la allowlist de 12 capabilities incluía 4 no usadas por `mkarchiso`;
-- `--network host` seguía siendo necesario para `pacman -Sy`/`pacstrap`;
-- el contenedor seguía siendo rootful con `CAP_SYS_ADMIN` en la TCB;
-- la clave pública de desarrollo se embebe en la ISO, la ISO no se firma y no
-  hay reproducibilidad binaria.
+- `scripts/build-iso.sh` ejecutaba el contenedor rootful sin `--privileged`,
+  con allowlist exacta de 8 capabilities (`CHOWN`, `DAC_OVERRIDE`, `FSETID`,
+  `FOWNER`, `SETGID`, `SETUID`, `SYS_CHROOT`, `SYS_ADMIN`), seccomp por
+  defecto, `--security-opt=no-new-privileges=true`, `--cgroupns=private`,
+  `--network host` obligatorio, imagen por defecto
+  `archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc`
+  y override `ZANKOURIA_ISO_IMAGE` que aceptaba tags versionados además de
+  digests.
+- `scripts/iso-build-inner.sh` verificaba `CapEff`/`CapBnd`/`CapPrm`,
+  `NoNewPrivs`, `Seccomp`, `/dev` `tmpfs` con allowlist, mounts `ro` y
+  `/staging`/`/out` dedicados; ejecutaba `pacman -Sy --noconfirm --needed
+  archiso base-devel python` contra mirrors rolling del contenedor y
+  `pacstrap` contra `/etc/pacman.d/mirrorlist` rolling para `[core]`/`[extra]`;
+  embebía la clave pública dev; no firmaba la ISO.
+- Staging privado `0700` con copia de inputs, salida `/out` aislada, validación
+  de salida regular/nombre/checksum y publicación atómica; trap `EXIT INT TERM
+  HUP` con `docker rm -f`, kill del cliente y borrado de staging.
+- Riesgos pendientes: `--network host` compartía el namespace de red del host;
+  la imagen por defecto no tenía `python3` y el modelo de red no ofrecía
+  allowlist; `pacman -Sy` y `pacstrap` resolvían paquetes rolling; override
+  aceptaba tags; contenedor rootful con `CAP_SYS_ADMIN`; ISO sin firma; sin
+  reproducibilidad release.
 
 ## Modelo de amenazas actualizado
 
@@ -51,15 +50,15 @@ Riesgos residuales que quedaban explícitos en esa base:
 
 - Filesystem y dispositivos del host (bloque, KVM, memoria, red).
 - Worktree del repositorio: `.git`, `scripts/`, `iso/profile/`, `out/repo`,
-  `out/packages`, `out/iso`, `out/logs`, `out/iso-builds`.
+  `out/packages`, `out/iso`, `out/logs`, `out/iso-builds`, `builder-image/`.
 - Clave pública de desarrollo `out/zankouria-dev-key.gpg` y el archivo
   `out/zankouria-dev-key.env` (solo se usa la fingerprint). La clave privada
   de desarrollo vive fuera del repositorio (`$HOME/.zankouria-dev-keys`, valor
-  de `ZANKOURIA_KEYRING_DIR`) y **nunca** es leída, montada ni pasada al
-  contenedor por este flujo. No se generan ni usan claves de producción.
-- Red del host y servicios accesibles desde `localhost`/LAN.
-- Volúmenes Docker persistentes (se eliminó la caché compartida) y artefactos
-  ISO publicados o futuros builds.
+  de `ZANKOURIA_KEYRING_DIR`) y nunca es leída, montada ni pasada al
+  contenedor por este flujo. No hay clave de producción y no se generan ni
+  usan claves de producción.
+- Red del host, servicios en `localhost`/LAN y el socket del proxy de egress.
+- Artefactos ISO publicados o futuros builds.
 
 ### Entradas y ejecución no confiable
 
@@ -68,22 +67,26 @@ Riesgos residuales que quedaban explícitos en esa base:
 - Paquetes de `out/packages` y repositorio firmado de `out/repo`.
 - `scripts/iso-build-inner.sh` copiado al staging y montado en
   `/staging/scripts/`.
-- Imagen base fijada por digest y paquetes descargados de mirrors Arch
-  rolling durante `pacman -Sy`/`pacstrap`, más `mkarchiso`/`arch-chroot`.
+- Imagen fijada por digest/ID, paquetes del snapshot Arch fijado
+  `2026/12/10` descargados de `archive.archlinux.org` a través del proxy (o de
+  la red host en modo explícito `host-experimental`), y `mkarchiso` 92-1.
 - `customize_airootfs.sh` se ejecuta como root dentro del chroot de
   `mkarchiso` (`useradd`, `runuser`, `mkinitcpio`, etc.). Un perfil o paquete
   comprometido puede ejecutar código arbitrario como root dentro del
-  contenedor.
+  contenedor. En modo `proxy` ese código solo puede abrir conexiones al
+  socket Unix del proxy con allowlist `archive.archlinux.org:443`; no tiene
+  interfaces de red ni ruta por defecto.
 
 ### Operaciones privilegiadas necesarias y capabilities
 
-El flujo actual (`pacman -Sy`, `pacstrap`, `arch-chroot`, `mkarchiso` 92-1,
-`mksquashfs`, `mkfs.fat`/mtools, `xorriso`) necesita root y 8 capabilities:
+El flujo actual (`pacman`, `pacstrap`, `arch-chroot`, `mkarchiso` 92-1,
+`mksquashfs`, `xorriso`, `bsdtar`) necesita root y 8 capabilities en el
+contenedor rootful:
 
 | Capability | Uso real |
 |---|---|
 | `CHOWN` | `pacstrap`/`mkarchiso`/`customize`: chown de archivos y home del usuario live. |
-| `DAC_OVERRIDE` | Escribir en `/out` montado por el host (dueño UID/GID del host) y atravesar staging `0700`. |
+| `DAC_OVERRIDE` | Escribir en `/out` montado por el host (dueño UID/GID del host) y atravesar staging `0700` y el socket del proxy. |
 | `FSETID` | Extracción de paquetes con bits setuid/setgid (p. ej. `passwd`, `su`, `sudo`, `wall`/`write`). |
 | `FOWNER` | `chmod`/permisos sobre archivos creados o cedidos durante `useradd`/pacstrap. Sin esta capability se observó `useradd: warning: chmod(/home/zankouria): Operation not permitted`. |
 | `SETGID` | `useradd`/`runuser` y cambios de grupo del usuario live. |
@@ -91,21 +94,38 @@ El flujo actual (`pacman -Sy`, `pacstrap`, `arch-chroot`, `mkarchiso` 92-1,
 | `SYS_CHROOT` | `arch-chroot`/`mkarchiso` para entrar al chroot del airootfs. |
 | `SYS_ADMIN` | `mount`/`umount`/`unshare --fork --pid` de `pacstrap`/`arch-chroot` (`proc`, `sysfs`, `devtmpfs`, `devpts`, `tmpfs`, bind de `/run`). |
 
-Se eliminaron de la allowlist anterior `KILL`, `SETPCAP`, `MKNOD` y
-`SETFCAP`: el perfil fixture mínimo (BIOS/syslinux, `base linux mkinitcpio
-mkinitcpio-archiso nbd mkinitcpio-nfs-utils syslinux systemd`) completó
-`pacstrap`, `customize_airootfs.sh` (`useradd`/`runuser`/`mkinitcpio -P`) y
-`mkarchiso` completo sin ellas; las pruebas aisladas muestran que `mknod` y
-`setcap` fallan (`EPERM`) sin `MKNOD`/`SETFCAP`, pero `mkarchiso` 92-1 no los
-invoca y los paquetes del fixture no requirieron file capabilities. Si un
-perfil futuro invoca `mknod` o `setcap` dentro del contenedor, el build fallará
-cerrado y habrá que revisar el perfil, no ampliar la allowlist sin análisis.
+En sondeos con la allowlist de 7 capabilities (sin `SYS_ADMIN`) el contenedor
+puede ejecutar `chroot`, `mksquashfs`, `xorriso`, `mkfs.fat` y `bsdtar`
+(herramientas en espacio de usuario), pero fallan `mount -t tmpfs`,
+`unshare -m`, `unshare --fork --pid` y por tanto `pacstrap`/`arch-chroot` en
+modo root. En sondeos con 8 capabilities `mount -t tmpfs` y `unshare`
+funcionan. `mount -o loop` falla incluso con 8 capabilities porque el
+contenedor no expone `/dev/loop-control` ni dispositivos de bloque; el perfil
+actual usa `airootfs_image_type="squashfs"` sin loop. Un perfil futuro con
+`ext4+squashfs` o loop fallaría cerrado y requeriría revisión, no ampliar
+capabilities sin análisis.
 
-No hay alternativa rootless en este host (`podman` ausente; Docker 29.10.2
-rechaza `--userns=private`). El contenedor sigue ejecutándose como root UID 0
-para `pacstrap`/`arch-chroot`; el host solo recibe la ISO y su `.sha256` con
-`chown` explícito a `HOST_UID:HOST_GID` (sin `chown -R`). No se puede ejecutar
-`mkarchiso` como usuario no privilegiado sin mounts/chroot/namespaces.
+### User namespaces y rootless (sondeo)
+
+- Docker 29.10.2 rechaza `--userns=private` (`--userns: invalid USER mode`).
+- Con el seccomp por defecto, `unshare -Ur` falla (`Operation not permitted`)
+  dentro del contenedor tanto como root con `--cap-drop=ALL` como con
+  `--user 65534:65534`, con o sin `no-new-privileges`.
+- Con `--security-opt seccomp=unconfined --user 65532:65532 --cap-drop=ALL`,
+  `unshare -Ur id` y `unshare -Urnm` con montaje `tmpfs` funcionan. Pero eso
+  desactiva el filtro seccomp (`Seccomp=0`), contradice la verificación
+  `Seccomp=2` y el rootless de `arch-chroot`/`pacstrap` (`-N`,
+  `--map-auto`) necesita una línea en `/etc/subuid`/`/etc/subgid`, que está
+  vacía en la imagen (`unshare --map-auto` falla: `no line matching user
+  "builder" in /etc/subuid`). Por eso no se adopta como modo por defecto; el
+  contenedor sigue siendo rootful con `CAP_SYS_ADMIN`.
+
+Se eliminaron de la allowlist anterior `KILL`, `SETPCAP`, `MKNOD` y
+`SETFCAP`: el fixture mínimo completó `pacstrap`, `customize_airootfs.sh`
+(`useradd`/`runuser`/`mkinitcpio -P`) y `mkarchiso` completo sin ellas; los
+paquetes del fixture no requirieron file capabilities y `mkarchiso` 92-1 no
+invoca `mknod`/`setcap`. Si un perfil futuro los invoca, el build fallará
+cerrado y habrá que revisar el perfil, no ampliar la allowlist sin análisis.
 
 ### Dispositivos, mounts, namespaces y red
 
@@ -115,35 +135,53 @@ para `pacstrap`/`arch-chroot`; el host solo recibe la ISO y su `.sha256` con
   `pts/ptmx`) y symlinks permitidos; se rechazan dispositivos de bloque y
   cualquier otro carácter/symlink. No hay `/dev/kvm`, `/dev/mem`, `/dev/port`,
   `/dev/dri`, `/dev/sda` ni `/dev/loop-control`.
-- **Solo dos bind mounts:** `/staging:ro` (copia privada de inputs por build)
-  y `/out:rw` (staging de salida). No se montan `$ROOT`, `.git`, `out/logs`,
-  `out/iso`, `out/zankouria-dev-key.env` ni `out/zankouria-dev-key.gpg`
-  original (solo su copia en staging). El inner verifica que `/staging` y
-  `/out` sean puntos de montaje dedicados, que no haya mounts anidados bajo
-  ellos, que los inputs de staging estén `ro`, y que `/sys`,
-  `/sys/fs/cgroup` y `/proc/sys` estén `ro`.
+- **Solo dos bind mounts:** `/staging:ro` (copia privada de inputs por build,
+  incluida la ruta del socket del proxy) y `/out:rw` (staging de salida). No
+  se montan `$ROOT`, `.git`, `out/logs`, `out/iso`, `out/zankouria-dev-key.env`
+  ni `out/zankouria-dev-key.gpg` original (solo su copia en staging). El inner
+  verifica que `/staging` y `/out` sean puntos de montaje dedicados, que no
+  haya mounts anidados bajo ellos, que los inputs de staging estén `ro`, y
+  que `/sys`, `/sys/fs/cgroup` y `/proc/sys` estén `ro`.
 - **`:ro` no es frontera de escritura en rootful con `CAP_SYS_ADMIN`:** se
   verificó que el contenedor puede ejecutar `mount -o remount,rw /staging` y
   alterar la copia desechable. Por eso el repo original nunca se monta y la
   salida del contenedor se trata como no confiable (regular, nombre permitido,
   checksum de transporte coincidente, publicación atómica temporal + `mv
   -fT`). El escudo es no montar el repo original, no la opción `:ro`.
-- **Namespaces:** `--cgroupns=private`, sin `--userns=private` (no soportado);
-  `CAP_SYS_ADMIN` permite mounts/unshare dentro del contenedor, no una
-  frontera fuerte frente a código hostil.
-- **Red:** se retiene `--network host` porque `iso-build-inner.sh` requiere
-  `pacman -Sy --needed archiso base-devel python` y `pacstrap` descarga
-  paquetes de mirrors Arch rolling. Sondas en este host: `--network none`
-  falla en DNS (`Could not resolve host`); una red bridge dedicada crea
-  interfaz y resuelve DNS pero el TCP a los mirrors expira (`Connection timed
-  out`), por lo que no sirve para el flujo online; con `--network host` el
-  contenedor alcanza `127.0.0.1` del host (verificado con un listener
-  temporal), lo que expone servicios locales/LAN. No hay `NET_ADMIN` en el
-  contenedor, pero el namespace de red del host sigue compartido.
-- **`/dev` y superficies del kernel:** se valida `CapEff=CapBnd=CapPrm` exacto
-  (`00000000002400db`), `CapInh=CapAmb=0`, `NoNewPrivs=1`, `Seccomp=2`,
-  `/dev` `tmpfs` con allowlist y `/sys`, `/sys/fs/cgroup`, `/proc/sys` en
-  solo lectura.
+- **Namespaces:** `--cgroupns=private`; sin `--userns=private`; `CAP_SYS_ADMIN`
+  permite mounts/unshare dentro del contenedor, no una frontera fuerte frente a
+  código hostil.
+- **Red por defecto (`proxy`):** el contenedor corre con `--network none`
+  (solo interfaz `lo`, sin ruta por defecto; el inner lo verifica). El host
+  inicia un proxy Python sobre socket Unix
+  `$STAGE/inputs/egress/proxy.sock` montado read-only en
+  `/staging/egress/proxy.sock`, con allowlist exacta
+  `archive.archlinux.org:443` para `CONNECT` (cualquier otro host, puerto o
+  método recibe 403; error de upstream 502). El inner inicia un relay
+  Python local en `127.0.0.1:3128` que conecta al socket Unix y exporta
+  `http_proxy`/`https_proxy`; `pacman`, `pacstrap` y `curl` descargan desde
+  `https://archive.archlinux.org/repos/2026/12/10/$repo/os/$arch`. El túnel
+  `CONNECT` no termina TLS en el host: la verificación TLS y de firmas PGP
+  ocurre en el contenedor. Si el proxy no arranca, si la imagen no tiene
+  `python3` o si el socket falta, el build falla cerrado; no hay fallback
+  automático a red host.
+- **Red experimental (`host-experimental`):** solo con opt-in explícito
+  `ZANKOURIA_ISO_NETWORK=host-experimental` se usa `--network host`; el host
+  emite un aviso, el inner registra el modo y no se verifica aislamiento de
+  red. Cualquier otro valor (`none`, `host`, `bridge`) es rechazado. Este modo
+  conserva el riesgo alto de acceso a `localhost`/LAN del host y no es el
+  default.
+- **Por qué falló la red bridge en pruebas previas:** el daemon Docker de este
+  host tiene `/etc/docker/daemon.json` con `"iptables": false` y
+  `"bridge": "none"`. Sondeos actuales: `--network none` no tiene DNS ni TCP;
+  `--network bridge` solo tiene `lo`; una bridge dedicada crea interfaz
+  `172.18.0.2`, resuelve DNS con el resolver embebido `127.0.0.11`, pero el
+  TCP a mirrors y externo expira porque no hay NAT/masquerade; un listener
+  TCP temporal en el gateway `172.18.0.1` no recibió conexión. Una red
+  `--internal` no tiene
+  ruta por defecto, no resuelve DNS ni alcanza el gateway; `--network host`
+  alcanza `127.0.0.1` del host. El proxy Unix evita depender de
+  NAT/iptables y no comparte el namespace de red host.
 
 ### Secretos y claves
 
@@ -157,40 +195,60 @@ para `pacstrap`/`arch-chroot`; el host solo recibe la ISO y su `.sha256` con
   desarrollo.
 - La clave privada de desarrollo nunca se lee ni se monta; no se generan
   claves de producción y no se firma la ISO (`mkarchiso` reporta `GPG key:
-  None`, `GPG signer: None` en el log). La ausencia de una cadena de firma de
-  producción mantiene el flujo en estado explícito **experimental/no-release**;
-  no existe un modo release que pueda presentar una ISO firmada con clave dev
-  como release. Cualquier gate de release futuro debe fallar cerrado mientras
-  falte la cadena ZK-030/ZK-007 y la firma/reproducibilidad externa.
+  None`, `GPG signer: None` en el log).
+- **Ausencia de cadena de producción fail-closed:** `ZANKOURIA_ISO_MODE`
+  solo admite `experimental` (default). `release`, `release-candidate` y
+  `production-release` fallan cerrados antes de llamar a Docker con el mensaje
+  de que falta la cadena/clave de producción (ZK-030/ZK-007). El inner repite
+  el rechazo. No existe un modo release que pueda presentar una ISO firmada
+  con clave dev como release.
 
 ### Imagen, dependencias y reproducibilidad
 
-- Imagen base por defecto fijada por digest inmutable:
-  `archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc`
-  (ID local `sha256:18430017fe50857a2d2e07ebcd206a371bf3d4e3a381dff8cfd68d4b776432cf`,
-  tag `20261206.0.635019`; coincide con la base del lock de
-  `builder-image/`). Se comprueba que exista localmente (`docker image
-  inspect`); no hay pull implícito. `ZANKOURIA_ISO_IMAGE` permite override
-  explícito solo con digest `@sha256:<64hex>` o tag versionado; `:latest` y
-  referencias sin tag/digest se rechazan.
-- Se verificó que la imagen versionada local `zankouria-builder:2026-12-16-v1`
-  (ID `sha256:18ac9b4b...`, receta de Agente 3, sin modificar) puede usarse
-  como override explícito para instalar `archiso 92-1`, `base-devel 1-2` y
-  `python 3.14.10-1` desde su `pacman.conf` fijado al snapshot 2026-12-10.
-  No se usa por defecto: no contiene `mkarchiso` preinstalado, pertenece al
-  alcance de paquetes de Agente 3 y el `pacman.conf` del perfil ISO sigue
-  usando mirrors rolling. No se ejecutó una ISO completa con esa imagen.
-- El inner imprime las versiones instaladas de `archiso`, `base-devel` y
-  `python` en el log, pero **no hay reproducibilidad binaria**: `pacman -Sy`
-  y `pacstrap` resuelven paquetes Arch rolling en cada build y el perfil fija
-  solo `profiledef.sh`, no un snapshot completo. El resultado es experimental
-  y no release.
+- **Imagen por defecto fijada por ID/digest local:**
+  `sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1`
+  (coincide con `build_result.image_id` de
+  `builder-image/builder-image.lock.json`, imagen local
+  `zankouria-builder:2026-12-16-v1`, no publicada). Se comprueba que exista
+  localmente (`docker image inspect`), que el ID inspeccionado sea un
+  `sha256:<64hex>` y que coincida con la referencia si se fijó por ID local;
+  no hay pull implícito. `ZANKOURIA_ISO_IMAGE` solo admite
+  `repo@sha256:<64hex>` o `sha256:<64hex>`; `:latest` y cualquier tag sin
+  digest se rechazan.
+- La imagen `zankouria-builder` aporta `python3` (necesario para el relay del
+  proxy), `base-devel`, `arch-install-scripts`, `curl`, keyring y un
+  `pacman.conf` fijado al snapshot 2026-12-10, pero **no** incluye `archiso`,
+  `squashfs-tools`, `xorriso` ni `dosfstools`. El inner instala
+  `archiso base-devel python` con un `/tmp/zankouria-toolchain-pacman.conf`
+  generado con `SigLevel = Required DatabaseOptional` y servidores
+  `https://archive.archlinux.org/repos/2026/12/10/$repo/os/$arch` (sin
+  mirrorlist rolling). Se registran las versiones (`archiso 92-1`,
+  `base-devel 1-2`, `python 3.14.10-1`).
+- El perfil de build `iso/profile/pacman.conf` se parchea en el inner: se
+  exige exactamente dos líneas `Include = /etc/pacman.d/mirrorlist` (`[core]`
+  y `[extra]`) y se sustituyen por el mismo servidor de snapshot; si el conteo
+  no es dos o queda un Include, el build falla cerrado. El repositorio
+  `[zankouria]` sigue siendo `file:///opt/zankouria/buildrepo/$arch` con
+  `SigLevel = Optional` (repo de build sin firmas, flujo dev existente). El
+  `pacman.conf` del sistema live (`airootfs/etc/pacman.conf`) no se modifica.
+- El snapshot 2026/12/10 se puede sobrescribir explícitamente con
+  `ZANKOURIA_ISO_ARCH_SNAPSHOT_DATE=YYYY/MM/DD` (formato validado); el proxy
+  solo permite `archive.archlinux.org:443`. No es reproducibilidad binaria:
+  sigue dependiendo de la disponibilidad del snapshot externo y de firmas PGP
+  de Arch; no hay snapshot local completo ni imagen ISO dedicada publicada.
+- **Relación con imagen dedicada de ISO:** se evaluó usar la imagen versionada
+  del builder de paquetes como base; aporta el runtime Python y el snapshot
+  fijado, pero no las herramientas de archiso. Una imagen específica de ISO
+  con `archiso`/herramientas precargadas y digest publicado sería preferible
+  para eliminar la instalación en runtime y la dependencia de red; no se creó
+  en este ciclo porque `builder-image/*` está fuera de alcance y no hay
+  imagen publicada con digest. Queda como recomendación.
 
 ### Salida, usuario y limpieza
 
 - Directorios `out/` y `out/{iso,logs,iso-builds}` deben ser directorios
   regulares no symlink; el log no puede ser symlink ni no-regular; staging y
-  `OUT_STAGE` se crean con modo `0700`.
+  `OUT_STAGE` se crean con modo `0700`; staging egress/proxy también `0700`.
 - La salida del contenedor se valida en host: solo `*.iso` regulares (no
   symlink) con nombre `[A-Za-z0-9][A-Za-z0-9._-]*.iso`, `.sha256` regular,
   checksum `[0-9a-f]{64}` coincidente con el archivo, copia temporal y
@@ -198,47 +256,51 @@ para `pacstrap`/`arch-chroot`; el host solo recibe la ISO y su `.sha256` con
   inner genera temporal + `mv -fT` de ISO/checksum y `chown` explícito solo de
   ambos archivos.
 - El builder usa `--name` y trap `EXIT INT TERM HUP`: `docker rm -f`, kill del
-  cliente en background, `wait`, borrado de temporal de publicación y `rm -rf`
-  del staging. `docker run` corre en background + `wait` para que las señales
-  disparen la limpieza (verificado con SIGTERM real: rc=143, sin contenedor,
-  staging ni ISO parcial).
+  cliente en background, `wait`, terminación y `wait` del proceso proxy de
+  egress, borrado de temporal de publicación y `rm -rf` del staging. En modo
+  proxy el socket Unix y el script del proxy viven dentro de `$STAGE`, por lo
+  que desaparecen con el staging. Probado con SIGTERM real y con tests de
+  proceso proxy residual ausente.
 - `docker_args` no usa `--privileged`, `--device`, `--userns=private` ni
   caché compartida; usa `--cap-drop=ALL`, allowlist de 8 capabilities,
   `no-new-privileges`, seccomp por defecto, `cgroupns=private`, `--network
-  host` y mounts `/staging:ro` + `/out`.
+  none` en modo proxy (o `--network host` solo con
+  `ZANKOURIA_ISO_NETWORK=host-experimental`) y mounts `/staging:ro` + `/out`.
 
 ## Sondas reales del ciclo (Docker 29.10.2)
 
 Entorno: Docker Engine/Cliente 29.10.2, runc 1.6.0, containerd 2.4.3,
-driver btrfs, cgroup v2 systemd, kernel 7.3.8-1-cachyos, `podman` ausente,
-usuario en grupo `docker`. Evidencias en
-`agent-04-evidence/` del ciclo `operational-build-integration-2026-12-16`.
+driver btrfs, cgroup v2 systemd, kernel 7.3.8-1-cachyos, `podman` y
+`rootlesskit`/`slirp4netns` ausentes, usuario en grupo `docker`, kernel
+`user.max_user_namespaces=127715`, `/etc/subuid` del host con rango para
+`carlos`. Evidencias en `agent-04-evidence/` de este ciclo.
 
 | Sonda | Resultado real |
 |---|---|
-| Imagen fijada por digest | `docker image inspect archlinux@sha256:7ce4...` → ID `sha256:18430017...`, `RepoDigests` coincide, tag local `archlinux:latest` apunta al mismo ID. |
-| Runtime final 8 caps (stub real) | `CapEff=CapBnd=CapPrm=00000000002400db`, `CapInh=CapAmb=0`, `NoNewPrivs=1`, `Seccomp=2`; `id=0`; `/dev` tmpfs sin dispositivos de bloque; `/staging` `ro`; `/out` `rw`; solo mounts `/staging`/`/out`; `/sys`, `/sys/fs/cgroup`, `/proc/sys` `ro`. |
-| Allowlist 8 vs 12 | `pacstrap` + `arch-chroot customize` + `mkinitcpio -P` OK sin `KILL`, `SETPCAP`, `MKNOD`, `SETFCAP` (log de probe de 8 caps); con 6 caps (sin `FOWNER`/`FSETID`) aparece `useradd: warning: chmod(/home/zankouria): Operation not permitted`; `mknod`/`setcap` fallan `EPERM` sin `MKNOD`/`SETFCAP`, y `mkarchiso` 92-1 no los necesita. |
-| Red | `--network none`: `pacman -Sy` falla DNS; bridge dedicada: DNS resuelve pero TCP a mirrors expira; `--network host`: alcanza `127.0.0.1` del host (listener temporal). `--network host` se mantiene y el riesgo queda documentado. |
-| Escritura fuera de staging | Path del repo host no existe dentro del contenedor (`HOST_REPO_PATH_ABSENT_OK`); `/staging` inicialmente `ro`; remontaje rw permitido con `SYS_ADMIN` altera solo la copia de staging y el `profiledef.sh` original del host queda intacto; `.env` ausente en staging/contenedor; sin fuga de `ZANKOURIA_KEYRING_DIR` ni `ZANKOURIA_DEV_KEY=` en log. |
-| Salida no confiable | Stub real que produce ISO symlink, checksum inválido o salida ausente: host falla cerrado, no publica ISO, limpia staging y contenedor. |
-| Interrupción real | SIGTERM al grupo con `build-iso.sh` final y contenedor real: rc=143, sin contenedor, sin staging y sin ISO en `out/iso`; log escrito. |
-| E2E fixture mínimo | `build-iso.sh` + `iso-build-inner.sh` reales con perfil temporal BIOS/syslinux (`base linux mkinitcpio mkinitcpio-archiso nbd mkinitcpio-nfs-utils syslinux systemd`), imagen digest y 8 caps: rc=0; ISO 434.110.464 bytes, SHA-256 `3e18f44788de486715c4ee1eb34d04c70acb1dff6e2c763876804e82e404f407`; checksum OK; ownership host `carlos:carlos`; staging/contenedor limpios; `customize_airootfs.sh` uid 0, `runuser` uid 1000, `mkinitcpio` OK. **No es ISO de producción ni UEFI/KDE.** |
-| Imagen builder versionada | Sondeo de instalación con `zankouria-builder:2026-12-16-v1` y red host: `pacman -Sy archiso base-devel python` OK desde snapshot fijado (`archiso 92-1`, `base-devel 1-2`, `python 3.14.10-1`); imagen sin modificar. |
+| Causa de red previa | `/etc/docker/daemon.json`: `"iptables": false`, `"bridge": "none"`. `--network none`: DNS falla y TCP `Network is unreachable`. `--network bridge`: solo `lo`. Bridge dedicada: IP `172.18.0.2`, DNS `127.0.0.11` resuelve, TCP externo/mirror expira; listener temporal en gateway `172.18.0.1` sin conexión. `--internal`: sin ruta por defecto, DNS falla, gateway del host inalcanzable. `--network host`: alcanza `127.0.0.1` del host. |
+| Red controlada nueva | `build-iso.sh` real + `--network none`: solo `lo`, sin ruta por defecto, socket Unix proxy allowlist `archive.archlinux.org:443`; `pacman` instaló `archiso 92-1` desde snapshot y `pacstrap` descargó 145 paquetes del snapshot 2026-12-10 a través del relay; salida ISO generada. Proxy niega `example.com:443`, método GET y puerto 22 con 403; `curl` a `127.0.0.1` del host no aplica/no hay red. |
+| Imagen fijada | `docker image inspect sha256:18ac...` resuelve la imagen local `zankouria-builder` con ID coincidente y sin `RepoDigests`; `docker image inspect archlinux@sha256:7ce4...` sigue disponible como override de digest. Tags (`:latest`, `zankouria-builder:2026-12-16-v1`) rechazados sin llamada a Docker. |
+| Runtime final (8 caps) | `CapEff=CapBnd=CapPrm=00000000002400db`, `CapInh=CapAmb=0`, `NoNewPrivs=1`, `Seccomp=2`; `/dev` tmpfs sin bloque; `/staging` ro; `/out` rw; solo mounts `/staging`/`/out`; `/sys`, `/sys/fs/cgroup`, `/proc/sys` ro; red solo `lo`. |
+| Capabilities 7 vs 8 (sin/con `SYS_ADMIN`) | Con 7 caps (`00000000000400db`): `mount -t tmpfs` falla (`permission denied`), `unshare -m` y `unshare --fork --pid` fallan (`Operation not permitted`), `chroot` OK, `mksquashfs`/`xorriso`/`mkfs.fat`/`bsdtar` OK en usuarios si están instalados. Con 8 caps: `mount -t tmpfs` y `unshare` OK; `mount -o loop` falla (`failed to set up loop device`, sin `/dev/loop-control`). `pacstrap`/`arch-chroot` root requieren montar API filesystems, por lo que `SYS_ADMIN` no puede eliminarse de la allowlist rootful actual. |
+| User namespaces | `--userns=private` rechazado por Docker 29.10.2 (`invalid USER mode`). Seccomp por defecto bloquea `unshare -Ur` incluso como usuario no root. Con `seccomp=unconfined`, `--user 65532`, `--cap-drop=ALL`, `unshare -Ur id` y `unshare -Urnm mount tmpfs` funcionan; `unshare --map-auto` falla porque `/etc/subuid` de la imagen está vacío. No adoptado (desactivaría seccomp y requiere imagen/subuid propios). |
+| E2E fixture mínimo por proxy | Perfil temporal BIOS/syslinux (`base linux mkinitcpio mkinitcpio-archiso nbd mkinitcpio-nfs-utils syslinux systemd`), imagen `sha256:18ac...`, 8 caps, `--network none` + proxy: rc=0; ISO 434.110.464 bytes, SHA-256 `244f30b8db0e04fb976078124a434033b34203bf27e2f11575e56518096c8016`; checksum OK; ownership host `carlos:carlos`; `CapEff=...2400db`; `archiso 92-1`, `base-devel 1-2`, `python 3.14.10-1`; paquetes del snapshot (p. ej. `linux-7.3.7.arch1-1`, `pacman-7.1.0.r9.g54d9411-4`); `customize_airootfs.sh` uid 0; `mkinitcpio -P` OK; `GPG key: None`, `GPG signer: None`; staging, contenedor y proxy limpios. **No es ISO de producción ni UEFI/KDE.** |
+| Modo host explícito | `ZANKOURIA_ISO_NETWORK=host-experimental` aceptado solo con aviso y `--network host`; modos inválidos rechazados sin Docker; sin fallback automático (tests). |
+| Relajar release | `ZANKOURIA_ISO_MODE=release|release-candidate|production-release` falla cerrado sin llamar a Docker; default `experimental`. Sin clave de producción. |
 
 ## Riesgos residuales, límites y cuantificación
 
 | Riesgo | Estado / severidad | Mitigación actual y límite |
 |---|---|---|
-| Contenedor rootful con `CAP_SYS_ADMIN` en TCB | **Crítico** si el perfil/paquetes son hostiles; no cuantificable como probabilidad | Sin `--privileged`, allowlist 8 caps, seccomp, no-new-privs, /dev mínimo y mounts mínimos reducen superficie, pero root + `CAP_SYS_ADMIN` puede escapar ante vulnerabilidad de kernel/runc/Docker. No es frontera de release; futuro VM aislada o rootless real. |
-| Red host compartida (`--network host`) | **Alto**: acceso a `localhost`/LAN del host; sin `--network none` viable hoy | Requerida por `pacman -Sy`/`pacstrap` en este host; bridge dedicada sin ruta TCP; mitigar a futuro con imagen offline/precargada y snapshot fijado + red filtrada/VM. |
-| `:ro` remontable a `rw` por root con `SYS_ADMIN` | **Alto** sobre integridad de la ISO | Mitigado no montando repo original (solo copia desechable): el host no se corrompe, pero un build comprometido puede alterar su copia y producir una ISO manipulada; host solo valida nombre/checksum de transporte, no autenticidad. No hay firma ni reproducibilidad. |
-| Dependencias Arch rolling e imagen builder | **Medio/alto** para reproducibilidad | Imagen base fijada por digest y versión de herramientas registrada; `pacman -Sy`/`pacstrap` y mirrors del perfil siguen móviles; no hay snapshot completo ni build bit-reproducible. `zankouria-builder` opcional no usado por defecto. |
-| ISO sin firma / clave dev embebida | **Bloqueante para release** | Clave pública dev explícita en ISO, `GPG key: None`/`GPG signer: None` en log; sin clave de producción no hay release válido; no se firma ni se presenta como release. Gate release formal pendiente (ZK-030/ZK-007). |
-| DoS de recursos (CPU/RAM/disco) | **Medio** | Sin límites de CPU/RAM/pids dentro del contenedor; no se validó en build KDE completo; no se añadieron límites que puedan romper `mksquashfs`/`xz`. |
-| Salida ISO manipulada por build comprometido | **Alto** mientras el perfil/paquetes no sean confiables | Validación de formato/checksum y publicación atómica mitigan corrupción accidental/simlink, no un build malicioso; requiere firma y build aislado/reproducible. |
-| Fugas de secretos | **Bajo** en este flujo | `.env` no montado/sourceado; solo fingerprint; clave privada dev fuera del repo y nunca tocada; no se generan claves de producción. Riesgo residual: la clave pública dev y los paquetes van dentro de la ISO (esperado, no secreto). |
-| Cobertura de pruebas | **Limitación** | Sondas reales con Docker 29.10.2 y fixture BIOS mínimo; **no** se ejecutó perfil KDE/UEFI real, `mkfs.fat`/systemd-boot productivo, QEMU ni ISO de producción. `shellcheck` no instalado. No hay Podman rootless/userns-remap en este host. |
+| Contenedor rootful con `CAP_SYS_ADMIN` en TCB | **Crítico** si el perfil/paquetes son hostiles; no cuantificable como probabilidad | Sin `--privileged`, allowlist 8 caps, seccomp, no-new-privs, /dev mínimo, mounts mínimos y red sin host; pero root + `CAP_SYS_ADMIN` sigue pudiendo escapar ante vulnerabilidad de kernel/runc/Docker. `SYS_ADMIN` es necesario para `mount`/`unshare` de pacstrap/arch-chroot; rootless userns no es viable con el seccomp/imagen actuales. No es frontera de release; futuro VM aislada o rootless real. |
+| Red controlada por proxy | **Medio/bajo** (mejora sustancial frente a red host) | Contenedor `--network none`; solo socket Unix hacia proxy con allowlist `archive.archlinux.org:443`; sin 127.0.0.1/LAN del host; el contenedor root puede usar el proxy solo para ese destino (TLS/PGP se verifican en contenedor). Límite: el host ejecuta el proxy como usuario sin privilegios y el socket vive en staging; un perfil hostil puede abusar de descargas permitidas o intentar DoS del proxy. `host-experimental` conserva riesgo alto y requiere opt-in. |
+| `:ro` remontable a `rw` por root con `SYS_ADMIN` | **Alto** sobre integridad de la ISO | Mitigado no montando repo original (solo copia desechable): el host no se corrompe, pero un build comprometido puede alterar su copia y producir una ISO manipulada; el host solo valida nombre/checksum de transporte, no autenticidad. No hay firma ni reproducibilidad. |
+| Dependencias snapshot externo / toolchain runtime | **Medio** para reproducibilidad | Snapshot Arch 2026/12/10 fijado en URL y firmas PGP requeridas; sin mirrorlist rolling. Límite: `archive.archlinux.org` es dependencia externa, no hay bundle offline local ni imagen ISO dedicada publicada con archiso precargado; `pacman -Sy` de toolchain en runtime puede fallar si el archivo desaparece; no es bit-reproducible. |
+| Imagen por defecto local sin digest de registro | **Medio** para portabilidad | Se fija por ID/digest de contenido local verificado contra `builder-image.lock.json`; no hay pull; un host sin esa imagen falla cerrado. Overrides por digest permitidos; tags prohibidos. Una imagen ISO publicada/firmada por digest sería mejor. |
+| ISO sin firma / sin cadena de producción | **Bloqueante para release** | Clave pública dev explícita en ISO, `GPG key: None`, `GPG signer: None`; modos release fallan cerrado; sin clave/cadena de producción (ZK-030/ZK-007) no hay release válido. No se firma ni se presenta como release. |
+| DoS de recursos (CPU/RAM/disco) | **Medio** | Sin límites de CPU/RAM/pids dentro del contenedor; no se validó en build KDE completo; no se añadieron límites que puedan romper `mksquashfs`/`xz`. Tamaño E2E fixture 414 MiB y ~2 min en este host. |
+| Salida ISO manipulada por build comprometido | **Alto** mientras el perfil/paquetes no sean confiables | Validación de formato/checksum y publicación atómica mitigan corrupción accidental/symlink, no un build malicioso; requiere firma y build aislado/reproducible. |
+| Fugas de secretos | **Bajo** en este flujo | `.env` no montado/sourceado; solo fingerprint; clave privada dev fuera del repo y nunca tocada; no se generan claves de producción. Residuo esperado: clave pública dev y paquetes dentro de la ISO. |
+| Cobertura de pruebas | **Limitación** | Sondas reales con Docker 29.10.2 y fixture BIOS mínimo; **no** se ejecutó perfil KDE/UEFI real, `mkfs.fat`/systemd-boot productivo, QEMU ni ISO de producción. `shellcheck` no instalado. Sin Podman/rootless ni `slirp4netns`. |
 
 No se tocaron `scripts/build-packages*`, `scripts/build-inputs.py`,
 `scripts/check-effective-pacman.py`, `scripts/fetch-dependencies.sh`,
@@ -249,49 +311,54 @@ ADR/backlog.
 
 ## Cambios de este ciclo
 
-Archivos modificados en la rama
-`next/iso-builder-hardening-reproducible-deps` (base
-`3e3957f4fe624ec95731ab54807b70aa9ea7f81f`):
+Rama local `next/iso-builder-isolation-network-toolchain` (base
+`0a42c840633ffef1354ab218facbd438db5164be`):
 
-- `scripts/build-iso.sh`: imagen base fijada por digest con validación de
-  override no mutable (`:latest` prohibido), rechazo fail-closed de imagen
-  local ausente sin pull, allowlist reducida a 8 capabilities, validación de
-  directorios de salida/log no symlink, staging `0700`, trap `HUP`, limpieza
-  de temporal de publicación, salida explícita de versión/clave dev/no
-  release, y documentación de red host necesaria.
-- `scripts/iso-build-inner.sh`: verificación exacta de
-  `CapEff`/`CapBnd`/`CapPrm`, `CapInh`/`CapAmb` cero, `/dev` `tmpfs`,
-  allowlist de dispositivos, `/sys`/`/sys/fs/cgroup`/`/proc/sys` `ro`,
-  `/staging` y `/out` mountpoints dedicados sin mounts anidados, rechazo de
-  inputs symlink, allowlist de 8 caps, copia de salida con temporal + `mv
-  -fT` y checksum con nombre base, impresión de versiones de herramientas.
-- `docs/ISO_BUILDER_SECURITY.md`: este documento actualizado.
-- `tests/ci/test_iso_isolation.py`: allowlist esperada de 8 caps, verificación
-  de máscara de bits contra el inner, imagen digest fijada y rechazo de
-  `:latest`/sin fijar, override versionado aceptado, clave dev vacía
-  rechazada, log symlink rechazado y contrato estático ampliado.
+- `scripts/build-iso.sh`: imagen por defecto fijada al ID/digest de
+  `zankouria-builder` en lock; override solo por digest/ID (tags y `:latest`
+  rechazados); verificación de ID local; snapshot Arch fijado
+  (`ZANKOURIA_ISO_ARCH_SNAPSHOT_DATE`, default `2026/12/10`); modo de red
+  default `proxy` con `--network none`, proxy Python sobre socket Unix en
+  staging con allowlist `archive.archlinux.org:443`, arranque fail-closed y
+  limpieza del proceso; `host-experimental` solo explícito; modos release
+  fail-closed; banner de modo/snapshot/red/clave dev; variables de red,
+  snapshot y modo pasadas al inner.
+- `scripts/iso-build-inner.sh`: verificación de modo/snapshot/socket;
+  `verify_network_isolation` (solo `lo`, sin ruta por defecto y socket
+  presente en proxy); relay Python TCP local a socket Unix con entorno de
+  proxy; `pacman.conf` de toolchain generado y fijado al snapshot con firmas
+  requeridas; parche fail-closed de `iso/profile/pacman.conf` (`[core]`/`[extra]`
+  a snapshot, sin mirrorlist rolling); rechazo de modos release; `Seccomp=2`,
+  capabilities, mounts y salida como antes; impresión de snapshot/red y
+  versiones.
+- `docs/ISO_BUILDER_SECURITY.md`: este documento actualizado con modelo de
+  amenazas, causa de red, proxy controlado, toolchain fijada, sondeos de
+  capabilities/userns, riesgos residuales y límites.
+- `tests/ci/test_iso_isolation.py`: contrato de imagen por digest/ID contra
+  lock, rechazo de tags, modos de red explícitos, modo host experimental,
+  modos release fail-closed, `--network none`/proxy por defecto, verificaciones
+  de limpieza de proceso proxy y contrato estático del inner ampliado.
+- `tests/ci/test_iso_network_toolchain.py`: nuevo contrato de constantes
+  contra `builder-image.lock.json`, proxy Unix embebido (denegación 403 local
+  sin red) y relay TCP/Unix embebido, pin de snapshot y fail-closed release.
 
 ## Verificación reproducible del ciclo
 
 ```bash
 bash -n scripts/build-iso.sh scripts/iso-build-inner.sh
 python3 -m unittest discover -s tests/ci -p 'test_iso_isolation.py' -v
+python3 -m unittest discover -s tests/ci -p 'test_iso_network_toolchain.py' -v
 python3 -m unittest discover -s tests/ci -p 'test_*.py' -v
 make deps
 make validate
 python3 -m unittest discover -s tests/static -p 'test_*.py' -v
 ```
 
-Resultados del ciclo: `bash -n` OK; `tests/ci` 31 tests OK (12 de aislamiento
-`test_iso_isolation.py` + 12 de wiring + 7 de `test_builder_image.py`);
-`make validate` OK; `make test-contracts` OK; `tests/static` OK (3 skipped por
-`ZANKOURIA_ISO` no definido). Evidencias y `SHA256SUMS` en
-`agent-04-evidence/` del ciclo; el informe `04-iso-builder-hardening.md`
-detalla el commit local, los logs y las limitaciones de las sondas.
-
-No se ejecutó `make build-iso` sobre el perfil KDE de producción ni se
-generó/publicó una ISO de producción; las pruebas E2E usaron un perfil fixture
-temporal mínimo (BIOS) y contenedores efímeros.
+En este ciclo el E2E fixture por proxy usó un perfil temporal BIOS/syslinux y
+un contenedor efímero; no se ejecutó `make build-iso` sobre el perfil KDE de
+producción ni se generó ISO de producción. Evidencias y `SHA256SUMS` en
+`agent-04-evidence/`; el informe `04-iso-builder-hardening.md` detalla commit,
+logs y limitaciones.
 
 ## Recomendación futura
 
@@ -299,14 +366,16 @@ Para release/producto no se debe confiar en este contenedor rootful como
 frontera de seguridad ni como build reproducible. Arquitectura recomendada:
 
 1. VM dedicada y efímera (QEMU/virtiofs con inputs `:ro` y salida controlada,
-   sin red o red filtrada) o, si se mantiene contenedor, Podman rootless con
-   user namespaces reales y sin `CAP_SYS_ADMIN` en el host inicial.
-2. Imagen builder inmutable/fijada por digest y snapshot Arch completo con
-   `archiso`, paquetes del perfil y dependencias precargados, ejecutable con
-   `--network none`; cadena de confianza ZK-030/ZK-007 aprobada.
-3. Perfil y paquetes de entrada verificados por hash, salida reproducible y
-   firmada fuera del contenedor con clave de producción aprobada, con
-   publicación solo tras verificación host; gate release fail-closed si falta
-   firma, snapshot o reproducibilidad.
-4. Límites de CPU/RAM/pids y pruebas de perfil KDE/UEFI reales en QEMU antes
-   de considerar cualquier estado operativo.
+   sin red o red filtrada) o Podman rootless con user namespaces reales y sin
+   `CAP_SYS_ADMIN` en el host inicial; si se usa userns en contenedor, perfil
+   seccomp que permita userns, `/etc/subuid` propio y usuario no root.
+2. Imagen específica de ISO publicada y fijada por digest con `archiso`,
+   `squashfs-tools`, `xorriso`, `dosfstools`, `mtools`, `libisoburn`,
+   toolchain y snapshot Arch completo precargados; build con `--network none`
+   y bundle local verificado, sin instalar herramientas en runtime.
+3. Cadena de confianza ZK-030/ZK-007 aprobada, firma de la ISO con clave de
+   producción fuera del contenedor, perfil/paquetes verificados por hash y
+   salida reproducible; gate release fail-closed si falta firma, snapshot o
+   reproducibilidad.
+4. Límites de CPU/RAM/pids y pruebas E2E reales de perfil KDE/UEFI en QEMU
+   antes de considerar cualquier estado operativo.
