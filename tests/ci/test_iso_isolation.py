@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Contratos de aislamiento del builder ISO (sin Docker real).
+
+Usa un doble controlado de `docker` y un fixture temporal de repositorio para
+verificar allowlist de capabilities, mounts de solo lectura, salida controlada,
+rechazo de salidas no confiables, limpieza y propagación de fallos.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILD_ISO = ROOT / "scripts" / "build-iso.sh"
+INNER = ROOT / "scripts" / "iso-build-inner.sh"
+EXPECTED_CAPS = (
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FSETID",
+    "FOWNER",
+    "KILL",
+    "SETGID",
+    "SETUID",
+    "SETPCAP",
+    "SYS_CHROOT",
+    "SYS_ADMIN",
+    "MKNOD",
+    "SETFCAP",
+)
+FPR = "A" * 40
+FAKE_DOCKER = r'''#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+args = sys.argv[1:]
+log = Path(os.environ["FAKE_DOCKER_LOG"])
+with log.open("a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"argv": args}) + "\n")
+
+if not args:
+    sys.exit(1)
+mode = os.environ.get("FAKE_DOCKER_MODE", "ok")
+if args[0] == "info":
+    sys.exit(0)
+if args[0] == "image" and len(args) >= 2 and args[1] == "inspect":
+    if "--format" in args:
+        print("sha256:" + "f" * 64)
+    sys.exit(0)
+if args[0] == "rm":
+    sys.exit(0)
+if args[0] != "run":
+    sys.exit(2)
+
+out_dir = None
+for index, value in enumerate(args):
+    if value == "-v" and index + 1 < len(args):
+        spec = args[index + 1]
+        if spec.endswith(":ro"):
+            spec = spec[:-3]
+        src, _, dst = spec.partition(":")
+        if dst == "/out":
+            out_dir = Path(src)
+
+if mode == "sleep":
+    marker = Path(os.environ["FAKE_DOCKER_MARKER"])
+    marker.write_text("started\n", encoding="utf-8")
+    time.sleep(30)
+    sys.exit(0)
+if mode == "fail":
+    print("fake docker failure", file=sys.stderr)
+    sys.exit(7)
+if mode == "missing-output":
+    sys.exit(0)
+if out_dir is None:
+    print("fake docker: no /out mount", file=sys.stderr)
+    sys.exit(3)
+out_dir.mkdir(parents=True, exist_ok=True)
+name = "zankouria-fake-0.0.1-x86_64.iso"
+iso = out_dir / name
+if mode == "output-symlink":
+    iso.symlink_to("/etc/passwd")
+    (out_dir / f"{name}.sha256").write_text("0" * 64 + f"  {name}\n", encoding="utf-8")
+    sys.exit(0)
+payload = b"fake-iso-fixture\n"
+iso.write_bytes(payload)
+digest = hashlib.sha256(payload).hexdigest()
+if mode == "bad-checksum":
+    digest = "0" * 64
+(out_dir / f"{name}.sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+sys.exit(0)
+'''
+
+
+class IsoBuilderFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="zk-iso-isolation-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "repo"
+        (self.root / "scripts").mkdir(parents=True)
+        (self.root / "iso" / "profile").mkdir(parents=True)
+        (self.root / "out" / "repo" / "x86_64").mkdir(parents=True)
+        (self.root / "out" / "packages").mkdir(parents=True)
+        shutil.copy2(BUILD_ISO, self.root / "scripts" / "build-iso.sh")
+        shutil.copy2(INNER, self.root / "scripts" / "iso-build-inner.sh")
+        (self.root / "iso" / "profile" / "profiledef.sh").write_text(
+            "iso_name='fixture'\n", encoding="utf-8"
+        )
+        (self.root / "out" / "repo" / "x86_64" / "zankouria.db.tar.zst").write_bytes(b"db\n")
+        (self.root / "out" / "packages" / "fixture.pkg.tar.zst").write_bytes(b"pkg\n")
+        (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"dev-key-fixture\n")
+        self.write_dev_env(f"ZANKOURIA_DEV_KEY={FPR}\nZANKOURIA_KEYRING_DIR=/home/private/.zankouria-dev-keys\n")
+        self.fakebin = self.base / "fakebin"
+        self.fakebin.mkdir()
+        fake_docker = self.fakebin / "docker"
+        fake_docker.write_text(FAKE_DOCKER, encoding="utf-8")
+        fake_docker.chmod(fake_docker.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        self.log = self.base / "docker.log"
+        self.marker = self.base / "docker.marker"
+
+    def write_dev_env(self, content: str) -> None:
+        (self.root / "out" / "zankouria-dev-key.env").write_text(content, encoding="utf-8")
+
+    def env(self, **extra: str) -> dict[str, str]:
+        env = os.environ.copy()
+        env["PATH"] = f"{self.fakebin}:{env['PATH']}"
+        env["FAKE_DOCKER_LOG"] = str(self.log)
+        env["FAKE_DOCKER_MARKER"] = str(self.marker)
+        env.update(extra)
+        return env
+
+    def run_builder(self, **extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(self.root / "scripts" / "build-iso.sh")],
+            text=True,
+            capture_output=True,
+            env=self.env(**extra),
+            timeout=20,
+        )
+
+    def calls(self) -> list[list[str]]:
+        if not self.log.exists():
+            return []
+        return [
+            json.loads(line)["argv"]
+            for line in self.log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def run_call(self) -> list[str]:
+        runs = [call for call in self.calls() if call and call[0] == "run"]
+        self.assertEqual(len(runs), 1, runs)
+        return runs[0]
+
+    def stage_dirs(self) -> list[Path]:
+        builds = self.root / "out" / "iso-builds"
+        return sorted(builds.iterdir()) if builds.exists() else []
+
+
+class IsoBuilderContractTests(IsoBuilderFixture):
+    def test_hardened_docker_profile_and_controlled_mounts(self) -> None:
+        result = self.run_builder()
+        self.assertEqual(result.returncode, 0, f"stdout={result.stdout}\nstderr={result.stderr}")
+        run = self.run_call()
+        self.assertNotIn("--privileged", run)
+        self.assertNotIn("--device", run)
+        self.assertEqual(run[run.index("--cap-drop=ALL")], "--cap-drop=ALL")
+        cap_values = []
+        for index, value in enumerate(run):
+            if value.startswith("--cap-add="):
+                cap_values.append(value.split("=", 1)[1])
+            elif value == "--cap-add":
+                cap_values.append(run[index + 1])
+        self.assertEqual(sorted(cap_values), sorted(EXPECTED_CAPS))
+        self.assertIn("--security-opt=no-new-privileges=true", run)
+        self.assertIn("--cgroupns=private", run)
+        self.assertIn("--network", run)
+        self.assertNotIn("--userns=private", run)
+        mounts: dict[str, tuple[str, bool]] = {}
+        for index, value in enumerate(run[:-1]):
+            if value == "-v":
+                spec = run[index + 1]
+                readonly = spec.endswith(":ro")
+                if readonly:
+                    spec = spec[:-3]
+                src, dst = spec.split(":", 1)
+                mounts[dst] = (src, readonly)
+        self.assertEqual(set(mounts), {"/staging", "/out"})
+        self.assertNotIn("/work", mounts)
+        stage_src, stage_ro = mounts["/staging"]
+        out_src, out_ro = mounts["/out"]
+        self.assertTrue(stage_ro)
+        self.assertFalse(out_ro)
+        stage_prefix = self.root / "out" / "iso-builds"
+        self.assertEqual(Path(stage_src).parent.parent, stage_prefix)
+        self.assertEqual(Path(out_src).parent, Path(stage_src).parent)
+        self.assertNotEqual(Path(out_src), Path(stage_src))
+        for original in (
+            self.root / "iso" / "profile",
+            self.root / "out" / "repo",
+            self.root / "out" / "packages",
+            self.root / "out" / "zankouria-dev-key.gpg",
+            self.root / "out" / "zankouria-dev-key.env",
+            self.root / "scripts" / "iso-build-inner.sh",
+        ):
+            self.assertNotEqual(Path(stage_src), original)
+            self.assertNotEqual(Path(out_src), original)
+            self.assertNotIn(str(original), json.dumps(run))
+        self.assertFalse(any("zankouria-pacman-cache" in value for value in run))
+        self.assertFalse(any("zankouria-dev-key.env" in value for value in run))
+        self.assertIn("--network", run)
+        self.assertEqual(run[run.index("--network") + 1], "host")
+        joined = "\n".join(run)
+        self.assertNotIn("/home/private/.zankouria-dev-keys", joined)
+        self.assertIn(f"ZANKOURIA_DEV_KEY_FPR={FPR}", run)
+        self.assertIn("HOST_UID=" + "".join(str(os.getuid())), run)
+        self.assertIn("HOST_GID=" + "".join(str(os.getgid())), run)
+
+    def test_publishes_verified_iso_and_cleans_staging(self) -> None:
+        result = self.run_builder()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        iso = self.root / "out" / "iso" / "zankouria-fake-0.0.1-x86_64.iso"
+        self.assertTrue(iso.is_file())
+        self.assertEqual(iso.read_bytes(), b"fake-iso-fixture\n")
+        digest = hashlib.sha256(iso.read_bytes()).hexdigest()
+        self.assertEqual(
+            (iso.parent / f"{iso.name}.sha256").read_text(encoding="utf-8").strip(),
+            f"{digest}  {iso.name}",
+        )
+        self.assertEqual(stat.S_IMODE(iso.stat().st_mode) & 0o600, 0o600)
+        self.assertEqual(iso.stat().st_uid, os.getuid())
+        self.assertEqual(iso.stat().st_gid, os.getgid())
+        self.assertEqual(self.stage_dirs(), [])
+        self.assertTrue((self.root / "out" / "logs" / "iso-build.log").is_file())
+        self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+
+    def test_missing_prerequisites_and_symlink_inputs_fail_closed(self) -> None:
+        (self.root / "out" / "repo" / "x86_64" / "zankouria.db.tar.zst").unlink()
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        # Restaurar y probar symlink en clave pública.
+        (self.root / "out" / "repo" / "x86_64" / "zankouria.db.tar.zst").write_bytes(b"db\n")
+        key = self.root / "out" / "zankouria-dev-key.gpg"
+        key.unlink()
+        key.symlink_to("/etc/hostname")
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_dev_env_is_parsed_without_execution(self) -> None:
+        marker = self.base / "pwned"
+        self.write_dev_env(f"ZANKOURIA_DEV_KEY=$(touch {marker})\n")
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.calls(), [])
+        self.write_dev_env(f"ZANKOURIA_DEV_KEY={FPR}\nZANKOURIA_DEV_KEY={FPR}\n")
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_docker_failure_propagates_and_removes_staging(self) -> None:
+        result = self.run_builder(FAKE_DOCKER_MODE="fail")
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(self.stage_dirs(), [])
+        self.assertFalse((self.root / "out" / "iso").exists() and any((self.root / "out" / "iso").iterdir()))
+        self.assertTrue((self.root / "out" / "logs" / "iso-build.log").is_file())
+        self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+
+    def test_untrusted_container_output_is_rejected(self) -> None:
+        for mode in ("output-symlink", "bad-checksum", "missing-output"):
+            with self.subTest(mode=mode):
+                log_bak = self.log
+                if log_bak.exists():
+                    log_bak.unlink()
+                result = self.run_builder(FAKE_DOCKER_MODE=mode)
+                self.assertNotEqual(result.returncode, 0, mode)
+                out_dir = self.root / "out" / "iso"
+                self.assertFalse(out_dir.exists() and any(out_dir.iterdir()), mode)
+                self.assertEqual(self.stage_dirs(), [], mode)
+
+    def test_interrupt_cleans_container_and_staging(self) -> None:
+        proc = subprocess.Popen(
+            ["bash", str(self.root / "scripts" / "build-iso.sh")],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=self.env(FAKE_DOCKER_MODE="sleep"),
+            start_new_session=True,
+        )
+        deadline = time.time() + 10
+        while not self.marker.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(self.marker.exists(), "fake docker run no arrancó")
+        os.killpg(os.getpgid(proc.pid), 15)
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(os.getpgid(proc.pid), 9)
+            proc.communicate(timeout=5)
+            self.fail("builder no terminó tras SIGTERM")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+        self.assertEqual(self.stage_dirs(), [])
+        out_dir = self.root / "out" / "iso"
+        self.assertFalse(out_dir.exists() and any(out_dir.iterdir()))
+
+    def test_inner_static_contract(self) -> None:
+        text = INNER.read_text(encoding="utf-8")
+        self.assertNotIn('source "$ROOT/out/zankouria-dev-key.env"', text)
+        self.assertNotIn("chown -R", text)
+        self.assertIn("verify_container_isolation", text)
+        self.assertIn("is_readonly_mount", text)
+        self.assertIn("ZANKOURIA_DEV_KEY_FPR", text)
+        self.assertIn("NoNewPrivs", text)
+        self.assertIn("Seccomp", text)
+        self.assertNotIn("console=ttyS0", text)
+        self.assertNotIn("archisolabel=ZANKOURIA_0_1", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
