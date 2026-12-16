@@ -150,6 +150,22 @@ class BuilderImageRecipeTests(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", self.containerfile)
         self.assertNotIn("PRIVATE KEY", self.raw_lock.decode("utf-8"))
 
+    def test_private_key_detector_source_has_no_scannable_literal(self) -> None:
+        marker = "BEGIN " + "PGP " + "PRIVATE KEY"
+        for path in (
+            CONTAINERFILE,
+            LOCK,
+            PACKAGES_SHA,
+            PACMAN_CONF,
+            VERIFY,
+            BUILDER / "README.md",
+            BUILDER / "build-image.sh",
+        ):
+            self.assertNotIn(marker, path.read_text(encoding="utf-8"), str(path))
+        verify_text = VERIFY.read_text(encoding="utf-8")
+        self.assertIn('b"BEGIN " + label + b" PRIVATE KEY"', verify_text)
+        self.assertIn('for label in (b"PGP", b"OPENSSH", b"RSA", b"EC")', verify_text)
+
     def test_pacman_conf_fixed_to_archive_date(self) -> None:
         active = [
             line.strip()

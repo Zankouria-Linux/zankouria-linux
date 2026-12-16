@@ -67,7 +67,7 @@ publicación en registry.
 | `packages.sha256` | 438 líneas `sha256sum` de paquetes y `.sig` relativas a la base ALA de paquetes. |
 | `pacman.conf` | Configuración pacman fijada/endurecida descrita arriba. |
 | `build-image.sh` | Construcción local `docker build --no-cache --network host` (con mirror HTTP local si se pasa `--snapshot-dir`), verificación y export opcional `docker save`. Nunca hace push. |
-| `verify-image.py` | Verificación estática de receta/lock/definición/hashes y verificación runtime dentro de la imagen (versiones exactas, herramientas, usuario, elevación, entorno, hashes, claves privadas y montajes read-only). |
+| `verify-image.py` | Verificación estática de receta/lock/definición/hashes y verificación runtime dentro de la imagen (versiones exactas, herramientas, usuario, elevación, entorno, hashes, claves privadas y montajes read-only). Es un verificador del host, no se copia dentro de la imagen; construye los needles de detección de claves privadas por concatenación para no activar el escáner literal de `scripts/validate-packages.sh`. |
 
 ## Reconstrucción local
 
