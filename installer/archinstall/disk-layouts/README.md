@@ -17,7 +17,10 @@ datos.
   no se encoge automáticamente.
 - No ejecutes estas plantillas con `--silent` sin revisar el dispositivo y
   asumir la pérdida de datos. No se ejecutaron en tests ni en dispositivos
-  reales.
+  reales; las pruebas de validador usan geometría ficticia y la validación
+  destructiva con disco desechable corresponde a QEMU (Agente 11).
+
+En la ISO live están en `/usr/share/zankouria/archinstall/disk-layouts/`.
 
 Uso avanzado: fusiona el contenido de la plantilla (objeto `disk_config`) en
 una copia local del preset, cambia `/dev/CHANGE_ME` y revisa el resumen de

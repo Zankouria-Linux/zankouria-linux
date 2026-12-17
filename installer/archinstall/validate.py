@@ -21,6 +21,8 @@ HERE = Path(__file__).resolve().parent
 PRESETS_DIR = HERE / "presets"
 DISK_LAYOUTS_DIR = HERE / "disk-layouts"
 CREDENTIALS_EXAMPLE = HERE / "credentials.example.json"
+POST_INSTALL_SCRIPT = HERE / "post-install" / "apply-system-config.py"
+POST_INSTALL_MARKER = "ZANKOURIA_POST_INSTALL"
 
 BOOTLOADERS = {"Systemd-boot", "Grub", "Efistub", "Limine", "Refind"}
 UEFI_ONLY_BOOTLOADERS = {"Systemd-boot", "Efistub", "Refind"}
@@ -133,11 +135,46 @@ CREDENTIAL_KEYS = {
 ZANKOURIA_BASE_PACKAGES = {
     "zankouria-base",
     "zankouria-cli",
+    "zankouria-profiles",
     "zankouria-branding",
     "zankouria-wallpapers",
     "zankouria-kde-theme",
 }
-ZANKOURIA_MINIMAL_PACKAGES = {"zankouria-base", "zankouria-cli"}
+ZANKOURIA_MINIMAL_PACKAGES = {"zankouria-base", "zankouria-cli", "zankouria-profiles"}
+KDE_APPLET_PACKAGES = {"plasma-nm", "bluedevil"}
+ARCH_MIRROR_URLS = {
+    "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
+}
+REQUIRED_SERVICES = {"NetworkManager.service", "bluetooth.service"}
+ALLOWED_SERVICES = set(REQUIRED_SERVICES)
+FORBIDDEN_UCODE_PACKAGES = {"intel-ucode", "amd-ucode"}
+FIRMWARE_OPTDEP_PACKAGES = {
+    "linux-firmware-liquidio",
+    "linux-firmware-marvell",
+    "linux-firmware-mellanox",
+    "linux-firmware-nfp",
+    "linux-firmware-qcom",
+    "linux-firmware-qlogic",
+}
+FORBIDDEN_PRESET_SUBSTRINGS = (
+    "file:///opt/zankouria",
+    "TrustAll",
+    "SigLevel = Never",
+    "SigLevel=Never",
+    "--skipinteg",
+    "zankouria profile apply",
+)
+REQUIRED_POST_INSTALL_MARKERS = (
+    "/etc/pacman.conf",
+    "/etc/zankouria/profile-selection.json",
+    "/etc/zankouria/perfiles-pendientes.txt",
+    "/etc/zankouria/repo-status.txt",
+    "zankouria profile list",
+    "zankouria profile show <id>",
+    "zankouria profile plan <id>",
+    "zankouria profile install <id>",
+)
 DANGEROUS_COMMAND_PATTERNS = (
     re.compile(r"\bpacman\s+-(?:S|R|U|F|Q[kK])", re.IGNORECASE),
     re.compile(r"\bpacman-key\b", re.IGNORECASE),
@@ -522,9 +559,13 @@ def _validate_mirror(data: object, ctx: str) -> None:
                 _fail(f"{ctx}.mirror_regions.{region}", "las URLs deben ser http(s)")
     if "custom_servers" in config:
         servers = _expect_list(config["custom_servers"], f"{ctx}.custom_servers")
+        if not servers:
+            _fail(f"{ctx}.custom_servers", "debe declarar al menos un mirror oficial")
         for index, server in enumerate(servers):
             item = _expect_dict(server, f"{ctx}.custom_servers[{index}]", {"url"})
-            _expect_str(item.get("url"), f"{ctx}.custom_servers[{index}].url")
+            url = _expect_str(item.get("url"), f"{ctx}.custom_servers[{index}].url")
+            if not url.startswith("https://"):
+                _fail(f"{ctx}.custom_servers[{index}].url", "el mirror debe ser https://")
     if "optional_repositories" in config:
         repos = _expect_list(config["optional_repositories"], f"{ctx}.optional_repositories")
         if any(repo not in REPOSITORIES for repo in repos):
@@ -547,8 +588,23 @@ def _validate_mirror(data: object, ctx: str) -> None:
                 _fail(f"{ctx}.custom_repositories[{index}].sign_option", "valor no válido")
 
 
+def _post_install_command() -> str:
+    try:
+        script = POST_INSTALL_SCRIPT.read_text(encoding="utf-8")
+    except OSError as err:
+        raise ValidationError(f"{POST_INSTALL_SCRIPT}: no se puede leer el script post-install: {err}") from err
+    for marker in REQUIRED_POST_INSTALL_MARKERS:
+        if marker not in script:
+            _fail(str(POST_INSTALL_SCRIPT), f"falta marcador obligatorio del post-install: {marker}")
+    if not script.endswith("\n"):
+        script += "\n"
+    return f"python3 - <<'{POST_INSTALL_MARKER}'\n{script}{POST_INSTALL_MARKER}\n"
+
+
 def _validate_custom_commands(data: object, ctx: str) -> None:
     commands = _expect_list(data, ctx)
+    if len(commands) != 1:
+        _fail(ctx, "debe existir exactamente un custom_command: el post-install versionado")
     for index, command in enumerate(commands):
         text = _expect_str(command, f"{ctx}[{index}]")
         for pattern in DANGEROUS_COMMAND_PATTERNS:
@@ -558,6 +614,8 @@ def _validate_custom_commands(data: object, ctx: str) -> None:
             target = match.group(2).strip("'\"")
             if not SAFE_NOTICE_REDIRECT.match(target):
                 _fail(f"{ctx}[{index}]", f"redirección fuera de /etc/zankouria no permitida: {target}")
+        if text != _post_install_command():
+            _fail(f"{ctx}[{index}]", "custom_commands debe ser exactamente el script post-install versionado")
 
 
 def validate_preset(data: object, ctx: str = "preset") -> None:
@@ -594,6 +652,11 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
         _validate_bootloader(config["bootloader_config"], f"{ctx}.bootloader_config")
     if "network_config" in config:
         _validate_network(config["network_config"], f"{ctx}.network_config")
+        if config["network_config"].get("type") != "nm":
+            _fail(
+                f"{ctx}.network_config.type",
+                "la base usa NetworkManager (type=nm) con wpa_supplicant; sin iwd/manual/iso",
+            )
     if "profile_config" in config:
         _validate_profile(config["profile_config"], f"{ctx}.profile_config")
     if "app_config" in config:
@@ -607,6 +670,22 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
                 f"{ctx}.mirror_config.optional_repositories",
                 "la base no debe habilitar multilib/testing; eso pertenece a perfiles explícitos",
             )
+        if config["mirror_config"].get("custom_repositories"):
+            _fail(
+                f"{ctx}.mirror_config.custom_repositories",
+                "la base no declara repositorios personalizados; solo mirrors oficiales Arch",
+            )
+        if config["mirror_config"].get("mirror_regions"):
+            _fail(
+                f"{ctx}.mirror_config.mirror_regions",
+                "la base usa custom_servers oficiales deterministas, no regiones remotas",
+            )
+        urls = [server.get("url") for server in config["mirror_config"].get("custom_servers", [])]
+        if not urls or any(url not in ARCH_MIRROR_URLS for url in urls):
+            _fail(
+                f"{ctx}.mirror_config.custom_servers",
+                f"solo mirrors oficiales Arch https: {sorted(ARCH_MIRROR_URLS)}",
+            )
     if "additional-repositories" in config:
         repos = _expect_list(config["additional-repositories"], f"{ctx}.additional-repositories")
         if any(repo not in REPOSITORIES for repo in repos):
@@ -617,14 +696,22 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
             _fail(f"{ctx}.packages", "lista de paquetes inválida")
         if len(set(packages)) != len(packages):
             _fail(f"{ctx}.packages", "paquetes duplicados")
-        unknown = set(packages) - ZANKOURIA_BASE_PACKAGES
+        forbidden_ucode = set(packages) & FORBIDDEN_UCODE_PACKAGES
+        if forbidden_ucode:
+            _fail(
+                f"{ctx}.packages",
+                f"no listar microcódigo en el preset ({sorted(forbidden_ucode)}); Archinstall 4.5 lo selecciona según CPU",
+            )
+        unknown = set(packages) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES)
         if unknown:
             _fail(
                 f"{ctx}.packages",
-                f"la base solo admite paquetes Zankouria verificados; no incluidos: {sorted(unknown)}",
+                f"la base solo admite paquetes Zankouria verificados y applets KDE; no incluidos: {sorted(unknown)}",
             )
         if "zankouria-keyring" in packages:
             _fail(f"{ctx}.packages", "zankouria-keyring es solo de desarrollo y no debe instalarse")
+        if not ZANKOURIA_MINIMAL_PACKAGES <= set(packages):
+            _fail(f"{ctx}.packages", "faltan paquetes mínimos obligatorios de la base")
     if "pacman_config" in config:
         pacman = _expect_dict(config["pacman_config"], f"{ctx}.pacman_config", {"color", "parallel_downloads"})
         if "color" in pacman:
@@ -635,12 +722,30 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
         services = _expect_list(config["services"], f"{ctx}.services")
         if any(not isinstance(service, str) or not SERVICE_RE.match(service) for service in services):
             _fail(f"{ctx}.services", "lista de servicios inválida")
+        if len(set(services)) != len(services):
+            _fail(f"{ctx}.services", "servicios duplicados")
+        forbidden_services = set(services) - ALLOWED_SERVICES
+        if forbidden_services:
+            _fail(
+                f"{ctx}.services",
+                f"servicios no permitidos en la base: {sorted(forbidden_services)}",
+            )
+        if set(services) != REQUIRED_SERVICES:
+            _fail(
+                f"{ctx}.services",
+                "la base debe habilitar exactamente NetworkManager.service y bluetooth.service",
+            )
     if "custom_commands" in config:
         _validate_custom_commands(config["custom_commands"], f"{ctx}.custom_commands")
     if "firmware_optdeps" in config:
         entries = _expect_list(config["firmware_optdeps"], f"{ctx}.firmware_optdeps")
-        if any(not isinstance(entry, str) or not PACKAGE_RE.match(entry) for entry in entries):
-            _fail(f"{ctx}.firmware_optdeps", "lista inválida")
+        if any(not isinstance(entry, str) or entry not in FIRMWARE_OPTDEP_PACKAGES for entry in entries):
+            _fail(
+                f"{ctx}.firmware_optdeps",
+                f"solo se admiten firmware opcionales de Archinstall 4.5: {sorted(FIRMWARE_OPTDEP_PACKAGES)}",
+            )
+        if len(set(entries)) != len(entries):
+            _fail(f"{ctx}.firmware_optdeps", "firmware_optdeps duplicados")
     if "archinstall-language" in config:
         _expect_str(config["archinstall-language"], f"{ctx}.archinstall-language")
     for flag in ("offline", "debug", "no_pkg_lookups"):
@@ -698,6 +803,30 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
             _fail(str(path), "preset UEFI debe usar Systemd-boot")
         if "bios" in lowered and bootloader != "Grub":
             _fail(str(path), "preset BIOS debe usar Grub")
+        text = path.read_text(encoding="utf-8")
+        for forbidden in FORBIDDEN_PRESET_SUBSTRINGS:
+            if forbidden in text:
+                _fail(str(path), f"cadena prohibida en el preset: {forbidden!r}")
+        if set(data.get("services", [])) != REQUIRED_SERVICES:
+            _fail(str(path), "la base debe habilitar exactamente NetworkManager.service y bluetooth.service")
+        mirror = data.get("mirror_config")
+        if not isinstance(mirror, dict) or not mirror.get("custom_servers"):
+            _fail(
+                str(path),
+                "la base debe declarar mirror_config.custom_servers oficiales para dejar mirrorlist válido en el destino",
+            )
+        if mirror.get("mirror_regions") or mirror.get("optional_repositories") or mirror.get("custom_repositories"):
+            _fail(str(path), "mirror_config base solo admite custom_servers oficiales Arch")
+        urls = [server.get("url") for server in mirror.get("custom_servers", [])]
+        if not urls or any(url not in ARCH_MIRROR_URLS for url in urls):
+            _fail(str(path), f"mirror_config.custom_servers solo admite mirrors oficiales Arch: {sorted(ARCH_MIRROR_URLS)}")
+        if len(set(urls)) != len(urls):
+            _fail(str(path), "mirror_config.custom_servers duplicados")
+        app = data.get("app_config", {})
+        if app.get("audio_config", {}).get("audio") != "pipewire":
+            _fail(str(path), "la base debe usar PipeWire")
+        if app.get("bluetooth_config", {}).get("enabled") is not True:
+            _fail(str(path), "la base debe habilitar Bluetooth (bluez/bluez-utils)")
         if "kde" in lowered:
             profile = data.get("profile_config", {})
             if profile.get("profile", {}).get("main") != "Desktop":
@@ -705,20 +834,27 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
             if profile.get("greeter") != "sddm":
                 _fail(str(path), "preset KDE debe usar greeter sddm (tema Zankouria)")
             if not ZANKOURIA_BASE_PACKAGES <= set(data.get("packages", [])):
-                _fail(str(path), "preset KDE debe incluir los paquetes Zankouria base y branding")
+                _fail(str(path), "preset KDE debe incluir los paquetes Zankouria base, perfiles y branding")
+            if not KDE_APPLET_PACKAGES <= set(data.get("packages", [])):
+                _fail(str(path), "preset KDE debe incluir plasma-nm y bluedevil")
+            if set(data.get("packages", [])) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES):
+                _fail(str(path), "preset KDE incluye paquetes no permitidos")
+            fonts = app.get("fonts_config", {}).get("fonts", [])
+            if "noto-fonts" not in fonts:
+                _fail(str(path), "preset KDE debe incluir noto-fonts")
         if "minimal" in lowered:
             profile = data.get("profile_config", {})
             if profile.get("profile", {}).get("main") != "Minimal":
                 _fail(str(path), "preset minimal debe usar profile Minimal")
-            if set(data.get("packages", [])) - ZANKOURIA_MINIMAL_PACKAGES:
-                _fail(str(path), "preset minimal solo debe incluir zankouria-base y zankouria-cli")
+            if "greeter" in profile:
+                _fail(str(path), "preset minimal no debe usar greeter")
+            if set(data.get("packages", [])) != ZANKOURIA_MINIMAL_PACKAGES:
+                _fail(str(path), "preset minimal solo debe incluir zankouria-base, zankouria-cli y zankouria-profiles")
         if "additional-repositories" in data:
             _fail(str(path), "la base no debe habilitar multilib/testing; eso pertenece a perfiles explícitos")
         commands = data.get("custom_commands", [])
-        if not any("zankouria profile list" in cmd for cmd in commands):
-            _fail(str(path), "falta el aviso no destructivo de perfiles post-instalación")
-        if any("profile apply" in cmd.lower() for cmd in commands):
-            _fail(str(path), "el preset no debe aplicar perfiles automáticamente")
+        if len(commands) != 1:
+            _fail(str(path), "falta el post-install versionado de perfiles/pacman")
         ok.append(f"OK preset {path.name}")
     layout_files = sorted(disk_dir.glob("*.json"))
     if not layout_files:

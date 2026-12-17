@@ -1,46 +1,77 @@
 # Integración Archinstall 4.5 para Zankouria Linux
 
-Configuración nativa de **Archinstall 4.5** para instalar Zankouria Linux 0.1
-sin parchear Archinstall ni usar forks. No hay operaciones destructivas en los
-presets: el disco se selecciona en la TUI de Archinstall con confirmación.
+Configuración nativa de **Archinstall 4.5** para instalar la Base de Zankouria
+Linux (KDE Plasma + SDDM + NetworkManager + Bluetooth + hardware base +
+`zankouria-profiles`) sin parchear Archinstall ni usar forks. No hay
+operaciones destructivas en los presets: el disco se selecciona en la TUI de
+Archinstall con confirmación.
 
 - Guía de usuario: [docs/INSTALLATION.md](../../docs/INSTALLATION.md)
 - Referencia técnica y auditoría: [docs/ARCHINSTALL.md](../../docs/ARCHINSTALL.md)
 - Versión fijada: `archinstall` 4.5-1 (Arch `extra`, 2026-09-29, tag upstream
-  `4.5`, commit `78982a6`).
+  `4.5`, commit `78982a624824aa415f59bf88c515676a589e3c55`).
+- En la ISO live los archivos se copian a `/usr/share/zankouria/archinstall/`
+  por la integración de Agente 5; el launcher los invoca con `--config`.
 
 ## Archivos
 
 | Ruta | Uso |
 |---|---|
-| `presets/zankouria-base-kde-uefi.json` | UEFI (`Systemd-boot`) + KDE Plasma + SDDM + branding + NetworkManager |
-| `presets/zankouria-base-kde-bios.json` | BIOS (`Grub`) + KDE Plasma + SDDM + branding + NetworkManager |
-| `presets/zankouria-minimal-uefi.json` | UEFI mínimo: base + `zankouria-base` + `zankouria-cli`, sin escritorio |
-| `presets/zankouria-minimal-bios.json` | BIOS mínimo: base + `zankouria-base` + `zankouria-cli`, sin escritorio |
+| `presets/zankouria-base-kde-uefi.json` | UEFI (`Systemd-boot`) + KDE Plasma + SDDM + branding + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
+| `presets/zankouria-base-kde-bios.json` | BIOS (`Grub`) + KDE Plasma + SDDM + branding + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
+| `presets/zankouria-minimal-uefi.json` | UEFI mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
+| `presets/zankouria-minimal-bios.json` | BIOS mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
 | `disk-layouts/uefi-gpt-ext4.json` | Plantilla destructiva UEFI GPT (ESP 1 GiB + raíz ext4 30 GiB), dispositivo `/dev/CHANGE_ME` |
 | `disk-layouts/bios-mbr-ext4.json` | Plantilla destructiva BIOS MBR (raíz ext4 30 GiB con flag `boot`), dispositivo `/dev/CHANGE_ME` |
 | `credentials.example.json` | Plantilla `--creds` con placeholders (sin contraseñas ni hashes reales) |
-| `validate.py` | Validación estática; no ejecuta Archinstall ni toca discos |
+| `post-install/apply-system-config.py` | Script post-install embebido en `custom_commands` (pacman destino, selección pendiente JSON, avisos); copia auditada en la ISO |
+| `validate.py` | Validación estática; no ejecuta Archinstall, pacman ni toca discos |
 
 ## Uso rápido
 
-En el live, con Archinstall 4.5 instalado:
+En el live (root o con la elevación interactiva que configure Agente 10),
+usando la copia de la ISO en `/usr/share/zankouria/archinstall/`:
 
 ```bash
 # UEFI
-archinstall --config installer/archinstall/presets/zankouria-base-kde-uefi.json
+archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json
 
 # BIOS
-archinstall --config installer/archinstall/presets/zankouria-base-kde-bios.json
+archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json
 ```
 
 El preset no incluye disco ni credenciales: completa ambos en la TUI y confirma
 el resumen. No uses `--silent` sin revisar antes disco y credenciales. Los
-presets instalan una base ligera FOSS-only (sin `multilib`, sin NVIDIA
-propietario, sin perfiles AI/ML/Gaming/Local LLM). Los perfiles opcionales se
-seleccionan después con `zankouria profile list/show/apply` (Agente 4); el
-instalador solo deja un aviso no destructivo en
+presets instalan una base FOSS-only (sin `multilib`, sin NVIDIA propietario, sin
+perfiles AI/ML/Data Engineering/Local LLM/Gaming ni add-ons GPU). Los perfiles
+opcionales quedan disponibles en `/usr/share/zankouria/profiles/` (paquete
+`zankouria-profiles`) y se planifican/instalan después con la CLI `zankouria`.
+El instalador solo deja `/etc/zankouria/profile-selection.json` con
+`status: "empty"` y `profiles: []`, más el aviso legado
 `/etc/zankouria/perfiles-pendientes.txt`.
+
+## Comportamiento verificado de Archinstall 4.5
+
+- **Microcódigo**: `Installer._get_microcode()` detecta CPU (`GenuineIntel` /
+  `AuthenticAMD`) y solo añade `intel-ucode` o `amd-ucode` si no es VM; en VM
+  no instala microcódigo (pertenece al host). `mkinitcpio` incluye el hook
+  `microcode` y el initramfs combinado lleva el microcódigo; systemd-boot/GRUB
+  no necesitan `initrd` separado. Los presets no listan paquetes de
+  microcódigo.
+- **Red/Bluetooth**: `network_config.type = "nm"` instala `networkmanager` y
+  `wpa_supplicant` (sin `iwd`) y el preset añade `plasma-nm`;
+  `bluetooth_config.enabled = true` instala `bluez`/`bluez-utils` y el preset
+  añade `bluedevil`. `services` habilita exactamente `NetworkManager.service`
+  y `bluetooth.service`.
+- **Repositorio destino**: Archinstall copia el `/etc/pacman.conf` live al
+  destino. El post-install retira la sección `[zankouria]` `file://` del live,
+  exige `[options]`/`[core]`/`[extra]` con mirrorlist válido y `SigLevel`
+  estricto, rechaza repos no permitidos/claves dev y deja
+  `/etc/zankouria/repo-status.txt`. Los paquetes Zankouria instalados desde el
+  repo local live permanecen instalados; no se inventa URL de repo producción
+  (ZK-030 pendiente).
+- **Selección pendiente**: JSON canónico `/etc/zankouria/profile-selection.json`
+  del contrato v1.0 de Agente 1/8; nunca instala perfiles automáticamente.
 
 ## Validación
 
@@ -49,5 +80,9 @@ python3 installer/archinstall/validate.py
 python3 -m unittest discover -s tests/ci -p 'test_archinstall*.py' -v
 ```
 
-La validación es estática: no se ha probado una instalación real en VM ni
-hardware. Ver limitaciones y dependencias en `docs/ARCHINSTALL.md`.
+La validación es estática y incluye pruebas del script post-install con raíces
+temporales (sin tocar `/etc` real ni discos). Si Archinstall 4.5 real está
+instalado (p. ej. contenedor Arch), las pruebas parsean los presets con
+`ArchConfig.from_config`. No se ha ejecutado una instalación real a disco en
+este cambio; QEMU end-to-end corresponde a Agente 11. Ver limitaciones y
+dependencias en `docs/ARCHINSTALL.md`.
