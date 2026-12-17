@@ -134,7 +134,12 @@ autoriza producción. La prueba explícita
 `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` sigue disponible y se marca como
 NON-REPRODUCIBLE/experimental. `make test-build-contract` ejecuta las pruebas de
 contrato del builder con dobles controlados (no es un build real de snapshot).
-Ver [docs/CLEAN_CHROOT_BUILD.md](docs/CLEAN_CHROOT_BUILD.md).
+Para generar un bundle offline de snapshot consumible por
+`zankouria-packages` (`validate-offline-bundle --stage hashes`) se usa
+`scripts/export-offline-bundle.sh` (contrato offline snapshot v1.0; layout con
+`OFFLINE-BUNDLE.json`, `snapshot/` exacto y `config/{pacman.conf,mirrorlist.conf,keyring.conf}`;
+no publica ni declara release). Ver
+[docs/CLEAN_CHROOT_BUILD.md](docs/CLEAN_CHROOT_BUILD.md).
 
 Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
