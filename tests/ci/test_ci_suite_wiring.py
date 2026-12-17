@@ -346,11 +346,15 @@ class GateContractTests(unittest.TestCase):
         zk032_recipe = make_recipe(self.makefile, "test-zk032")
         self.assertIn("command -v gpg", zk032_recipe)
 
-    def test_image_target_runs_builder_image_suite_also_covered_by_ci_suite(self) -> None:
+    def test_image_target_runs_builder_image_and_oci_suites_also_covered_by_ci_suite(self) -> None:
         recipe = make_recipe(self.makefile, "test-image")
-        self.assertEqual(recipe.count("unittest discover"), 1)
+        self.assertEqual(recipe.count("unittest discover"), 2)
         self.assertIn(
-            "python3 -m unittest discover -s tests/ci -p 'test_builder_image.py' -v",
+            "python3 -m unittest discover -s tests/ci -p 'test_builder_image*.py' -v",
+            recipe,
+        )
+        self.assertIn(
+            "python3 -m unittest discover -s tests/ci -p 'test_oci_*.py' -v",
             recipe,
         )
         ci_recipe = make_recipe(self.makefile, "test-ci")
@@ -360,6 +364,9 @@ class GateContractTests(unittest.TestCase):
         )
         for relative in (
             "tests/ci/test_builder_image.py",
+            "tests/ci/test_builder_image_distribution.py",
+            "tests/ci/test_oci_transfer_docker.py",
+            "tests/ci/oci-isolated-dockerd.sh",
             "tests/ci/test_iso_isolation.py",
             "tests/ci/test_ci_suite_wiring.py",
             "tests/static/test_iso_boot_entries.py",

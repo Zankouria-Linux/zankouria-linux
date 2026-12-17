@@ -81,6 +81,57 @@ python3 builder-image/transfer-image.py verify \
   --report /ruta/consumer-verify-report.json
 ```
 
+## Pruebas de integridad y transferencia
+
+`make test-image` ejecuta dos grupos explícitos y separados:
+
+- `tests/ci/test_builder_image*.py`: contrato estático de receta/lock y
+  verificación OCI sintética de Python puro (sin Docker ni red; ejecutable en
+  CI hosted). Cubre SHA-256/tamaño del tar, archivo truncado/corrupto, layout
+  inválido, miembros faltantes, manifiesto/config/capas alterados incluso
+  después de actualizar el SHA-256 del tar, plataforma incorrecta, labels de
+  base/definición, lock alterado, stage atómico/sidecar/inmutabilidad y tag
+  conflictivo falla cerrado.
+- `tests/ci/test_oci_*.py`: prueba Docker real
+  `test_oci_transfer_docker.py`. Requiere
+  `ZANKOURIA_OCI_TRANSFER_ARCHIVE=/ruta/archivo.tar` (archivo OCI real que
+  coincida con el lock) y `docker`/`dockerd` con namespaces rootless
+  (`unshare`, `newuidmap`, `newgidmap`). En CI hosted sin daemon Docker ni
+  archivo se omite explícitamente con skip, nunca como éxito simulado.
+  Localmente:
+
+  ```bash
+  ZANKOURIA_OCI_TRANSFER_ARCHIVE=/ruta/archivo.tar \
+    python3 -m unittest discover -s tests/ci -p 'test_oci_*.py' -v
+  # o: ZANKOURIA_OCI_TRANSFER_ARCHIVE=/ruta/archivo.tar make test-image
+  ```
+
+  La prueba ejecuta dos daemons `dockerd` temporales e independientes en el
+  mismo host, cada uno con `data-root`/`exec-root`/socket y namespaces
+  user/mount/net/pid propios; **no** son dos máquinas ni dos VMs. Verifica:
+  `stage` en origen, copia normal (`cp`) + `sha256sum -c` del sidecar,
+  `docker load` en un consumidor limpio, inspección por ID/config digest,
+  `verify-image.py --locked-local-image` y `transfer-image.py verify`
+  independientes, sonda runtime idéntica en origen/consumidor, tag ausente con
+  verificación por digest, tag conflictivo apuntando a una imagen extranjera
+  con rechazo `rc!=0` en ambos verificadores y archivo alterado rechazado
+  `rc!=0`. `make test` y el CI hosted ejecutan `test-ci`
+  (`tests/ci/test_*.py`), por lo que incluyen estas pruebas sin modificar el
+  workflow: las puras se ejecutan y la Docker real se salta si falta daemon o
+  archivo. Opcionalmente `ZANKOURIA_OCI_TRANSFER_EVIDENCE_DIR=/ruta` guarda
+  reportes y logs de la prueba real.
+
+## Autenticación del artefacto (pendiente, ZK-030/ZK-007)
+
+La autenticación criptográfica del archivo/lock no está implementada ni se
+anticipa en este ciclo: depende de las decisiones ZK-030/ZK-007 y de la cadena
+de confianza/release. No se añaden firmas ficticias, claves privadas,
+credenciales ni registry. El punto de integración previsto es verificar la
+autenticidad del lock/archivo antes de `stage`/importar, manteniendo la
+identidad por config digest; cualquier esquema futuro (firma/atestación OCI,
+repositorio autenticado) se decidirá allí sin sustituir la verificación por
+SHA-256 y digests.
+
 ## Límites
 
 - No hay firma/atestación criptográfica del archivo ni del lock: la
