@@ -76,8 +76,9 @@ perfiles especializados.
 - Base Arch/KDE/herramientas: `base`, `linux`, `mkinitcpio*`, `systemd`,
   `pacman`, `pacman-mirrorlist`, `sudo`, editores, `python`, `python-yaml`, `uv`,
   `networkmanager`, `wpa_supplicant`, `pipewire*`, `plasma-*`, `sddm`,
-  `konsole`, `dolphin`, `kate`, `breeze*`, fuentes, `mesa`, herramientas de
-  disco (`dosfstools`, `e2fsprogs`, `btrfs-progs`, `gptfdisk`, `parted`),
+  `konsole`, `kdialog`, `dolphin`, `kate`, `breeze*`, fuentes, `mesa`,
+  herramientas de disco (`dosfstools`, `e2fsprogs`, `btrfs-progs`, `gptfdisk`,
+  `parted`),
   `grub`, `syslinux`, `efibootmgr`, `squashfs-tools`, `rsync` (unpackfs de Calamares).
 - Hardware/firmware/microcódigo utilitario live: `linux-firmware`,
   `intel-ucode`, `amd-ucode`, `bluez`, `bluez-utils`, `bluedevil`,
@@ -92,6 +93,13 @@ El paquete `pacman-mirrorlist` instala `/etc/pacman.d/mirrorlist` y el hook de
 archiso descomenta los `Server = https://` activos; tanto Archinstall como
 Calamares validan un mirrorlist con servidor HTTPS activo antes de finalizar
 el sistema instalado, junto con `SigLevel = Required` y firmas de DB/paquetes.
+
+`kdialog` (repo oficial `extra`, 26.12.0-1, LGPL-2.0-or-later) se incluye de
+forma explícita en la ISO: provee la UI gráfica de Zankouria Welcome en el
+sistema destino. En la ruta Calamares, `unpackfs` copia el airootfs live (y
+por tanto `kdialog`) al destino; en Archinstall se instala como dependencia
+oficial de `zankouria-cli` (Agente 8), que usa `kdialog` para la ventana de
+Welcome sin sentinel si no puede mostrarse.
 
 No se incluyen `zankouria-keyring` (solo desarrollo), claves privadas,
 paquetes completos de perfiles AI/ML/Data/Local LLM/Gaming ni drivers GPU

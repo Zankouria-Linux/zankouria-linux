@@ -118,6 +118,7 @@ class LivePackageCompositionTests(unittest.TestCase):
             "plasma-workspace",
             "sddm",
             "konsole",
+            "kdialog",
             "polkit-kde-agent",
             "pciutils",
             "usbutils",

@@ -36,6 +36,7 @@ plasma-systemmonitor
 polkit-kde-agent
 sddm
 konsole
+kdialog
 dolphin
 kate
 ark

@@ -77,7 +77,7 @@ El código vive en tres repositorios públicos:
 | Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
 | Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura |
 | Perfil mkarchiso + KDE + archinstall | ISO corregida construida; BIOS/UEFI QEMU y T480s físico validados; instalación con `archinstall` pendiente |
-| Calamares | Integración live preparada (paquete `zankouria-calamares` + `zankouria-calamares-config`, menú Install Zankouria); instalación real en QEMU pendiente |
+| Calamares | Integración live preparada (paquete `zankouria-calamares` + `zankouria-calamares-config`, menú Install Zankouria; `kdialog` explícito en la ISO para Welcome en destino Calamares y vía `zankouria-cli` en Archinstall); instalación real en QEMU pendiente |
 | ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso`; BIOS/UEFI QEMU PASS documentado; sin firma criptográfica ni reproducibilidad |
 
 Comandos:
