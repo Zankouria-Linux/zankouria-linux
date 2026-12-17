@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Archinstall (advanced installer)
+Name[es]=Archinstall (instalador avanzado)
+Comment=Text-mode advanced installer for Zankouria Linux (Archinstall 4.5)
+Comment[es]=Instalador avanzado en modo texto para Zankouria Linux (Archinstall 4.5)
+Exec=/usr/local/bin/zankouria-archinstall
+Icon=utilities-terminal
+Terminal=true
+Categories=System;Settings;
+OnlyShowIn=KDE;

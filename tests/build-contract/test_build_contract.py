@@ -378,9 +378,12 @@ try:
     expected = [
         "zankouria-base",
         "zankouria-branding",
+        "zankouria-calamares",
+        "zankouria-calamares-config",
         "zankouria-cli",
         "zankouria-kde-theme",
         "zankouria-keyring",
+        "zankouria-profiles",
         "zankouria-wallpapers",
     ]
     for package_name in expected:
@@ -1281,7 +1284,7 @@ class BuildContractTests(unittest.TestCase):
         postcheck = (build_dir / "logs" / "inputs-final-postcheck.log").read_text(encoding="utf-8")
         self.assertIn("OK build-inputs verify-final", postcheck)
         packages = sorted((self.h.root / "out" / "packages").glob("*.pkg.tar.zst"))
-        self.assertEqual(len(packages), 6)
+        self.assertEqual(len(packages), 9)
         self.assertTrue((self.h.root / "out" / "packages" / "BUILD_MANIFEST.json").is_file())
 
     def test_successful_path_rejects_tampered_final_or_host_manifest(self):

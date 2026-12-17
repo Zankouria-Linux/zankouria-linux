@@ -52,7 +52,7 @@ Pendiente: revisión con usuarios y simuladores de daltonismo en la fase de prue
 | Superficie | Implementación |
 |---|---|
 | Escritorio | Tema global `org.zankouria.desktop`, esquema `ZankouriaDark` |
-| Instalador | `iso/calamares/branding/zankouria/` |
+| Instalador | `/usr/share/calamares/branding/zankouria/` (paquete `zankouria-branding`, config en `/etc/calamares`) |
 | Login | Tema SDDM `zankouria` sobre componentes Breeze |
 | Arranque | Etiquetas de arranque de Zankouria en syslinux y systemd-boot |
 | Documentación | Repositorio [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) |

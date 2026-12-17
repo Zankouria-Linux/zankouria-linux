@@ -1,0 +1,25 @@
+#!/bin/sh
+# Lanzador interactivo de Calamares en la ISO live de Zankouria.
+# No se ejecuta automáticamente; solo tras invocación explícita del usuario.
+# La regla sudoers live permite exactamente /usr/bin/calamares sin argumentos.
+set -eu
+
+CALAMARES=/usr/bin/calamares
+SETTINGS=/etc/calamares/settings.conf
+
+[ -x "$CALAMARES" ] || { echo "Calamares no está instalado ($CALAMARES)." >&2; exit 1; }
+[ -f "$SETTINGS" ] || { echo "Falta la configuración de Calamares ($SETTINGS)." >&2; exit 1; }
+
+if [ "$(id -u)" -eq 0 ]; then
+    exec "$CALAMARES"
+fi
+
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    echo "Calamares requiere una sesión gráfica (DISPLAY o WAYLAND_DISPLAY)." >&2
+    exit 1
+fi
+command -v sudo >/dev/null 2>&1 || {
+    echo "Se necesita sudo para iniciar Calamares como root de forma controlada." >&2
+    exit 1
+}
+exec sudo -n "$CALAMARES"

@@ -41,16 +41,32 @@ ISOLATION_CGROUP_MODE=""
 ISOLATION_DEVICES_SHA256=""
 ISOLATION_DEVICES_COUNT=""
 
+# Orden de dependencias: wallpapers -> branding -> kde-theme;
+# profiles -> cli; zankouria-calamares -> zankouria-calamares-config.
 EXPECTED_PACKAGES=(
     zankouria-base
-    zankouria-branding
-    zankouria-cli
-    zankouria-kde-theme
-    zankouria-keyring
     zankouria-wallpapers
+    zankouria-branding
+    zankouria-kde-theme
+    zankouria-profiles
+    zankouria-cli
+    zankouria-keyring
+    zankouria-calamares
+    zankouria-calamares-config
 )
 
 die() { echo "STOP: $*" >&2; exit 1; }
+
+# Lee pkgname estáticamente del PKGBUILD (sin ejecutarlo en el host).
+read_pkgname() {
+    local pkgbuild="$1" line
+    line="$(grep -m1 -E '^[[:space:]]*pkgname[[:space:]]*=' "$pkgbuild" 2>/dev/null || true)"
+    if [[ ! "$line" =~ ^[[:space:]]*pkgname[[:space:]]*=[[:space:]]*[\"']?([a-z0-9][a-z0-9@._+-]*)[\"']?[[:space:]]*(#.*)?$ ]]; then
+        echo "STOP: PKGBUILD sin pkgname estático válido: $pkgbuild" >&2
+        exit 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
 
 verify_container_isolation() {
     local cap_eff cap_bnd got expected no_new seccomp path target
@@ -343,13 +359,43 @@ prepare_chroot_copy() {
     fi
 }
 
+install_built_packages_in_chroot() {
+    local copydir="$1" name="$2"
+    local -a built=() local_files=()
+    local pkg base count
+    shopt -s nullglob
+    built=("$PKG_STAGE"/*.pkg.tar.zst)
+    shopt -u nullglob
+    [ "${#built[@]}" -gt 0 ] || return 0
+    install -d -m 0755 "$copydir/var/lib/zankouria-built"
+    for pkg in "${built[@]}"; do
+        base="${pkg##*/}"
+        cp -- "$pkg" "$copydir/var/lib/zankouria-built/$base"
+        local_files+=("/var/lib/zankouria-built/$base")
+    done
+    count="$(grep -cE '^[[:space:]]*LocalFileSigLevel[[:space:]]*=' "$copydir/etc/pacman.conf" || true)"
+    [ "$count" -eq 1 ] || \
+        die "pacman.conf del chroot sin LocalFileSigLevel único para $name"
+    # Solo en la copia desechable del chroot: los paquetes recién construidos
+    # aún no llevan firma de repo; la política Required del chroot base y del
+    # repositorio publicado no cambia.
+    sed -E 's|^[[:space:]]*LocalFileSigLevel[[:space:]]*=.*|LocalFileSigLevel = Optional|' \
+        "$copydir/etc/pacman.conf" > "$copydir/etc/pacman-local.conf"
+    arch-nspawn "$copydir" --no-new-privileges=yes \
+        /usr/bin/pacman --config /etc/pacman-local.conf -U --noconfirm --nodeps --nodeps \
+        "${local_files[@]}" > "$LOG_STAGE/local-built-$name.log" 2>&1 || \
+        die "No se pudieron preinstalar paquetes Zankouria ya construidos para $name"
+    rm -rf "$copydir/var/lib/zankouria-built" "$copydir/etc/pacman-local.conf"
+}
+
 install_chroot_dependencies() {
     local copydir="$1" pkg_dir="$2" name="$3"
     local srcinfo="$LOG_STAGE/deps-$name.srcinfo"
     local errlog="$LOG_STAGE/deps-$name-print.err"
     local installlog="$LOG_STAGE/deps-$name-install.log"
-    local deps_output rc
-    local -a deps=()
+    local zaklog="$LOG_STAGE/deps-$name-zankouria-check.log"
+    local deps_output rc kind dep
+    local -a repo_deps=() zak_deps=() all_deps=()
     set +e
     arch-nspawn "$copydir" --no-new-privileges=yes \
         --bind-ro="$pkg_dir:/startdir" /chrootdeps > "$srcinfo" 2> "$errlog"
@@ -370,21 +416,36 @@ for line in open(sys.argv[1], encoding="utf-8"):
         raise SystemExit(f"STOP: dependencia inválida en .SRCINFO: {value!r}")
     deps.append(value)
 for item in sorted(set(deps)):
-    print(item)
+    kind = "zankouria" if item.startswith("zankouria-") else "repo"
+    print(kind, item)
 PY
 )"; then
         die "Dependencias .SRCINFO inválidas para $name"
     fi
-    if [ -n "$deps_output" ]; then
-        mapfile -t deps <<< "$deps_output"
+    while read -r kind dep; do
+        [ -n "${kind:-}" ] || continue
+        all_deps+=("$dep")
+        case "$kind" in
+            zankouria) zak_deps+=("$dep") ;;
+            repo) repo_deps+=("$dep") ;;
+            *) die "Tipo de dependencia desconocido para $name: $kind" ;;
+        esac
+    done <<< "$deps_output"
+    install_built_packages_in_chroot "$copydir" "$name"
+    if [ "${#zak_deps[@]}" -gt 0 ]; then
         arch-nspawn "$copydir" --no-new-privileges=yes \
-            /usr/bin/pacman -Sy --noconfirm --needed "${deps[@]}" \
+            /usr/bin/pacman -T "${zak_deps[@]}" > "$zaklog" 2>&1 || \
+            die "Dependencias Zankouria no satisfechas por el orden de build para $name: ${zak_deps[*]}"
+    fi
+    if [ "${#repo_deps[@]}" -gt 0 ]; then
+        arch-nspawn "$copydir" --no-new-privileges=yes \
+            /usr/bin/pacman -Sy --noconfirm --needed "${repo_deps[@]}" \
             > "$installlog" 2>&1 || \
-            die "No se pudieron preinstalar dependencias del snapshot para $name: ${deps[*]}"
+            die "No se pudieron preinstalar dependencias del snapshot para $name: ${repo_deps[*]}"
     else
         : > "$installlog"
     fi
-    echo "preinstalled_deps=$name:${deps[*]:-none}" >> "$LOG_STAGE/dependencies.log"
+    echo "preinstalled_deps=$name:${all_deps[*]:-none}" >> "$LOG_STAGE/dependencies.log"
 }
 
 echo "== Zankouria clean chroot build: $BUILD_ID =="
@@ -1003,14 +1064,18 @@ chmod -R a+rX "$SRC_STAGE"
 declare -A pkg_dir_of
 mapfile -t discovered_dirs < <(find "$SRC_STAGE/zankouria-packages/packages" "$SRC_STAGE/zankouria-branding/packages/branding" -name PKGBUILD -printf '%h\n' | sort)
 for dir in "${discovered_dirs[@]}"; do
-    pkg_dir_of["$(basename "$dir")"]="$dir"
+    pkgname="$(read_pkgname "$dir/PKGBUILD")"
+    [ -z "${pkg_dir_of[$pkgname]:-}" ] || die "pkgname duplicado entre PKGBUILDs: $pkgname"
+    pkg_dir_of["$pkgname"]="$dir"
 done
 mapfile -t found_sorted < <(printf '%s\n' "${!pkg_dir_of[@]}" | sort)
-if [ "${found_sorted[*]}" != "${EXPECTED_PACKAGES[*]}" ]; then
+mapfile -t expected_sorted < <(printf '%s\n' "${EXPECTED_PACKAGES[@]}" | sort)
+if [ "${found_sorted[*]}" != "${expected_sorted[*]}" ]; then
     die "PKGBUILDs inesperados: ${found_sorted[*]}"
 fi
 
-mapfile -t build_names < <(printf '%s\n' "${!pkg_dir_of[@]}" | sort)
+# Orden explícito de dependencias entre paquetes Zankouria (no alfabético).
+build_names=("${EXPECTED_PACKAGES[@]}")
 if [ -n "${ONLY_PACKAGE:-}" ]; then
     [ -n "${pkg_dir_of[$ONLY_PACKAGE]:-}" ] || die "Paquete desconocido: $ONLY_PACKAGE"
     build_names=("$ONLY_PACKAGE")
@@ -1065,7 +1130,7 @@ chroot_makepkg_conf_sha256=$CHROOT_MAKEPKG_CONF_SHA256
 effective_chroot_pacman_conf_sha256=$CHROOT_PACMAN_CONF_EFFECTIVE_SHA
 EOF
 
-declare -A pkg_version_of pkg_arch_of pkg_file_of pkg_repo_of pkg_commit_of pkg_relpath_of
+declare -A pkg_version_of pkg_arch_of pkg_file_of pkg_repo_of pkg_commit_of pkg_relpath_of pkg_pkgname_of
 
 for name in "${build_names[@]}"; do
     pkg_dir="${pkg_dir_of[$name]}"
@@ -1090,16 +1155,19 @@ for name in "${build_names[@]}"; do
         --dir "$pkg_dir"
     chmod -R a-w "$pkg_dir"
     # El PKGBUILD se evalúa como usuario builder no root sobre árbol read-only.
-    read -r e_pkgver e_pkgrel e_arch < <(
+    read -r e_pkgname e_pkgver e_pkgrel e_arch < <(
         cd "$pkg_dir"
         runuser -u builder -- env -i \
             PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
             HOME=/home/builder \
             CARCH=x86_64 \
             bash --noprofile --norc -c \
-            'set -euo pipefail; source ./PKGBUILD >&2; printf "%s %s %s\n" "$pkgver" "$pkgrel" "${arch[0]}"'
+            'set -euo pipefail; source ./PKGBUILD >&2; printf "%s %s %s %s\n" "$pkgname" "$pkgver" "$pkgrel" "${arch[0]}"'
     )
-    [ -n "$e_pkgver" ] && [ -n "$e_pkgrel" ] && [ -n "$e_arch" ] || die "No se pudo leer pkgver/pkgrel/arch de $name"
+    [ -n "$e_pkgname" ] && [ -n "$e_pkgver" ] && [ -n "$e_pkgrel" ] && [ -n "$e_arch" ] || \
+        die "No se pudo leer pkgname/pkgver/pkgrel/arch de $name"
+    [ "$e_pkgname" = "$name" ] || \
+        die "$name: pkgname '$e_pkgname' no coincide con el PKGBUILD descubierto"
 
     pkg_out="$WORK/pkgout/$name"
     rm -rf "$pkg_out"
@@ -1158,7 +1226,7 @@ for name in "${build_names[@]}"; do
     [ "$brc" -eq 0 ] || die "makepkg en chroot falló para $name (rc=$brc)"
     remove_chroot_copy "$copydir"
 
-    expected_file="${name}-${e_pkgver}-${e_pkgrel}-${e_arch}.pkg.tar.zst"
+    expected_file="${e_pkgname}-${e_pkgver}-${e_pkgrel}-${e_arch}.pkg.tar.zst"
     mapfile -t produced < <(find "$pkg_out/pkg" -maxdepth 1 -name '*.pkg.tar.zst' -printf '%f\n' | sort)
     [ "${#produced[@]}" -eq 1 ] || die "$name produjo ${#produced[@]} paquetes (esperado 1)"
     [ "${produced[0]}" = "$expected_file" ] || die "$name produjo ${produced[0]} (esperado $expected_file)"
@@ -1170,6 +1238,7 @@ for name in "${build_names[@]}"; do
     pkg_version_of["$name"]="${e_pkgver}-${e_pkgrel}"
     pkg_arch_of["$name"]="$e_arch"
     pkg_file_of["$name"]="$expected_file"
+    pkg_pkgname_of["$name"]="$e_pkgname"
     pkg_repo_of["$name"]="$src_repo"
     pkg_commit_of["$name"]="$src_commit"
     pkg_relpath_of["$name"]="$rel_path"
@@ -1199,6 +1268,15 @@ required_paths_for() {
         zankouria-wallpapers)
             printf '%s\n' usr/share/wallpapers/Zankouria/metadata.json usr/share/wallpapers/Zankouria/contents/images/3840x2160.png
             ;;
+        zankouria-profiles)
+            printf '%s\n' usr/share/zankouria/profiles/validate_profiles.py usr/share/zankouria/profiles/base/profile.yaml usr/share/zankouria/profiles/catalog/verified-packages.yaml
+            ;;
+        zankouria-calamares)
+            printf '%s\n' usr/bin/calamares
+            ;;
+        zankouria-calamares-config)
+            printf '%s\n' etc/calamares/settings.conf
+            ;;
         *)
             return 1
             ;;
@@ -1225,7 +1303,7 @@ for name in "${build_names[@]}"; do
     p_packager="$(get_pkginfo "$META_STAGE/$name.PKGINFO" packager)"
     p_license="$(get_pkginfo "$META_STAGE/$name.PKGINFO" license)"
 
-    [ "$p_name" = "$name" ] || die "$name: .PKGINFO pkgname=$p_name"
+    [ "$p_name" = "${pkg_pkgname_of[$name]}" ] || die "$name: .PKGINFO pkgname=$p_name"
     [ "$p_ver" = "${pkg_version_of[$name]}" ] || die "$name: .PKGINFO pkgver=$p_ver"
     [ "$p_arch" = "${pkg_arch_of[$name]}" ] || die "$name: .PKGINFO arch=$p_arch"
     [ -n "$p_builddate" ] || die "$name: .PKGINFO sin builddate"
@@ -1531,8 +1609,9 @@ for path in sorted((stage / "logs").rglob("*")):
         })
 
 complete_set = sorted(p["name"] for p in packages) == sorted([
-    "zankouria-base", "zankouria-branding", "zankouria-cli",
-    "zankouria-kde-theme", "zankouria-keyring", "zankouria-wallpapers",
+    "zankouria-calamares", "zankouria-base", "zankouria-branding",
+    "zankouria-calamares-config", "zankouria-cli", "zankouria-kde-theme",
+    "zankouria-keyring", "zankouria-profiles", "zankouria-wallpapers",
 ])
 
 snapshot_id = os.environ.get("ARCH_SNAPSHOT_ID", "")

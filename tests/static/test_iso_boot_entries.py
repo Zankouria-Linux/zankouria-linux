@@ -425,10 +425,14 @@ class BootEntryTests(unittest.TestCase):
         ):
             self.assertTrue((entries_dir / name).is_file(), name)
 
-    def test_no_unauthorized_packages(self) -> None:
+    def test_live_firmware_and_microcode_packages(self) -> None:
         packages = (PROFILE / "packages.x86_64").read_text(encoding="utf-8").splitlines()
+        # La ISO live debe arrancar en hardware Intel y AMD genéricos; ambos
+        # microcódigos y linux-firmware son datos de firmware, no drivers GPU
+        # propietarios. El sistema instalado elige microcódigo según CPU.
+        for package in ("linux-firmware", "intel-ucode", "amd-ucode"):
+            self.assertIn(package, packages)
         self.assertNotIn("linux-firmware-intel", packages)
-        self.assertNotIn("intel-ucode", packages)
 
     def test_script_does_not_rewrite_console(self) -> None:
         script = (ROOT / "scripts" / "iso-build-inner.sh").read_text(encoding="utf-8")

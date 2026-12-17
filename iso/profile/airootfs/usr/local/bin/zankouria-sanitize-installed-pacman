@@ -1,0 +1,112 @@
+#!/bin/sh
+# Elimina del sistema instalado la sección [zankouria] file:// exclusiva del live.
+# Uso: zankouria-sanitize-installed-pacman <raiz-del-sistema-instalado>
+# Falla cerrado si encuentra un repositorio Zankouria remoto o configuración inesperada.
+set -eu
+
+root="${1:?Uso: $0 <raiz-del-sistema-instalado>}"
+[ -d "$root" ] || { echo "Raíz de destino inexistente: $root" >&2; exit 1; }
+[ -f "$root/etc/pacman.conf" ] || { echo "Falta $root/etc/pacman.conf" >&2; exit 1; }
+
+python3 - "$root" <<'PY'
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(sys.argv[1])
+conf = root / "etc" / "pacman.conf"
+if conf.is_symlink():
+    raise SystemExit("STOP: /etc/pacman.conf del destino es un symlink; no se sanea")
+try:
+    original = conf.read_text(encoding="utf-8")
+except OSError as exc:
+    raise SystemExit(f"STOP: no se puede leer {conf}: {exc}")
+
+LIVE_SERVER = re.compile(r"^file:///opt/zankouria/repo(?:/\$arch|/x86_64)?/?$")
+HEADER = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+SERVER_RE = re.compile(r"^\s*Server\s*=\s*(.+?)\s*$", re.IGNORECASE)
+
+lines = original.splitlines(keepends=True)
+out = []
+section = None
+block = []
+found_live = False
+
+
+def flush():
+    global block, section, found_live
+    if section is None:
+        out.extend(block)
+    else:
+        name = section
+        servers = []
+        for line in block[1:]:
+            if line.lstrip().startswith("#"):
+                continue
+            match = SERVER_RE.match(line)
+            if match:
+                servers.append(match.group(1))
+        if name == "zankouria":
+            if not servers or not all(LIVE_SERVER.match(s) for s in servers):
+                raise SystemExit(
+                    "STOP: [zankouria] del destino no es el repo file:// del live "
+                    f"(servidores: {servers!r}); no se modifica"
+                )
+            found_live = True
+        else:
+            out.extend(block)
+    block = []
+
+
+for line in lines:
+    match = HEADER.match(line)
+    if match:
+        flush()
+        section = match.group(1).strip()
+        block = [line]
+    else:
+        block.append(line)
+flush()
+
+cleaned = "".join(out)
+for line in cleaned.splitlines():
+    if line.lstrip().startswith("#"):
+        continue
+    if SERVER_RE.match(line) and "/opt/zankouria" in line:
+        raise SystemExit("STOP: queda un Server de /opt/zankouria fuera de [zankouria]")
+for required in ("options", "core", "extra"):
+    if not re.search(rf"(?m)^\s*\[{required}\]\s*$", cleaned):
+        raise SystemExit(f"STOP: falta la sección [{required}] en pacman.conf del destino")
+
+if found_live:
+    if cleaned and not cleaned.endswith("\n"):
+        cleaned += "\n"
+    if cleaned != original:
+        fd, tmp_name = tempfile.mkstemp(prefix=".pacman.conf.", dir=str(conf.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(cleaned)
+            os.chmod(tmp_name, 0o644)
+            os.replace(tmp_name, conf)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+notice_dir = root / "etc" / "zankouria"
+notice_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
+notice = notice_dir / "repo-status.txt"
+notice.write_text(
+    "Repositorio [zankouria] del live retirado del sistema instalado.\n"
+    "No hay repositorio Zankouria de produccion configurado (ZK-030/ZK-031).\n"
+    "Los paquetes Zankouria instalados permanecen; para anadir mas usa solo\n"
+    "un repositorio firmado oficial cuando exista. No se usan claves dev.\n",
+    encoding="utf-8",
+)
+os.chmod(notice, 0o644)
+print("OK: pacman destino saneado" + (" (sección [zankouria] live eliminada)" if found_live else " (sin cambios)"))
+PY

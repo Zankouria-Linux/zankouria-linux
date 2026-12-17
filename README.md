@@ -77,7 +77,7 @@ El código vive en tres repositorios públicos:
 | Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
 | Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura |
 | Perfil mkarchiso + KDE + archinstall | ISO corregida construida; BIOS/UEFI QEMU y T480s físico validados; instalación con `archinstall` pendiente |
-| Calamares | Experimental, fuera de la ISO 0.1 |
+| Calamares | Integración live preparada (paquete `zankouria-calamares` + `zankouria-calamares-config`, menú Install Zankouria); instalación real en QEMU pendiente |
 | ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso`; BIOS/UEFI QEMU PASS documentado; sin firma criptográfica ni reproducibilidad |
 
 Comandos:
@@ -153,7 +153,7 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 - Soporte NVIDIA: arquitectura definida, sin validación física ni integración en el instalador de 0.1.
 
 No se afirma compatibilidad universal de hardware, instalación a disco ni estabilidad. La
-instalación de referencia de 0.1 es `archinstall`; Calamares queda fuera de 0.1.
+instalación de referencia de 0.1 es `archinstall`; Calamares se integra en la ISO live como instalador gráfico alternativo y su instalación real sigue pendiente de validación QEMU (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)).
 
 ## Roadmap
 
