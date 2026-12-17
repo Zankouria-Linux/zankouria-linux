@@ -128,6 +128,29 @@ disponible en este host.
 | `pacman.conf` | Configuración pacman fijada/endurecida descrita arriba. |
 | `build-image.sh` | Construcción local `docker build --no-cache --network host` (con mirror HTTP local si se pasa `--snapshot-dir`), verificación y export opcional `docker save`. Nunca hace push. |
 | `verify-image.py` | Verificación estática de receta/lock/definición/hashes/OCI; verificación runtime completa (`--image`), verificación operativa de imagen local fijada (`--locked-local-image`) y verificación de archivo OCI (`--oci-archive`). Es un verificador del host, no se copia dentro de la imagen; construye los needles de detección de claves privadas por concatenación para no activar el escáner literal de `scripts/validate-packages.sh`. |
+| `transfer-image.py` | Helper local de distribución verificable: `verify-archive` (sin Docker), `stage` (copia atómica con sidecar SHA-256, sin sobrescribir) y `verify` (archivo + imagen importada verificada por config digest/ID y sonda runtime de toolchain; tag local solo advisory y conflictivo falla cerrado). No publica ni usa red/claves. |
+| `DISTRIBUTION.md` | Comparativa de opciones de distribución y protocolo local verificable (opción actual: archivo OCI versionado + lock en Git; registry por digest como evolución futura condicionada a decisión del owner; sin publicación). |
+
+## Distribución y transferencia local verificable
+
+El protocolo vigente para transferir el archivo OCI entre entornos usa el lock
+de Git como autoridad y verifica la identidad por config digest/ID, nunca por
+tag. No se publica en registry ni se crean releases. Resumen:
+
+```bash
+python3 builder-image/transfer-image.py verify-archive --archive ARCHIVO.tar
+python3 builder-image/transfer-image.py stage --archive ARCHIVO.tar --dest DIR
+# en consumidor limpio: docker load -i DIR/zankouria-builder-2026-12-16-v1.docker-archive.tar
+python3 builder-image/transfer-image.py verify --archive DIR/zankouria-builder-2026-12-16-v1.docker-archive.tar
+```
+
+`verify-archive` valida lock/definición/hashes/OCI (manifiesto, config, capas,
+plataforma, labels de base y definición). `verify` añade la inspección de la
+imagen local por `image_id`/config digest, la sonda runtime exacta de
+toolchain/paquetes y el rechazo de un tag local conflictivo. Detalles,
+comparativa de opciones y límites en `builder-image/DISTRIBUTION.md`.
+La verificación existente `verify-image.py --locked-local-image` se mantiene
+sin cambios para el contrato de `scripts/build-packages.sh`.
 
 ## Reconstrucción y verificación local
 
