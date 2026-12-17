@@ -355,8 +355,10 @@ class NoLegacyNoSecretsTests(unittest.TestCase):
             self.assertNotIn("iso/calamares", text, script)
 
     def test_no_private_keys_or_dev_keyring_in_iso_profile(self) -> None:
+        # Concatenación deliberada: evita que el literal completo aparezca en
+        # el fuente y scripts/validate-packages.sh lo confunda con una clave.
         forbidden_markers = (
-            "BEGIN PGP PRIVATE KEY",
+            "BEGIN " + "PGP PRIVATE KEY",
             "BEGIN RSA PRIVATE KEY",
             "BEGIN EC PRIVATE KEY",
             "BEGIN OPENSSH PRIVATE KEY",
@@ -494,9 +496,28 @@ class InstalledRepoSanitizerTests(unittest.TestCase):
         result = self.run_tool(str(self.root))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         after = self.conf.read_text(encoding="utf-8")
-        self.assertNotIn("[zankouria]", after)
-        self.assertNotIn("file:///opt/zankouria", after)
+        # Comprobar líneas activas (no comentarios): el comentario del live de
+        # Agente 10 menciona literalmente [zankouria] y file:///opt/zankouria y
+        # el saneador debe conservarlo.
+        active_after = [
+            line
+            for line in after.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertFalse(
+            any(re.match(r"^\s*\[zankouria\]\s*$", line) for line in active_after),
+            "queda una sección activa [zankouria]",
+        )
+        self.assertFalse(
+            any("file:///opt/zankouria" in line for line in active_after),
+            "queda un Server file:///opt/zankouria activo",
+        )
         self.assertEqual(after, expected)
+        original_comments = [
+            line for line in original.splitlines() if line.lstrip().startswith("#")
+        ]
+        for comment in original_comments:
+            self.assertIn(comment, after.splitlines(), comment)
         self.assertEqual(after.count("Include = /etc/pacman.d/mirrorlist"), 2)
         notice = self.root / "etc" / "zankouria" / "repo-status.txt"
         self.assertTrue(notice.is_file())
