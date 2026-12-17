@@ -9,9 +9,13 @@ ZK-048/ZK-010 pendientes).
 
 > Estado: presets, plantillas, validador y script post-install versionados y
 > validados estáticamente; el script post-install se prueba con raíces
-> temporales y los presets se parsean con Archinstall 4.5 real en contenedor.
-> **No** se ha ejecutado una instalación real a disco ni particionado
-> destructivo en este cambio. No se declara 0.1 instalable por este documento.
+> temporales y los presets/layouts se validan con el parser real de Archinstall
+> 4.5 en contenedor. Agente 11 ejecutó QEMU BIOS completo y QEMU UEFI con un
+> fixture equivalente que añadía el flag `esp`; con la plantilla UEFI original
+> (solo `boot`) la instalación falló en systemd-boot con `Could not detect EFI
+> system partition`. La plantilla se corrigió a `flags: ["esp", "boot"]` y su
+> revalidación en QEMU UEFI está pendiente al reconstruir la ISO. No se declara
+> 0.1 instalable ni finalizada por este documento.
 
 ## Requisitos y alcance
 
@@ -73,7 +77,7 @@ Elige el preset según el firmware:
 
 | Firmware | Preset | Bootloader |
 |---|---|---|
-| UEFI | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json` | `systemd-boot` (ESP FAT32 en `/boot`) |
+| UEFI | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json` | `systemd-boot` (ESP FAT32 en `/boot` con flags `esp` y `boot`) |
 | BIOS | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json` | GRUB (flag `boot` en la raíz) |
 
 Variantes mínimas sin escritorio (solo base + `zankouria-base` +
@@ -191,16 +195,24 @@ Advertencias:
 `disk-layouts/` contiene dos fragmentos `disk_config` válidos para Archinstall
 4.5:
 
-- `uefi-gpt-ext4.json`: ESP FAT32 de 1 GiB en `/boot` con flag `boot` + raíz
-  ext4 de 30 GiB.
-- `bios-mbr-ext4.json`: raíz ext4 de 30 GiB con flag `boot` (GRUB en MBR).
+- `uefi-gpt-ext4.json`: ESP FAT32 de 1 GiB en `/boot` con flags
+  `["esp", "boot"]` + raíz ext4 de 30 GiB. El flag `esp` es obligatorio en
+  Archinstall 4.5: `PartitionModification.is_efi()` exige
+  `PartitionFlag.ESP`; con solo `"boot"` (`PartitionFlag.BOOT`) la partición
+  se crea con tipo GPT EFI pero Archinstall no la detecta como ESP y falla al
+  instalar systemd-boot con `Could not detect EFI system partition`.
+- `bios-mbr-ext4.json`: raíz ext4 de 30 GiB con flag `boot` (sin `esp`) (GRUB
+  en MBR).
 
 Son plantillas **destructivas** (`wipe: true`) con dispositivo placeholder
 `/dev/CHANGE_ME`. Están pensadas para revisión, VM o automatización futura, no
 para copiarlas sin más a un equipo real. Ver
 `/usr/share/zankouria/archinstall/disk-layouts/README.md`. No se ejecutó
-particionado real en las pruebas; el particionado destructivo con confirmación
-y disco desechable se valida en QEMU (Agente 11).
+particionado real en las pruebas de este repositorio; las pruebas validan la
+geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor) y
+Agente 11 probó en QEMU UEFI un fixture con `flags: ["esp", "boot"]`. La
+plantilla corregida queda pendiente de revalidación UEFI al reconstruir la ISO
+(Agente 11); no se declara 0.1 instalable/finalizada.
 
 ## 5. Primer arranque y repositorio del sistema instalado
 
@@ -362,6 +374,10 @@ Reglas de licencia y seguridad:
   4.5; no uses otra versión sin revisar el formato.
 - **UEFI con preset BIOS o viceversa**: Archinstall rechaza bootloaders
   UEFI-only en BIOS o falta la ESP; arranca de nuevo con el preset correcto.
+- **`Could not detect EFI system partition` en UEFI**: revisa que la partición
+  `/boot` del layout tenga flags `["esp", "boot"]`; `["boot"]` solo no basta
+  porque Archinstall 4.5 detecta ESP por `PartitionFlag.ESP` (`esp`). No uses
+  layouts modificados manualmente sin `esp`.
 - **Fallo al instalar paquetes `zankouria-*`**: el live debe tener el repo
   local Zankouria firmado con los paquetes (`zankouria-profiles` incluido) y
   la clave pública en el keyring live; una ISO Arch genérica no los tiene.

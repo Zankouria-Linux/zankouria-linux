@@ -296,6 +296,8 @@ class ArchinstallRepositoryTests(unittest.TestCase):
         parts = uefi["device_modifications"][0]["partitions"]
         self.assertEqual([p["mountpoint"] for p in parts], ["/boot", "/"])
         self.assertEqual(parts[0]["fs_type"], "fat32")
+        self.assertEqual(parts[0]["flags"], ["esp", "boot"])
+        self.assertIn("esp", parts[0]["flags"])
         self.assertIn("boot", parts[0]["flags"])
         # Geometría ficticia: ESP 1 GiB en 1 MiB; raíz ext4 contigua de 30 GiB.
         esp_start_mib = 1
@@ -314,8 +316,40 @@ class ArchinstallRepositoryTests(unittest.TestCase):
         root = bios["device_modifications"][0]["partitions"][0]
         self.assertEqual(root["mountpoint"], "/")
         self.assertIn("boot", root["flags"])
+        self.assertNotIn("esp", root["flags"])
         self.assertEqual(root["fs_type"], "ext4")
         self.assertNotIn("fat32", {p["fs_type"] for p in bios["device_modifications"][0]["partitions"]})
+
+    def test_uefi_layout_requires_esp_flag(self) -> None:
+        # Regresión QEMU UEFI (Agente 11): flags ["boot"] sin "esp" crea GPT ESP
+        # pero Archinstall 4.5 no detecta efi_partition y falla systemd-boot.
+        bad = read_json(LAYOUTS / "uefi-gpt-ext4.json")
+        bad["device_modifications"][0]["partitions"][0]["flags"] = ["boot"]
+        with self.assertRaises(V.ValidationError):
+            V.validate_disk_layout(bad, "uefi-gpt-ext4.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "presets").mkdir()
+            (root / "layouts").mkdir()
+            shutil.copy(
+                PRESETS / "zankouria-base-kde-uefi.json",
+                root / "presets/zankouria-base-kde-uefi.json",
+            )
+            (root / "layouts/uefi-gpt-ext4.json").write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaises(V.ValidationError):
+                V.validate_repository(root / "presets", root / "layouts", CREDS)
+        bad = read_json(LAYOUTS / "uefi-gpt-ext4.json")
+        bad["device_modifications"][0]["partitions"][0]["flags"] = ["esp"]
+        with self.assertRaises(V.ValidationError):
+            V.validate_disk_layout(bad, "uefi-gpt-ext4.json")
+        bios = read_json(LAYOUTS / "bios-mbr-ext4.json")
+        bios["device_modifications"][0]["partitions"][0]["flags"] = ["boot", "esp"]
+        with self.assertRaises(V.ValidationError):
+            V.validate_disk_layout(bios, "bios-mbr-ext4.json")
+        bad = read_json(LAYOUTS / "uefi-gpt-ext4.json")
+        bad["device_modifications"][0]["partitions"][0]["flags"] = ["esp", "boot", "esp"]
+        with self.assertRaises(V.ValidationError):
+            V.validate_disk_layout(bad, "uefi-gpt-ext4.json")
 
     def test_post_install_is_canonical_versioned_script(self) -> None:
         canonical = POST_INSTALL_SCRIPT.read_text(encoding="utf-8")
@@ -433,8 +467,11 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "ruta gráfica alternativa",
             "mirrorlist",
             "custom_servers",
+            'flags: ["esp", "boot"]',
+            "partitionflag.esp",
+            "could not detect efi system partition",
         ):
-            self.assertIn(needle, combined, needle)
+            self.assertIn(needle, combined.lower() if needle.islower() else combined, needle)
         self.assertNotIn("0.1 instalable validada", combined)
         self.assertIn("no se declara 0.1 instalable", combined.lower())
         self.assertNotIn("Calamares queda fuera de 0.1", combined)
@@ -1001,6 +1038,65 @@ class RealArchinstallSchemaTests(unittest.TestCase):
         self.assertTrue(cfg.auth_config.users[0].sudo)
         self.assertIsNotNone(cfg.auth_config.root_enc_password)
         self.assertEqual(cfg.auth_config.users[0].password.enc_password, "REPLACE_WITH_YESCRYPT_HASH")
+
+    def test_layouts_parse_with_real_archinstall_disk_parser(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from archinstall.lib.disk.device_handler import device_handler
+        from archinstall.lib.models.device import (
+            DiskLayoutConfiguration,
+            PartitionFlag,
+            PartitionTable,
+            SectorSize,
+            Size,
+            Unit,
+        )
+
+        class FakeDeviceInfo:
+            path = Path("/dev/CHANGE_ME")
+            total_size = Size(100, Unit.GiB, SectorSize.default())
+
+        fake_device = SimpleNamespace(
+            device_info=FakeDeviceInfo(),
+            disk=SimpleNamespace(type="gpt"),
+        )
+
+        with (
+            patch.object(device_handler, "get_device", return_value=fake_device),
+            patch.object(device_handler, "_partition_table", PartitionTable.GPT),
+        ):
+            uefi = read_json(LAYOUTS / "uefi-gpt-ext4.json")
+            parsed = DiskLayoutConfiguration.parse_arg(uefi)
+            self.assertIsNotNone(parsed)
+            mod = parsed.device_modifications[0]
+            efi = mod.get_efi_partition()
+            self.assertIsNotNone(efi)
+            self.assertEqual(str(efi.mountpoint), "/boot")
+            self.assertIn(PartitionFlag.ESP, efi.flags)
+            self.assertIn(PartitionFlag.BOOT, efi.flags)
+            self.assertIs(mod.get_boot_partition(), efi)
+            root = mod.get_root_partition()
+            self.assertIsNotNone(root)
+            self.assertEqual(str(root.mountpoint), "/")
+            self.assertNotIn(PartitionFlag.ESP, root.flags)
+            self.assertEqual(uefi["device_modifications"][0]["device"], "/dev/CHANGE_ME")
+
+            # Regresión: sin flag esp, el parser real no encuentra ESP.
+            broken = copy.deepcopy(uefi)
+            broken["device_modifications"][0]["partitions"][0]["flags"] = ["boot"]
+            parsed_broken = DiskLayoutConfiguration.parse_arg(broken)
+            self.assertIsNotNone(parsed_broken)
+            self.assertIsNone(parsed_broken.device_modifications[0].get_efi_partition())
+
+            bios = read_json(LAYOUTS / "bios-mbr-ext4.json")
+            bios["device_modifications"][0]["partitions"][0]["flags"] = ["boot"]
+            with patch.object(device_handler, "_partition_table", PartitionTable.MBR):
+                parsed_bios = DiskLayoutConfiguration.parse_arg(bios)
+            self.assertIsNotNone(parsed_bios)
+            bios_mod = parsed_bios.device_modifications[0]
+            self.assertIsNone(bios_mod.get_efi_partition())
+            self.assertEqual(str(bios_mod.get_boot_partition().mountpoint), "/")
 
 
 if __name__ == "__main__":

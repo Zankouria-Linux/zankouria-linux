@@ -21,7 +21,7 @@ Archinstall con confirmación.
 | `presets/zankouria-base-kde-bios.json` | BIOS (`Grub`) + KDE Plasma + SDDM + branding + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
 | `presets/zankouria-minimal-uefi.json` | UEFI mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
 | `presets/zankouria-minimal-bios.json` | BIOS mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
-| `disk-layouts/uefi-gpt-ext4.json` | Plantilla destructiva UEFI GPT (ESP 1 GiB + raíz ext4 30 GiB), dispositivo `/dev/CHANGE_ME` |
+| `disk-layouts/uefi-gpt-ext4.json` | Plantilla destructiva UEFI GPT (ESP 1 GiB con flags `["esp", "boot"]` + raíz ext4 30 GiB), dispositivo `/dev/CHANGE_ME` |
 | `disk-layouts/bios-mbr-ext4.json` | Plantilla destructiva BIOS MBR (raíz ext4 30 GiB con flag `boot`), dispositivo `/dev/CHANGE_ME` |
 | `credentials.example.json` | Plantilla `--creds` con placeholders (sin contraseñas ni hashes reales) |
 | `post-install/apply-system-config.py` | Script post-install embebido en `custom_commands` (pacman destino, selección pendiente JSON, avisos); copia auditada en la ISO |

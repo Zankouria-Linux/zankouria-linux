@@ -24,6 +24,13 @@ Referencia técnica de la integración versionada en
   el preset correspondiente (nunca `--silent`, nunca automáticamente). La
   elevación interactiva del live queda sujeta a la política de seguridad de
   Agente 10; el comando directo documentado abajo usa `archinstall --config`.
+- **Corrección UEFI tras QEMU real (Agente 11)**: la plantilla
+  `uefi-gpt-ext4.json` usaba `flags: ["boot"]`; Archinstall 4.5 creaba el GPT
+  EFI pero `PartitionModification.is_efi()` (que exige `PartitionFlag.ESP`) no
+  la detectaba y fallaba systemd-boot con `Could not detect EFI system
+  partition`. Corregido a `flags: ["esp", "boot"]`; agente 11 había completado
+  UEFI con un fixture con `esp` y debe revalidar la plantilla corregida al
+  reconstruir la ISO. No se declara 0.1 finalizada.
 
 ## Auditoría del estado inicial (main `0fe7f4f9`)
 
@@ -97,7 +104,7 @@ installer/archinstall/
 │   └── zankouria-minimal-bios.json      # BIOS mínimo sin escritorio
 └── disk-layouts/
     ├── README.md
-    ├── uefi-gpt-ext4.json               # ESP 1 GiB + raíz ext4 30 GiB (/dev/CHANGE_ME)
+    ├── uefi-gpt-ext4.json               # ESP 1 GiB flags ["esp","boot"] + raíz ext4 30 GiB (/dev/CHANGE_ME)
     └── bios-mbr-ext4.json               # raíz ext4 30 GiB flag boot (/dev/CHANGE_ME)
 ```
 
@@ -278,15 +285,19 @@ JSON versionados y el script post-install (sin invocar `archinstall`, `pacman`,
   versionado; sin `disk_config`/credenciales/secretos, sin `TrustAll`,
   `--skipinteg`, `[multilib]`/`testing` en la base;
 - plantillas de disco: `manual_partitioning`, `/dev/CHANGE_ME`, `wipe: true`,
-  UUIDs, alineación 1 MiB, sin solapamientos, raíz ext4, ESP FAT32 en UEFI,
-  flag `boot` en BIOS;
+  UUIDs, alineación 1 MiB, sin solapamientos, raíz ext4, ESP FAT32 en UEFI con
+  `flags: ["esp", "boot"]` (se exige `esp` además de `boot`; regresión
+  detectada en QEMU UEFI), flag `boot` en BIOS sin `esp`;
 - credenciales de ejemplo con placeholders, sin hashes reales ni contraseñas.
 
 Pruebas en `tests/ci/test_archinstall_config.py` (unittest, stdlib,
 hosted-safe; se ejecutan con `make test-ci` y `make test`):
 
 - validación positiva de presets/plantillas/credenciales y parseo con
-  Archinstall 4.5 real cuando el paquete está disponible (contenedor Arch);
+  Archinstall 4.5 real cuando el paquete está disponible (contenedor Arch),
+  incluido `DiskLayoutConfiguration.parse_arg` con dispositivo simulado:
+  `get_efi_partition()` devuelve la ESP `/boot` con `PartitionFlag.ESP` y
+  `PartitionFlag.BOOT`, y devuelve `None` si se quita `esp` (regresión);
 - pruebas del script post-install ejecutado sobre raíces temporales: retirada
   de `[zankouria] file://`, preservación de `[options]/[core]/[extra]` y
   `SigLevel`, idempotencia, JSON `profile-selection.json` válido, avisos,
@@ -295,13 +306,16 @@ hosted-safe; se ejecutan con `make test-ci` y `make test`):
   `zankouria-keyring` instalado, paquetes Zankouria ausentes;
 - regresivos de presets: selección KDE/mínimo, UEFI/BIOS, ausencia de
   secretos, `path` Python, comandos peligrosos, disk_config en preset,
-  `TrustAll`, layout con dispositivo real/solapado/desalineado.
+  `TrustAll`, layout con dispositivo real/solapado/desalineado, y regresión
+  UEFI sin `esp` / BIOS con `esp` / flags duplicadas.
 
-Limitaciones de esta validación: es estática/simulada con fixtures; no se ha
-ejecutado `archinstall --dry-run` ni una instalación real a disco, ni
-particionado destructivo real, ni primer arranque. La prueba end-to-end en QEMU
-(BIOS/UEFI, disco desechable, KDE/SDDM/Welcome/CLI/perfiles) corresponde a
-Agente 11 y a ZK-048/ZK-010; no se declara 0.1 instalable ni finalizada.
+Limitaciones de esta validación: es estática/simulada con fixtures y parser
+real en contenedor; en esta rama no se ejecutó `archinstall --dry-run` ni una
+instalación a disco ni particionado destructivo real. Agente 11 ejecutó QEMU
+BIOS completo y QEMU UEFI con un fixture que añadía `esp`; con la plantilla
+UEFI original falló en systemd-boot por falta de `esp` y la corrección queda
+pendiente de revalidación UEFI al reconstruir la ISO. No se declara 0.1
+instalable ni finalizada.
 
 ## Dependencias y riesgos
 

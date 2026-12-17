@@ -309,6 +309,8 @@ def _validate_partition(part: object, ctx: str) -> dict:
     flags = _expect_list(data["flags"], f"{ctx}.flags")
     if any(flag not in {"boot", "esp", "bls_boot", "linux-home", "swap"} for flag in flags):
         _fail(f"{ctx}.flags", f"flags no soportadas: {flags}")
+    if len(set(flags)) != len(flags):
+        _fail(f"{ctx}.flags", f"flags duplicadas: {flags}")
     fs_type = _expect_str(data["fs_type"], f"{ctx}.fs_type")
     if fs_type not in {"ext4", "fat32"}:
         _fail(f"{ctx}.fs_type", "las plantillas solo admiten ext4 y fat32")
@@ -384,13 +386,20 @@ def validate_disk_layout(data: object, ctx: str = "disk_config") -> None:
         if len(boots) != 1:
             _fail(f"{ctx}.partitions", "UEFI requiere una partición /boot")
         boot = boots[0]
-        if boot["fs_type"] != "fat32" or "boot" not in boot["flags"]:
-            _fail(f"{ctx}.partitions", "UEFI requiere /boot fat32 con flag boot (ESP)")
+        if boot["fs_type"] != "fat32" or "boot" not in boot["flags"] or "esp" not in boot["flags"]:
+            _fail(
+                f"{ctx}.partitions",
+                "UEFI requiere /boot fat32 con flags boot y esp (Archinstall 4.5 detecta ESP solo con esp)",
+            )
         if "boot" in root["flags"]:
             _fail(f"{ctx}.partitions", "la raíz UEFI no debe llevar flag boot")
+        if "esp" in root["flags"]:
+            _fail(f"{ctx}.partitions", "la raíz UEFI no debe llevar flag esp")
     elif "bios" in lowered:
         if "boot" not in root["flags"]:
             _fail(f"{ctx}.partitions", "BIOS/GRUB requiere flag boot en la partición raíz")
+        if any("esp" in part["flags"] for part in parts):
+            _fail(f"{ctx}.partitions", "la plantilla BIOS no debe usar flag esp (solo UEFI)")
         if any(part["fs_type"] == "fat32" for part in parts):
             _fail(f"{ctx}.partitions", "la plantilla BIOS no debe crear una ESP fat32")
     else:
