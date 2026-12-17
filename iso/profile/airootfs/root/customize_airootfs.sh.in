@@ -1,25 +1,85 @@
 #!/usr/bin/env bash
-# Personalización del sistema live. Se ejecuta dentro del chroot de mkarchiso.
+# Personalización y hardening del sistema live. Se ejecuta como root dentro del
+# chroot de mkarchiso durante el build (nunca en el host ni en el primer
+# arranque). La contraseña de root y del usuario live quedan bloqueadas: el
+# único acceso es el autologin gráfico de SDDM (usuario live limitado) y la
+# elevación sudoers queda restringida a los binarios instaladores exactos.
 set -euo pipefail
 
-KEY=/usr/share/zankouria/keys/zankouria-dev.gpg
-install -d -m 700 /etc/pacman.d/gnupg
-pacman-key --init >/dev/null 2>&1 || true
-pacman-key --populate archlinux >/dev/null 2>&1 || true
-if [ -f "$KEY" ]; then
-    pacman-key --add "$KEY" >/dev/null 2>&1 || true
-    pacman-key --lsign-key "@ZANKOURIA_DEV_FPR@" >/dev/null 2>&1 || true
+DEV_FPR='@ZANKOURIA_DEV_FPR@'
+DEV_KEY=/usr/share/zankouria/keys/zankouria-dev.gpg
+
+if ! [[ "$DEV_FPR" =~ ^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$ ]]; then
+    echo "ERROR: fingerprint dev sin renderizar o inválida en customize_airootfs.sh" >&2
+    exit 1
+fi
+if [ ! -f "$DEV_KEY" ] || [ -L "$DEV_KEY" ] || [ ! -s "$DEV_KEY" ]; then
+    echo "ERROR: falta la clave pública dev regular en $DEV_KEY" >&2
+    exit 1
 fi
 
+# --- Keyring live en build: solo claves públicas, sin generación en boot ---
+rm -rf /etc/pacman.d/gnupg
+install -d -m 0700 /etc/pacman.d/gnupg
+pacman-key --gpgdir /etc/pacman.d/gnupg --init
+pacman-key --gpgdir /etc/pacman.d/gnupg --populate archlinux
+pacman-key --gpgdir /etc/pacman.d/gnupg --add "$DEV_KEY"
+pacman-key --gpgdir /etc/pacman.d/gnupg --lsign-key "$DEV_FPR"
+pacman-key --gpgdir /etc/pacman.d/gnupg --list-keys "$DEV_FPR" >/dev/null
+gpgconf --homedir /etc/pacman.d/gnupg --kill gpg-agent >/dev/null 2>&1 || true
+rm -rf /etc/pacman.d/gnupg/private-keys-v1.d \
+       /etc/pacman.d/gnupg/S.* \
+       /etc/pacman.d/gnupg/secring.gpg \
+       /etc/pacman.d/gnupg/openpgp-revocs.d \
+       /etc/pacman.d/gnupg/pubring.*~ \
+       /etc/pacman.d/gnupg/tofu.db
+if [ -n "$(find /etc/pacman.d/gnupg -mindepth 1 \
+        \( -name 'private-keys*' -o -name 'S.*' -o -name 'secring.gpg' \) \
+        -print -quit)" ]; then
+    echo "ERROR: quedaron restos privados en /etc/pacman.d/gnupg" >&2
+    exit 1
+fi
+pacman-key --gpgdir /etc/pacman.d/gnupg --list-keys "$DEV_FPR" >/dev/null
+
+# --- Usuarios: root y live bloqueados; live solo con autologin gráfico ---
 usermod -s /usr/bin/bash root
-
+usermod -p '!' root
 if ! id zankouria >/dev/null 2>&1; then
-    useradd -m -G wheel,video,render,audio,storage -s /bin/bash zankouria
+    useradd -m -d /home/zankouria -s /bin/bash zankouria
 fi
-passwd -d zankouria >/dev/null 2>&1 || true
+usermod -d /home/zankouria -s /bin/bash -G video,render,audio,storage zankouria
+usermod -p '!' zankouria
+gpasswd -d zankouria wheel >/dev/null 2>&1 || true
 
+# --- Servicios live: solo NetworkManager y SDDM; sin root serial/SSH/dev ---
+rm -f /etc/systemd/system/multi-user.target.wants/sshd.service \
+      /etc/systemd/system/multi-user.target.wants/iwd.service \
+      /etc/systemd/system/multi-user.target.wants/systemd-networkd.service \
+      /etc/systemd/system/multi-user.target.wants/ModemManager.service \
+      /etc/systemd/system/multi-user.target.wants/bluetooth.service \
+      /etc/systemd/system/multi-user.target.wants/pacman-init.service \
+      /etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service \
+      /etc/systemd/system/sockets.target.wants/systemd-networkd.socket \
+      /etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service
+rm -rf /etc/systemd/system/cloud-init.target.wants \
+       /etc/systemd/system/serial-getty@ttyS0.service.d
+rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
+rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+rm -f /etc/systemd/system/pacman-init.service \
+      /etc/systemd/system/etc-pacman.d-gnupg.mount \
+      /etc/systemd/system/zankouria-dev-key.service \
+      /etc/systemd/system/zankouria-dev-key.service.in \
+      /etc/systemd/system/multi-user.target.wants/zankouria-dev-key.service
+ln -sfn /dev/null /etc/systemd/system/sshd.service
+ln -sfn /dev/null /etc/systemd/system/sshd.socket
+ln -sfn /dev/null /etc/systemd/system/getty@tty1.service
+ln -sfn /dev/null /etc/systemd/system/serial-getty@ttyS0.service
+systemctl disable sshd.service bluetooth.service iwd.service \
+    systemd-networkd.service ModemManager.service \
+    pacman-init.service >/dev/null 2>&1 || true
+rm -f /root/.automated_script.sh /root/.zlogin
 
-# Aplicar identidad Zankouria al usuario live y dejarla en /etc/skel.
+# --- Tema Zankouria aplicado al usuario live y a /etc/skel ---
 install -d /etc/skel/.config
 if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
     runuser -u zankouria -- env HOME=/home/zankouria XDG_RUNTIME_DIR=/run/user/$(id -u zankouria) \
@@ -28,14 +88,32 @@ if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
         plasma-apply-lookandfeel -a org.zankouria.desktop >/dev/null 2>&1 || true
     runuser -u zankouria -- env HOME=/home/zankouria XDG_RUNTIME_DIR=/run/user/$(id -u zankouria) \
         plasma-apply-desktoptheme Zankouria >/dev/null 2>&1 || true
-        plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png >/dev/null 2>&1 || true
+    plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png >/dev/null 2>&1 || true
     cp -a /home/zankouria/.config/. /etc/skel/.config/ 2>/dev/null || true
 fi
 
+# --- Permisos y verificación fail-closed ---
+chown root:root /etc/sudoers
+chmod 0440 /etc/sudoers
+chown -R root:root /etc/sudoers.d
+chmod 0750 /etc/sudoers.d
+chmod 0440 /etc/sudoers.d/*
+visudo -c >/dev/null
+chown root:root /etc/shadow
+chmod 0400 /etc/shadow
+chown root:root /root
+chmod 0700 /root
+chown root:root "$DEV_KEY"
+chmod 0644 "$DEV_KEY"
+chown -R root:root /etc/pacman.d/gnupg
+chmod 0700 /etc/pacman.d/gnupg
+chown root:root /etc/ssh/sshd_config.d/10-archiso.conf
+chmod 0644 /etc/ssh/sshd_config.d/10-archiso.conf
+chown -R zankouria:zankouria /home/zankouria
+chmod 0700 /home/zankouria
+
 systemctl enable NetworkManager.service
 systemctl enable sddm.service
-systemctl enable serial-getty@ttyS0.service
-systemctl enable zankouria-dev-key.service
 systemctl set-default graphical.target
 
 mkinitcpio -P
