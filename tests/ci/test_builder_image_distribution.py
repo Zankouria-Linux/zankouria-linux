@@ -191,6 +191,49 @@ class SyntheticBuilder:
             json.dumps(lock, indent=2) + "\n", encoding="utf-8"
         )
 
+    def write_lock(self) -> None:
+        self.lock_path.write_text(
+            json.dumps(self.lock, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def read_members(self) -> dict[str, bytes]:
+        import tarfile
+
+        with tarfile.open(self.archive, "r:") as tar:
+            members: dict[str, bytes] = {}
+            for member in tar.getmembers():
+                if member.isfile():
+                    handle = tar.extractfile(member)
+                    assert handle is not None
+                    members[member.name] = handle.read()
+            return members
+
+    def lock_current_archive(self) -> None:
+        archive_bytes = self.archive.read_bytes()
+        oci = self.lock["build_result"]["oci_export"]
+        oci["sha256"] = sha256_bytes(archive_bytes)
+        oci["size_bytes"] = len(archive_bytes)
+        self.write_lock()
+
+    def write_members(self, files: dict[str, bytes]) -> None:
+        import tarfile
+
+        with tarfile.open(self.archive, "w") as tar:
+            for name, data in sorted(files.items()):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        self.lock_current_archive()
+
+    def set_archive_bytes(self, data: bytes) -> None:
+        self.archive.write_bytes(data)
+        self.lock_current_archive()
+
+    def rewrite_members(self, mutate) -> None:
+        files = self.read_members()
+        mutate(files)
+        self.write_members(files)
+
     def run(self, *args: str):
         return subprocess.run(
             [sys.executable, str(self.builder / "transfer-image.py"), *args],
@@ -263,6 +306,13 @@ class TransferImageCliTests(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("OCI no coincide", bad.stderr)
 
+        bad_dest = self.root / "dest-tampered"
+        bad = self.s.run("stage", "--archive", str(tampered), "--dest", str(bad_dest))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertFalse(
+            (bad_dest / "zankouria-builder-2026-12-16-v1.docker-archive.tar").exists()
+        )
+
         symlink = self.root / "link.tar"
         symlink.symlink_to(self.s.archive)
         dest = self.root / "dest-symlink"
@@ -279,6 +329,184 @@ class TransferImageCliTests(unittest.TestCase):
         altered = self.s.run("verify-archive", "--archive", str(self.s.archive))
         self.assertNotEqual(altered.returncode, 0)
         self.assertIn("lock alterado", altered.stderr)
+
+    def reset(self) -> None:
+        self._tmp.cleanup()
+        self._tmp = tempfile.TemporaryDirectory(prefix="zkdist-", dir=TMP_BASE)
+        self.root = Path(self._tmp.name)
+        self.s = SyntheticBuilder(self.root)
+
+    def test_verify_archive_reports_lock_digests_layers_and_platform(self) -> None:
+        report_path = self.root / "verify-archive-report.json"
+        result = self.s.run(
+            "verify-archive",
+            "--archive",
+            str(self.s.archive),
+            "--report",
+            str(report_path),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), report)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["mode"], "archive-only")
+        self.assertFalse(report["published"])
+        self.assertEqual(report["distribution"], "local-oci-archive")
+        lock = self.s.lock
+        lock_oci = lock["build_result"]["oci_export"]
+        oci = report["oci_archive"]
+        self.assertTrue(oci["ok"])
+        self.assertEqual(oci["sha256"], lock_oci["sha256"])
+        self.assertEqual(oci["size_bytes"], lock_oci["size_bytes"])
+        self.assertEqual(oci["layout_version"], "1.0.0")
+        self.assertEqual(oci["platform"], "linux/amd64")
+        self.assertEqual(oci["manifest_digest"], lock_oci["manifest_digest"])
+        self.assertEqual(oci["manifest_size"], lock_oci["manifest_size"])
+        self.assertEqual(oci["config_digest"], lock_oci["config_digest"])
+        self.assertEqual(oci["config_digest"], lock["build_result"]["image_id"])
+        self.assertEqual(oci["config_size"], lock_oci["config_size"])
+        self.assertEqual(oci["layers"], lock["build_result"]["layers"])
+        self.assertTrue(oci["local_only"])
+        self.assertFalse(oci["published"])
+        self.assertEqual(report["image"]["image_id"], oci["config_digest"])
+        self.assertEqual(report["image"]["manifest_digest"], oci["manifest_digest"])
+        self.assertEqual(report["image"]["layers"], oci["layers"])
+        self.assertEqual(
+            report["lock"]["definition_sha256"],
+            lock["definition"]["definition_sha256"],
+        )
+        self.assertEqual(report["lock"]["base_digest"], lock["base_image"]["digest"])
+        self.assertEqual(report["lock"]["sha256"], sha256_bytes(self.s.lock_path.read_bytes()))
+
+    def test_truncated_corrupt_and_invalid_layout_archives_rejected(self) -> None:
+        def invalid_layout(files):
+            files["oci-layout"] = b'{"imageLayoutVersion":"0.9.0"}'
+
+        cases = (
+            (
+                "truncated",
+                lambda: self.s.archive.write_bytes(self.s.archive.read_bytes()[:100]),
+                "tamaño del archivo OCI no coincide",
+            ),
+            (
+                "corrupt-not-tar",
+                lambda: self.s.set_archive_bytes(b"not-a-tar-archive-bytes" * 8),
+                "archivo OCI inválido/no tar",
+            ),
+            (
+                "invalid-layout",
+                lambda: self.s.rewrite_members(invalid_layout),
+                "oci-layout inesperado",
+            ),
+            (
+                "missing-index",
+                lambda: self.s.rewrite_members(lambda files: files.pop("index.json")),
+                "falta miembro obligatorio index.json",
+            ),
+        )
+        for name, mutate, needle in cases:
+            with self.subTest(case=name):
+                self.reset()
+                mutate()
+                result = self.s.run("verify-archive", "--archive", str(self.s.archive))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(needle, result.stderr)
+
+    def test_altered_manifest_config_layer_and_docker_manifest_rejected(self) -> None:
+        lock_oci = self.s.lock["build_result"]["oci_export"]
+
+        def mutate_blob(files, digest: str, suffix: bytes = b" ") -> None:
+            name = "blobs/sha256/" + digest.split(":", 1)[1]
+            files[name] = files[name] + suffix
+
+        def alter_index_manifest(files) -> None:
+            index = json.loads(files["index.json"].decode("utf-8"))
+            index["manifests"][0]["digest"] = "sha256:" + "0" * 64
+            files["index.json"] = canonical_json(index)
+
+        def alter_docker_repo_tag(files) -> None:
+            manifest = json.loads(files["manifest.json"].decode("utf-8"))
+            manifest[0]["RepoTags"] = ["zankouria-builder:foreign"]
+            files["manifest.json"] = canonical_json(manifest)
+
+        def alter_layer_same_size(files) -> None:
+            name = "blobs/sha256/" + lock_oci["layer_descriptors"][0]["digest"].split(":", 1)[1]
+            data = files[name]
+            replacement = b"X" if data[-1:] != b"X" else b"Y"
+            files[name] = data[:-1] + replacement
+
+        cases = (
+            (
+                "manifest-blob-digest",
+                lambda: self.s.rewrite_members(
+                    lambda files: mutate_blob(files, lock_oci["manifest_digest"])
+                ),
+                "blob de manifiesto",
+            ),
+            (
+                "index-manifest-digest",
+                lambda: self.s.rewrite_members(alter_index_manifest),
+                "index.json manifest[digest]",
+            ),
+            (
+                "config-blob-digest",
+                lambda: self.s.rewrite_members(
+                    lambda files: mutate_blob(files, lock_oci["config_digest"])
+                ),
+                "blob de config",
+            ),
+            (
+                "layer-blob-digest",
+                lambda: self.s.rewrite_members(alter_layer_same_size),
+                "SHA-256 de capa",
+            ),
+            (
+                "docker-manifest-repo-tag",
+                lambda: self.s.rewrite_members(alter_docker_repo_tag),
+                "manifest.json RepoTags",
+            ),
+        )
+        for name, mutate, needle in cases:
+            with self.subTest(case=name):
+                self.reset()
+                mutate()
+                result = self.s.run("verify-archive", "--archive", str(self.s.archive))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(needle, result.stderr)
+
+    def test_lock_builder_tampering_rejected(self) -> None:
+        cases = (
+            (
+                "config-digest-mismatch",
+                lambda lock: lock["build_result"]["oci_export"].__setitem__(
+                    "config_digest", "sha256:" + "0" * 64
+                ),
+            ),
+            (
+                "invalid-manifest-digest",
+                lambda lock: lock["build_result"]["oci_export"].__setitem__(
+                    "manifest_digest", "sha256:not-a-digest"
+                ),
+            ),
+            (
+                "empty-layers",
+                lambda lock: lock["build_result"].__setitem__("layers", []),
+            ),
+            (
+                "tampered-verifier-artifact",
+                lambda lock: lock["build_result"]["definition_artifacts"].__setitem__(
+                    "verify_image_py_sha256", "0" * 64
+                ),
+            ),
+        )
+        for name, mutate in cases:
+            with self.subTest(case=name):
+                self.reset()
+                mutate(self.s.lock)
+                self.s.write_lock()
+                result = self.s.run("verify-archive", "--archive", str(self.s.archive))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("lock alterado", result.stderr)
 
     def test_wrong_platform_or_base_or_definition_label_rejected(self) -> None:
         cases = (

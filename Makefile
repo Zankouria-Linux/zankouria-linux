@@ -22,7 +22,7 @@ help:
 	@echo "  make test-static       Entradas de arranque ISO (requiere perfil releng de archiso)"
 	@echo "  make test-zk032        Verificador ZK-032 (fixture sintetica efimera; requiere gpg)"
 	@echo "  make test-ci           Contratos CI/aislamiento ISO, imagen builder y cableado Makefile/CI"
-	@echo "  make test-image        Validacion estatica de builder-image (receta, lock y digest)"
+	@echo "  make test-image        Builder-image: receta/lock, distribucion OCI pura y transferencia Docker real (skip explicito sin daemon/archivo)"
 	@echo "  make test-coverage     Cobertura de pruebas unitarias de packages"
 	@echo "  make test-integration  Instalacion/eliminacion en contenedor Arch (Docker; excluido de make test/CI hosted)"
 	@echo "  make status            Estado de artefactos y git"
@@ -86,7 +86,8 @@ test-ci:
 	python3 -m unittest discover -s tests/ci -p 'test_*.py' -v
 
 test-image:
-	python3 -m unittest discover -s tests/ci -p 'test_builder_image.py' -v
+	python3 -m unittest discover -s tests/ci -p 'test_builder_image*.py' -v
+	python3 -m unittest discover -s tests/ci -p 'test_oci_*.py' -v
 
 test-coverage:
 	$(MAKE) -C "$(PKGS)" test-coverage

@@ -152,6 +152,16 @@ comparativa de opciones y límites en `builder-image/DISTRIBUTION.md`.
 La verificación existente `verify-image.py --locked-local-image` se mantiene
 sin cambios para el contrato de `scripts/build-packages.sh`.
 
+`make test-image` ejecuta la cobertura pura de contrato/lock/distribución OCI
+(`tests/ci/test_builder_image*.py`, sin Docker, también en CI hosted) y la
+prueba Docker real (`tests/ci/test_oci_transfer_docker.py`, dos daemons
+aislados temporales en el mismo host, no dos máquinas/VMs). La prueba real
+requiere `ZANKOURIA_OCI_TRANSFER_ARCHIVE=/ruta/archivo.tar` y daemon Docker
+local; en hosted se omite explícitamente sin simular éxito; `make test`/CI la
+descubren vía `tests/ci/test_*.py`. La autenticación criptográfica del
+artefacto sigue pendiente de ZK-030/ZK-007 (sin claves ni firmas añadidas);
+ver `DISTRIBUTION.md`.
+
 ## Reconstrucción y verificación local
 
 Requisitos: Docker local con la imagen base `archlinux@sha256:7ce4...`
