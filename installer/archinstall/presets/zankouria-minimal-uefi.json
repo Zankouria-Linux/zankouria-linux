@@ -1,0 +1,50 @@
+{
+  "version": "4.5",
+  "script": "guided",
+  "hostname": "zankouria",
+  "kernels": [
+    "linux"
+  ],
+  "locale_config": {
+    "kb_layout": "us",
+    "sys_lang": "en_US.UTF-8",
+    "sys_enc": "UTF-8",
+    "console_font": "default8x16"
+  },
+  "timezone": "UTC",
+  "ntp": true,
+  "bootloader_config": {
+    "bootloader": "Systemd-boot",
+    "uki": false,
+    "removable": false
+  },
+  "network_config": {
+    "type": "nm"
+  },
+  "app_config": {
+    "audio_config": {
+      "audio": "pipewire"
+    }
+  },
+  "profile_config": {
+    "profile": {
+      "main": "Minimal"
+    },
+    "gfx_driver": "All open-source"
+  },
+  "packages": [
+    "zankouria-base",
+    "zankouria-cli"
+  ],
+  "pacman_config": {
+    "color": true,
+    "parallel_downloads": 5
+  },
+  "swap": {
+    "enabled": true,
+    "algorithm": "zstd"
+  },
+  "custom_commands": [
+    "install -d -m 0755 /etc/zankouria && printf '%s\\n' 'Zankouria Linux: instalacion minima completada.' 'Perfiles opcionales (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU) NO se instalan automaticamente.' 'Tras el primer arranque ejecuta: zankouria profile list' 'Previsualiza antes de aplicar: zankouria profile show <id>' 'No se instalan modelos de IA ni componentes Mixed/Proprietary sin confirmacion explicita.' > /etc/zankouria/perfiles-pendientes.txt"
+  ]
+}
