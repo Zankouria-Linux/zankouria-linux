@@ -1,0 +1,40 @@
+{
+  "config_type": "manual_partitioning",
+  "device_modifications": [
+    {
+      "device": "/dev/CHANGE_ME",
+      "wipe": true,
+      "partitions": [
+        {
+          "btrfs": [],
+          "dev_path": null,
+          "flags": [
+            "boot"
+          ],
+          "fs_type": "ext4",
+          "size": {
+            "sector_size": {
+              "unit": "B",
+              "value": 512
+            },
+            "unit": "GiB",
+            "value": 30
+          },
+          "mount_options": [],
+          "mountpoint": "/",
+          "obj_id": "33333333-3333-4333-8333-333333333333",
+          "start": {
+            "sector_size": {
+              "unit": "B",
+              "value": 512
+            },
+            "unit": "MiB",
+            "value": 1
+          },
+          "status": "create",
+          "type": "primary"
+        }
+      ]
+    }
+  ]
+}

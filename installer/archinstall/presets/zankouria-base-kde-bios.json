@@ -1,0 +1,71 @@
+{
+  "version": "4.5",
+  "script": "guided",
+  "hostname": "zankouria",
+  "kernels": [
+    "linux"
+  ],
+  "locale_config": {
+    "kb_layout": "us",
+    "sys_lang": "en_US.UTF-8",
+    "sys_enc": "UTF-8",
+    "console_font": "default8x16"
+  },
+  "timezone": "UTC",
+  "ntp": true,
+  "bootloader_config": {
+    "bootloader": "Grub",
+    "uki": false,
+    "removable": false
+  },
+  "network_config": {
+    "type": "nm"
+  },
+  "app_config": {
+    "audio_config": {
+      "audio": "pipewire"
+    },
+    "bluetooth_config": {
+      "enabled": true
+    },
+    "fonts_config": {
+      "fonts": [
+        "noto-fonts",
+        "ttf-dejavu"
+      ]
+    }
+  },
+  "profile_config": {
+    "profile": {
+      "main": "Desktop",
+      "details": [
+        "KDE Plasma"
+      ],
+      "custom_settings": {
+        "KDE Plasma": {
+          "plasma_flavor": "plasma-meta"
+        }
+      }
+    },
+    "gfx_driver": "All open-source",
+    "greeter": "sddm"
+  },
+  "packages": [
+    "zankouria-base",
+    "zankouria-cli",
+    "zankouria-branding",
+    "zankouria-wallpapers",
+    "zankouria-kde-theme"
+  ],
+  "pacman_config": {
+    "color": true,
+    "parallel_downloads": 5
+  },
+  "swap": {
+    "enabled": true,
+    "algorithm": "zstd"
+  },
+  "custom_commands": [
+    "install -d -m 0755 /etc/zankouria && printf '%s\\n' 'Zankouria Linux: instalacion base completada.' 'Perfiles opcionales (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU) NO se instalan automaticamente.' 'Tras el primer arranque ejecuta: zankouria profile list' 'Previsualiza antes de aplicar: zankouria profile show <id>' 'No se instalan modelos de IA ni componentes Mixed/Proprietary sin confirmacion explicita.' > /etc/zankouria/perfiles-pendientes.txt"
+  ]
+}
