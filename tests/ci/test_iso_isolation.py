@@ -34,7 +34,8 @@ EXPECTED_CAPS = (
     "SYS_ADMIN",
 )
 REMOVED_CAPS = ("KILL", "SETPCAP", "MKNOD", "SETFCAP")
-PINNED_IMAGE = "archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc"
+PINNED_IMAGE = "sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1"
+ARCH_SNAPSHOT_DATE = "2026/12/10"
 CAP_BITS = {
     "CHOWN": 0,
     "DAC_OVERRIDE": 1,
@@ -71,7 +72,12 @@ if args[0] == "info":
     sys.exit(0)
 if args[0] == "image" and len(args) >= 2 and args[1] == "inspect":
     if "--format" in args:
-        print("sha256:" + "f" * 64)
+        index = args.index("--format")
+        ref = args[index + 2] if index + 2 < len(args) else ""
+        if ref.startswith("sha256:"):
+            print(ref)
+        else:
+            print("sha256:" + "f" * 64)
     sys.exit(0)
 if args[0] == "rm":
     sys.exit(0)
@@ -183,6 +189,21 @@ class IsoBuilderFixture(unittest.TestCase):
         builds = self.root / "out" / "iso-builds"
         return sorted(builds.iterdir()) if builds.exists() else []
 
+    def leaked_proxy_processes(self) -> list[str]:
+        leaked = []
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                cmdline = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(
+                    "utf-8", "replace"
+                )
+            except OSError:
+                continue
+            if str(self.base) in cmdline and "proxy.py" in cmdline:
+                leaked.append(cmdline)
+        return leaked
+
 
 class IsoBuilderContractTests(IsoBuilderFixture):
     def test_hardened_docker_profile_and_controlled_mounts(self) -> None:
@@ -241,12 +262,18 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertFalse(any("zankouria-pacman-cache" in value for value in run))
         self.assertFalse(any("zankouria-dev-key.env" in value for value in run))
         self.assertIn("--network", run)
-        self.assertEqual(run[run.index("--network") + 1], "host")
+        self.assertEqual(run[run.index("--network") + 1], "none")
+        self.assertNotIn("host", run)
         joined = "\n".join(run)
         self.assertNotIn("/home/private/.zankouria-dev-keys", joined)
         self.assertIn(f"ZANKOURIA_DEV_KEY_FPR={FPR}", run)
+        self.assertIn("ZANKOURIA_ISO_MODE=experimental", run)
+        self.assertIn("ZANKOURIA_ISO_NETWORK_MODE=proxy", run)
+        self.assertIn("ZANKOURIA_ISO_ARCH_SNAPSHOT_DATE=" + ARCH_SNAPSHOT_DATE, run)
+        self.assertIn("ZANKOURIA_ISO_PROXY_SOCKET=/staging/egress/proxy.sock", run)
         self.assertIn("HOST_UID=" + "".join(str(os.getuid())), run)
         self.assertIn("HOST_GID=" + "".join(str(os.getgid())), run)
+        self.assertEqual(self.leaked_proxy_processes(), [])
 
     def test_publishes_verified_iso_and_cleans_staging(self) -> None:
         result = self.run_builder()
@@ -265,23 +292,72 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertEqual(self.stage_dirs(), [])
         self.assertTrue((self.root / "out" / "logs" / "iso-build.log").is_file())
         self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+        self.assertEqual(self.leaked_proxy_processes(), [])
 
-    def test_image_must_be_pinned_and_not_latest(self) -> None:
-        for image in ("archlinux:latest", "archlinux", "example.test/builder:latest"):
+    def test_image_must_be_pinned_by_digest_not_tag(self) -> None:
+        lock = json.loads(
+            (ROOT / "builder-image" / "builder-image.lock.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(PINNED_IMAGE, lock["build_result"]["image_id"])
+        self.assertEqual(ARCH_SNAPSHOT_DATE, lock["snapshot"]["snapshot_date_utc"].replace("-", "/"))
+        rejected = (
+            "archlinux:latest",
+            "archlinux",
+            "example.test/builder:latest",
+            "zankouria-builder:2026-12-16-v1",
+            "archlinux:latest@sha256:" + "a" * 64,
+        )
+        for image in rejected:
             with self.subTest(image=image):
                 if self.log.exists():
                     self.log.unlink()
                 result = self.run_builder(ZANKOURIA_ISO_IMAGE=image)
                 self.assertNotEqual(result.returncode, 0, image)
                 self.assertEqual(self.calls(), [], image)
+        for image in (
+            "archlinux@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc",
+            "sha256:" + "a" * 64,
+        ):
+            with self.subTest(image=image):
+                if self.log.exists():
+                    self.log.unlink()
+                result = self.run_builder(ZANKOURIA_ISO_IMAGE=image)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                run = self.run_call()
+                self.assertEqual(run[run.index("-w") + 2], image)
+
+    def test_network_modes_are_explicit_without_silent_fallback(self) -> None:
+        for mode in ("none", "host", "bridge", "invalid"):
+            with self.subTest(mode=mode):
+                if self.log.exists():
+                    self.log.unlink()
+                result = self.run_builder(ZANKOURIA_ISO_NETWORK=mode)
+                self.assertNotEqual(result.returncode, 0, mode)
+                self.assertEqual(self.calls(), [], mode)
         if self.log.exists():
             self.log.unlink()
-        result = self.run_builder(
-            ZANKOURIA_ISO_IMAGE="zankouria-builder:2026-12-16-v1"
-        )
+        result = self.run_builder(ZANKOURIA_ISO_NETWORK="host-experimental")
         self.assertEqual(result.returncode, 0, result.stderr)
         run = self.run_call()
-        self.assertEqual(run[run.index("-w") + 2], "zankouria-builder:2026-12-16-v1")
+        self.assertEqual(run[run.index("--network") + 1], "host")
+        self.assertIn("ZANKOURIA_ISO_NETWORK_MODE=host-experimental", run)
+        self.assertNotIn("ZANKOURIA_ISO_PROXY_SOCKET=/staging/egress/proxy.sock", run)
+        self.assertIn("host-experimental", result.stderr)
+        self.assertEqual(self.leaked_proxy_processes(), [])
+
+    def test_release_modes_fail_closed_without_production_key(self) -> None:
+        for mode in ("release", "release-candidate", "production-release"):
+            with self.subTest(mode=mode):
+                if self.log.exists():
+                    self.log.unlink()
+                result = self.run_builder(ZANKOURIA_ISO_MODE=mode)
+                self.assertNotEqual(result.returncode, 0, mode)
+                self.assertEqual(self.calls(), [], mode)
+                self.assertIn("falla cerrado", result.stderr)
+        result = self.run_builder(ZANKOURIA_ISO_MODE="unknown")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        self.assertIn("inválido", result.stderr)
 
     def test_empty_dev_key_fails_closed(self) -> None:
         (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"")
@@ -332,6 +408,7 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertFalse((self.root / "out" / "iso").exists() and any((self.root / "out" / "iso").iterdir()))
         self.assertTrue((self.root / "out" / "logs" / "iso-build.log").is_file())
         self.assertTrue(any(call[:2] == ["rm", "-f"] for call in self.calls()))
+        self.assertEqual(self.leaked_proxy_processes(), [])
 
     def test_untrusted_container_output_is_rejected(self) -> None:
         for mode in ("output-symlink", "bad-checksum", "missing-output"):
@@ -344,6 +421,7 @@ class IsoBuilderContractTests(IsoBuilderFixture):
                 out_dir = self.root / "out" / "iso"
                 self.assertFalse(out_dir.exists() and any(out_dir.iterdir()), mode)
                 self.assertEqual(self.stage_dirs(), [], mode)
+                self.assertEqual(self.leaked_proxy_processes(), [], mode)
 
     def test_interrupt_cleans_container_and_staging(self) -> None:
         proc = subprocess.Popen(
@@ -370,6 +448,7 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertEqual(self.stage_dirs(), [])
         out_dir = self.root / "out" / "iso"
         self.assertFalse(out_dir.exists() and any(out_dir.iterdir()))
+        self.assertEqual(self.leaked_proxy_processes(), [])
 
     def test_allowlist_mask_matches_build_script(self) -> None:
         build_caps = re.findall(r"--cap-add=([A-Z0-9_]+)", BUILD_ISO.read_text(encoding="utf-8"))
@@ -401,6 +480,13 @@ class IsoBuilderContractTests(IsoBuilderFixture):
         self.assertIn("/sys/fs/cgroup", text)
         self.assertIn("findmnt -rn -o TARGET", text)
         self.assertIn("tmp_iso", text)
+        self.assertIn("verify_network_isolation", text)
+        self.assertIn("ZANKOURIA_ISO_NETWORK_MODE", text)
+        self.assertIn("archive.archlinux.org/repos/", text)
+        self.assertIn("pacman --config /tmp/zankouria-toolchain-pacman.conf -Sy", text)
+        self.assertIn("pin_profile_pacman_conf", text)
+        self.assertIn("ZK_EGRESS_RELAY_PY", text)
+        self.assertNotIn("pacman -Sy --noconfirm --needed archiso", text)
         self.assertNotIn("console=ttyS0", text)
         self.assertNotIn("archisolabel=ZANKOURIA_0_1", text)
 

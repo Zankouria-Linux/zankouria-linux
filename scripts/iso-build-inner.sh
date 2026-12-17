@@ -3,14 +3,30 @@
 # El workspace está en NTFS: pacman no puede crear rutas con ':' (epochs).
 # Por eso todo el chroot y el perfil viven en /tmp del contenedor.
 # Los inputs llegan en /staging (solo lectura) y la salida se escribe en /out.
+# En modo proxy la red es solo loopback (--network none) y el egress sale por
+# un socket Unix montado en /staging/egress/proxy.sock con allowlist fijada.
 set -euo pipefail
 
 ROOT=/staging
 BUILD=/tmp/zankouria-build
 PROFILE="$BUILD/iso-profile"
 ISO_OUT=/out
+ISO_MODE="${ZANKOURIA_ISO_MODE:-experimental}"
+NETWORK_MODE="${ZANKOURIA_ISO_NETWORK_MODE:-}"
+ARCH_SNAPSHOT_DATE="${ZANKOURIA_ISO_ARCH_SNAPSHOT_DATE:-}"
+PROXY_SOCKET="${ZANKOURIA_ISO_PROXY_SOCKET:-}"
+PROXY_PORT=3128
+RELAY_PID=""
 
 die() { echo "STOP: $*" >&2; exit 1; }
+
+cleanup_inner() {
+    if [ -n "${RELAY_PID:-}" ]; then
+        kill "$RELAY_PID" >/dev/null 2>&1 || true
+        wait "$RELAY_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup_inner EXIT
 
 is_readonly_mount() {
     local opts
@@ -94,8 +110,164 @@ verify_container_isolation() {
     echo "CapEff=$cap_eff CapBnd=$cap_bnd CapPrm=$cap_prm CapInh=$cap_inh CapAmb=$cap_amb NoNewPrivs=$no_new Seccomp=$seccomp"
 }
 
+verify_network_isolation() {
+    local ifaces=()
+    case "$NETWORK_MODE" in
+        proxy)
+            mapfile -t ifaces < <(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | LC_ALL=C sort)
+            [ "${ifaces[*]:-}" = "lo" ] || \
+                die "Modo proxy exige solo la interfaz loopback (interfaces: ${ifaces[*]:-ninguna})"
+            if awk 'NR > 1 && $2 == "00000000" { found = 1 } END { exit(found ? 0 : 1) }' /proc/net/route; then
+                die "Modo proxy no debe tener ruta por defecto"
+            fi
+            [ -S "$PROXY_SOCKET" ] || die "Socket del proxy ausente o no es socket: $PROXY_SOCKET"
+            echo "== Red aislada verificada (modo proxy: solo loopback, egress por socket Unix con allowlist) =="
+            ;;
+        host-experimental)
+            echo "AVISO: red host-experimental comparte el namespace de red del host sin allowlist"
+            ;;
+        *)
+            die "ZANKOURIA_ISO_NETWORK_MODE inválido o ausente: '${NETWORK_MODE}'"
+            ;;
+    esac
+}
+
+start_proxy_relay() {
+    local relay=/tmp/zankouria-egress-relay.py
+    local ready=0 _
+    command -v python3 >/dev/null 2>&1 || \
+        die "Modo proxy requiere python3 en la imagen para el relay local (imagen: sin python3; no se hace fallback a red host)"
+    cat > "$relay" <<'ZK_EGRESS_RELAY_PY'
+import socket
+import sys
+import threading
+
+unix_path = sys.argv[1]
+port = int(sys.argv[2])
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", port))
+server.listen(64)
+
+
+def pump(src, dst):
+    try:
+        while True:
+            chunk = src.recv(65536)
+            if not chunk:
+                return
+            dst.sendall(chunk)
+    except OSError:
+        return
+
+
+def handle(client):
+    try:
+        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        upstream.connect(unix_path)
+    except OSError:
+        client.close()
+        return
+    thread = threading.Thread(target=pump, args=(client, upstream), daemon=True)
+    thread.start()
+    pump(upstream, client)
+    client.close()
+    upstream.close()
+
+
+while True:
+    connection, _ = server.accept()
+    threading.Thread(target=handle, args=(connection,), daemon=True).start()
+ZK_EGRESS_RELAY_PY
+    python3 -u "$relay" "$PROXY_SOCKET" "$PROXY_PORT" >/tmp/zankouria-egress-relay.log 2>&1 &
+    RELAY_PID=$!
+    for _ in {1..100}; do
+        if (exec 3<>/dev/tcp/127.0.0.1/"$PROXY_PORT") 2>/dev/null; then
+            ready=1
+            break
+        fi
+        if ! kill -0 "$RELAY_PID" 2>/dev/null; then
+            break
+        fi
+        sleep 0.05
+    done
+    if [ "$ready" -ne 1 ]; then
+        [ -s /tmp/zankouria-egress-relay.log ] && tail -n 20 /tmp/zankouria-egress-relay.log >&2 || true
+        die "No se pudo iniciar el relay local del proxy de egress"
+    fi
+    local proxy_url="http://127.0.0.1:$PROXY_PORT"
+    export http_proxy="$proxy_url" https_proxy="$proxy_url" \
+        HTTP_PROXY="$proxy_url" HTTPS_PROXY="$proxy_url" \
+        all_proxy="$proxy_url" ALL_PROXY="$proxy_url" \
+        no_proxy="127.0.0.1,localhost" NO_PROXY="127.0.0.1,localhost"
+}
+
+write_toolchain_pacman_conf() {
+    local conf=/tmp/zankouria-toolchain-pacman.conf
+    cat > "$conf" <<EOF
+[options]
+Architecture = x86_64
+HoldPkg = pacman glibc
+CheckSpace
+NoProgressBar
+VerbosePkgLists
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Required
+RemoteFileSigLevel = Required
+GPGDir = /etc/pacman.d/gnupg
+DBPath = /var/lib/pacman
+CacheDir = /var/cache/pacman/pkg
+LogFile = /var/log/pacman.log
+HookDir = /etc/pacman.d/hooks
+
+[core]
+Server = https://archive.archlinux.org/repos/$ARCH_SNAPSHOT_DATE/\$repo/os/\$arch
+
+[extra]
+Server = https://archive.archlinux.org/repos/$ARCH_SNAPSHOT_DATE/\$repo/os/\$arch
+EOF
+}
+
+pin_profile_pacman_conf() {
+    local conf="$PROFILE/pacman.conf"
+    local server="https://archive.archlinux.org/repos/$ARCH_SNAPSHOT_DATE/\$repo/os/\$arch"
+    local count
+    sed -i "s|@ZANKOURIA_REPO_SERVER@|file:///opt/zankouria/buildrepo/\$arch|" "$conf"
+    count="$(grep -cE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman\.d/mirrorlist[[:space:]]*$' "$conf" || true)"
+    [ "$count" -eq 2 ] || \
+        die "pacman.conf del perfil debe incluir /etc/pacman.d/mirrorlist exactamente en [core] y [extra] (encontrados: $count); no se permite fallback rolling"
+    sed -i -E "s|^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman\.d/mirrorlist[[:space:]]*$|Server = $server|" "$conf"
+    if grep -qE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman\.d/mirrorlist[[:space:]]*$' "$conf"; then
+        die "No se pudo fijar [core]/[extra] al snapshot $ARCH_SNAPSHOT_DATE"
+    fi
+    count="$(grep -cF "Server = https://archive.archlinux.org/repos/$ARCH_SNAPSHOT_DATE/" "$conf" || true)"
+    [ "$count" -eq 2 ] || \
+        die "No se fijaron exactamente dos servidores de snapshot en pacman.conf del perfil (encontrados: $count)"
+}
+
+case "$ISO_MODE" in
+    experimental) ;;
+    release|release-candidate|production-release)
+        die "El modo $ISO_MODE falla cerrado: cadena/clave de producción ausente (ZK-030/ZK-007); no se firma ni se presenta como release"
+        ;;
+    *) die "ZANKOURIA_ISO_MODE inválido: $ISO_MODE" ;;
+esac
+[[ "$ARCH_SNAPSHOT_DATE" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || \
+    die "ZANKOURIA_ISO_ARCH_SNAPSHOT_DATE inválida: $ARCH_SNAPSHOT_DATE"
+case "$NETWORK_MODE" in
+    proxy)
+        [ "$PROXY_SOCKET" = "/staging/egress/proxy.sock" ] || \
+            die "ZANKOURIA_ISO_PROXY_SOCKET inválido en modo proxy: ${PROXY_SOCKET:-ausente}"
+        ;;
+    host-experimental)
+        [ -z "$PROXY_SOCKET" ] || die "Modo host-experimental no admite ZANKOURIA_ISO_PROXY_SOCKET"
+        ;;
+    *) die "ZANKOURIA_ISO_NETWORK_MODE inválido o ausente: '${NETWORK_MODE}'" ;;
+esac
+
 [ "$(id -u)" -eq 0 ] || die "El inner debe ejecutarse como root dentro del contenedor"
 verify_container_isolation
+verify_network_isolation
 
 [[ "${HOST_UID:-}" =~ ^[0-9]+$ ]] || die "HOST_UID inválido"
 [[ "${HOST_GID:-}" =~ ^[0-9]+$ ]] || die "HOST_GID inválido"
@@ -122,8 +294,15 @@ for staged in "$ROOT/iso/profile" "$ROOT/out/repo" "$ROOT/out/packages" \
 done
 [ -d "$ISO_OUT" ] && [ ! -L "$ISO_OUT" ] || die "/out debe ser un directorio regular"
 
-echo "== Dependencias de build (contenedor) =="
-pacman -Sy --noconfirm --needed archiso base-devel python >/dev/null
+if [ "$NETWORK_MODE" = "proxy" ]; then
+    start_proxy_relay
+else
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+fi
+
+echo "== Toolchain Arch fijada (snapshot $ARCH_SNAPSHOT_DATE, red $NETWORK_MODE) =="
+write_toolchain_pacman_conf
+pacman --config /tmp/zankouria-toolchain-pacman.conf -Sy --noconfirm --needed archiso base-devel python >/dev/null
 pacman -Q archiso base-devel python
 
 echo "== Perfil base releng + overlay Zankouria =="
@@ -157,8 +336,8 @@ echo "== Clave de desarrollo dentro de la ISO =="
 mkdir -p "$PROFILE/airootfs/usr/share/zankouria/keys"
 cp -f "$ROOT/out/zankouria-dev-key.gpg" "$PROFILE/airootfs/usr/share/zankouria/keys/zankouria-dev.gpg"
 
-echo "== Configuración de build contra el repo por file:// local =="
-sed -i "s|@ZANKOURIA_REPO_SERVER@|file:///opt/zankouria/buildrepo/\$arch|" "$PROFILE/pacman.conf"
+echo "== Configuración de build contra repos fijados =="
+pin_profile_pacman_conf
 
 sed "s|@ZANKOURIA_DEV_FPR@|$DEV_KEY_FPR|" \
     "$PROFILE/airootfs/root/customize_airootfs.sh.in" \
