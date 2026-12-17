@@ -252,6 +252,77 @@ revalidan hashes de lock/manifiesto/checksums/pacman.conf/keyring/reporte e
 inputs antes y después del build; un cambio registra
 `reason=snapshot-immutability-changed`.
 
+## Productor de bundle offline de snapshot (contrato offline snapshot v1.0)
+
+`scripts/export-offline-bundle.sh` genera el bundle offline autocontenido
+definido por el contrato `zankouria offline snapshot contract v1.0`
+(handoff Agente 4 -> Agente 5, versión 1.1), alineado con el consumidor
+`zankouria-packages/.github/workflows/scripts/clean_chroot_contract.py
+validate-offline-bundle --stage hashes`. No publica, no usa red, no crea claves
+y no declara release (`release_ready=false`, blockers `ZK-030`/`ZK-007`).
+
+```bash
+scripts/export-offline-bundle.sh \
+  --snapshot-dir /ruta/snapshot-verificado \
+  --lock /ruta/arch-snapshot.lock \
+  --pacman-conf /ruta/pacman.conf \
+  --trust-domain zankouria-test \
+  --output /ruta/nuevo-bundle
+```
+
+Layout exacto (sin symlinks ni archivos extra):
+
+```text
+<bundle-root>/
+  OFFLINE-BUNDLE.json
+  arch-snapshot.lock
+  snapshot/
+    ARCH-SNAPSHOT.json
+    checksums.sha256
+    repos/...                         # DBs, paquetes y .sig del manifiesto
+    keyring/...                       # keyring fijado extraido
+  config/
+    pacman.conf
+    mirrorlist.conf
+    keyring.conf
+    verification.json                 # solo si verification_report.used=true
+```
+
+El productor valida antes de escribir y falla cerrado: exige que el snapshot
+tenga el árbol exacto derivado de `ARCH-SNAPSHOT.json` y `checksums.sha256`
+(sin `pacman.conf` dentro de `snapshot/`), que el lock esquema D coincida con
+`arch_snapshot_id`, `manifest_sha256`, `checksums_sha256` y dominio
+(`zankouria-test`/`zankouria-production`; nunca `upstream-arch`), que
+`pacman.conf` cumpla la política estricta existente (`Architecture=x86_64`,
+`SigLevel`/`LocalFileSigLevel`/`RemoteFileSigLevel`, rutas aisladas, sin
+`Include`/`TrustAll`/`Never`/`Optional`, `Server` local de snapshot,
+`[zankouria]` con `DatabaseRequired` si existe) y que las DBs referenciadas
+estén fijadas en checksums. El lock validado se conserva byte a byte (sus
+hashes ya son los reales del snapshot), de modo que la cadena de hashes no
+tiene ciclos: `OFFLINE-BUNDLE.json.lock.sha256` fija el lock; el lock fija
+manifiesto/checksums; `checksums.sha256` fija el snapshot; `OFFLINE-BUNDLE.json`
+fija `config/*` (incluido `verification.json`, que referencia
+`lock_sha256`). `OFFLINE-BUNDLE.json` declara además identidad, dominio,
+procedencia (`source_kind`, `captured_at_utc`, `snapshot_base_url`,
+`generated_at_utc`, `generator`) y `verification_report.used`
+(`false` o `true` con reporte experimental v1 validado estructuralmente).
+`config/mirrorlist.conf` lista un `Server` local por cada repo de
+`pacman.conf`; `config/keyring.conf` fija versión/directorio/hashes/tamaños del
+keyring del manifiesto y el `GPGDir` de `pacman.conf`.
+
+La escritura es atómica en un directorio temporal y solo se renombra al destino
+tras la autovalidación completa; se rechaza un `--output` existente y no quedan
+bundles parciales ante fallo. `provenance.generated_at_utc` es dinámico por
+defecto; `--generated-at-utc` permite fijarlo en pruebas de reproducibilidad
+(dos bundles con los mismos inputs y timestamp fijo son idénticos byte a byte;
+con distinto timestamp solo cambia `OFFLINE-BUNDLE.json` y su hash).
+`--verification-report` incluye un reporte experimental v1 previo cuyo
+`lock_sha256` coincide con el lock real. El productor no modifica el snapshot,
+lock ni `pacman.conf` de entrada. La prueba cruzada contra el consumidor
+packages se ejecuta en entorno temporal con
+`validate-offline-bundle --bundle-dir ... --expected-snapshot-id ...
+--expected-trust-domain ... --allowed-trust-domains ... --stage hashes`.
+
 ## Configuración efectiva de pacman en el chroot
 
 `pacman.conf` fuente (snapshot) se valida en el host con:
