@@ -1,0 +1,8 @@
+# Zankouria Linux live ISO: única elevación permitida para el usuario live.
+# root y zankouria tienen contraseña bloqueada; no hay sudo general, shell,
+# pacman ni comandos de desarrollo. Solo los dos instaladores manuales con
+# argumentos exactos y variables gráficas limitadas (sin LD_PRELOAD/SETENV).
+Defaults:zankouria env_keep += "DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR QT_QPA_PLATFORM"
+zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
+    /usr/bin/archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json, \
+    /usr/bin/archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json
