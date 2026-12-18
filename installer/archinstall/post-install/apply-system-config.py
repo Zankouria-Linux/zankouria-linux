@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Configuración post-install de Archinstall 4.5 para el sistema Zankouria instalado.
+
+Se ejecuta dentro del chroot destino mediante `custom_commands` (o con `--root`
+en tests). Sanea `/etc/pacman.conf` copiado del live, escribe la selección
+pendiente de perfiles según el contrato v1.0 y deja avisos de repositorio/estado.
+Todos los cambios del sistema se escriben atómicamente y solo tras validar toda
+la configuración (fail-closed). No ejecuta pacman, systemctl, red ni perfiles.
+
+Rutas que escribe/valida en el sistema destino:
+- `/etc/pacman.conf` (saneado, sin la sección [zankouria] file:// del live)
+- `/etc/pacman.d/mirrorlist` (validación de repos oficiales)
+- `/etc/zankouria/profile-selection.json` (selección pendiente vacía v1.0)
+- `/etc/zankouria/perfiles-pendientes.txt` (aviso legado informativo)
+- `/etc/zankouria/repo-status.txt` (política de repositorio hasta ZK-030)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+LIVE_SERVER = re.compile(r"file://" + r"/opt/" + r"zankouria/repo(?:/\$arch|/x86_64)?/?$")
+HEADER = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+SERVER_RE = re.compile(r"^\s*Server\s*=\s*(.+?)\s*$", re.IGNORECASE)
+SIGLEVEL_RE = re.compile(r"^\s*SigLevel\s*=\s*(.+?)\s*$", re.IGNORECASE)
+INCLUDE_MIRRORLIST_RE = re.compile(r"^\s*Include\s*=\s*/etc/pacman\.d/mirrorlist\s*$")
+MIRROR_SERVER_RE = re.compile(r"^\s*Server\s*=\s*https?://\S+", re.IGNORECASE)
+ALLOWED_SIGLEVEL_TOKENS = {
+    "Required",
+    "Optional",
+    "DatabaseOptional",
+    "PackageOptional",
+    "DatabaseRequired",
+    "PackageRequired",
+    "TrustedOnly",
+}
+ALLOWED_ACTIVE_SECTIONS = {"options", "core", "extra"}
+LOCAL_PATH = "/" + "opt/" + "zankouria"
+REQUIRED_INSTALLED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles")
+FORBIDDEN_INSTALLED_PACKAGES = ("zankouria-keyring",)
+DEV_KEY_RELATIVE = Path("usr/share/zankouria/keys/zankouria-dev.gpg")
+NOTICE_LEGACY = (
+    "Zankouria Linux: instalación base completada.\n"
+    "Perfiles opcionales (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU) "
+    "NO se instalan automáticamente.\n"
+    "Estado canónico: /etc/zankouria/profile-selection.json (status empty, sin selección).\n"
+    "Tras el primer arranque ejecuta: zankouria profile list\n"
+    "Previsualiza: zankouria profile show <id>\n"
+    "Planifica: zankouria profile plan <id>\n"
+    "Instala con confirmación explícita: zankouria profile install <id>\n"
+    "No se instalan modelos de IA ni componentes Mixed/Proprietary sin confirmación explícita.\n"
+)
+REPO_STATUS = (
+    "Repositorio [zankouria] del live retirado del sistema instalado.\n"
+    "No hay repositorio Zankouria de produccion configurado (ZK-030/ZK-031).\n"
+    "Los paquetes Zankouria instalados permanecen; para anadir mas usa solo\n"
+    "un repositorio firmado oficial cuando exista. No se usan claves dev.\n"
+)
+
+
+class ConfigError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _active_lines(lines: list[str]):
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        yield line
+
+
+def sanitize_pacman_conf(text: str) -> tuple[str, bool]:
+    """Quita la sección [zankouria] file:// del live y valida el pacman.conf base."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    block: list[str] = []
+    section: str | None = None
+    found_live = False
+
+    def flush() -> None:
+        nonlocal block, section, found_live
+        if section is None:
+            out.extend(block)
+        elif section == "zankouria":
+            servers = []
+            for line in _active_lines(block[1:]):
+                match = SERVER_RE.match(line)
+                if match:
+                    servers.append(match.group(1))
+            if not servers or not all(LIVE_SERVER.match(server) for server in servers):
+                raise ConfigError(
+                    "ZANKOURIA_REMOTE_REPO",
+                    f"[zankouria] no es el repo file:// del live (servidores: {servers!r}); no se modifica",
+                )
+            found_live = True
+        else:
+            out.extend(block)
+        block = []
+
+    for line in lines:
+        match = HEADER.match(line.rstrip("\r\n"))
+        if match:
+            flush()
+            section = match.group(1).strip()
+            block = [line]
+        elif section is None:
+            block.append(line)
+        else:
+            block.append(line)
+    flush()
+
+    cleaned = "".join(out)
+    if cleaned:
+        cleaned = cleaned.rstrip("\n") + "\n"
+
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in cleaned.splitlines():
+        match = HEADER.match(line)
+        if match:
+            current = match.group(1).strip()
+            sections.setdefault(current, [])
+            continue
+        if current is not None:
+            sections[current].append(line)
+
+    unexpected = sorted(set(sections) - ALLOWED_ACTIVE_SECTIONS)
+    if unexpected:
+        raise ConfigError(
+            "UNEXPECTED_REPOSITORY",
+            f"secciones activas no permitidas en la base: {unexpected}",
+        )
+    for required in ("options", "core", "extra"):
+        if required not in sections:
+            raise ConfigError("MISSING_OFFICIAL_REPOSITORY", f"falta la sección [{required}] en pacman.conf")
+
+    for section_name, block_lines in sections.items():
+        for line in _active_lines(block_lines):
+            if SERVER_RE.match(line) and LOCAL_PATH in line:
+                raise ConfigError(
+                    "LOCAL_REPO_LEFTOVER",
+                    f"queda un Server local de {LOCAL_PATH} en [{section_name}]",
+                )
+            sig = SIGLEVEL_RE.match(line)
+            if sig:
+                tokens = sig.group(1).split()
+                if not tokens or any(token not in ALLOWED_SIGLEVEL_TOKENS for token in tokens):
+                    raise ConfigError(
+                        "SIGLEVEL_UNSAFE",
+                        f"SigLevel no permitido en [{section_name}]: {sig.group(1)}",
+                    )
+
+    options_siglevels = [
+        match.group(1)
+        for line in _active_lines(sections["options"])
+        if (match := SIGLEVEL_RE.match(line))
+    ]
+    if not any("Required" in value.split() for value in options_siglevels):
+        raise ConfigError("SIGLEVEL_REQUIRED_MISSING", "[options] debe conservar SigLevel = Required ...")
+
+    for repo in ("core", "extra"):
+        active = list(_active_lines(sections[repo]))
+        if not any(INCLUDE_MIRRORLIST_RE.match(line) for line in active):
+            raise ConfigError(
+                "OFFICIAL_REPO_WITHOUT_MIRRORLIST",
+                f"[{repo}] debe incluir /etc/pacman.d/mirrorlist",
+            )
+
+    return cleaned, found_live
+
+
+def validate_target_state(root: Path) -> None:
+    mirrorlist = root / "etc/pacman.d/mirrorlist"
+    if mirrorlist.is_symlink():
+        raise ConfigError("MIRRORLIST_SYMLINK", "el mirrorlist destino es un symlink; no se sanea")
+    if not mirrorlist.is_file():
+        raise ConfigError("MIRRORLIST_MISSING", "falta /etc/pacman.d/mirrorlist en el destino")
+    mirror_lines = mirrorlist.read_text(encoding="utf-8").splitlines()
+    servers = [match.group(0) for line in _active_lines(mirror_lines) if (match := MIRROR_SERVER_RE.match(line))]
+    if not servers:
+        raise ConfigError("MIRRORLIST_EMPTY", "el mirrorlist destino no tiene Server http(s) activos")
+    for line in _active_lines(mirror_lines):
+        if SERVER_RE.match(line) and "file://" in line:
+            raise ConfigError("MIRRORLIST_LOCAL", "el mirrorlist destino no puede contener repos file://")
+
+    if (root / DEV_KEY_RELATIVE).exists():
+        raise ConfigError("DEV_KEY_PRESENT", "clave dev de Zankouria presente en el sistema destino")
+
+    local_db = root / "var/lib/pacman/local"
+    if not local_db.is_dir():
+        raise ConfigError("PACMAN_LOCAL_DB_MISSING", "falta /var/lib/pacman/local en el destino")
+    names = [entry.name for entry in local_db.iterdir()]
+    for forbidden in FORBIDDEN_INSTALLED_PACKAGES:
+        if any(name.startswith(forbidden + "-") for name in names):
+            raise ConfigError("DEV_KEYRING_PACKAGE_PRESENT", f"paquete solo-dev instalado: {forbidden}")
+    missing = [
+        package
+        for package in REQUIRED_INSTALLED_PACKAGES
+        if not any(name.startswith(package + "-") for name in names)
+    ]
+    if missing:
+        raise ConfigError("REQUIRED_PACKAGE_NOT_INSTALLED", f"faltan paquetes Zankouria en el destino: {missing}")
+
+
+def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
+    if path.is_symlink():
+        raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def build_selection(created_at: str) -> dict:
+    return {
+        "schema_version": "1.0",
+        "kind": "zankouria.profile-selection",
+        "status": "empty",
+        "source": "archinstall",
+        "created_at": created_at,
+        "profiles": [],
+        "options": {"include_optional": False},
+        "notes": (
+            "Instalación base Archinstall completada; sin selección de perfiles "
+            "especializados. Ejecuta zankouria profile list/show/plan/install."
+        ),
+    }
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def apply(root: Path, now: str | None = None) -> dict:
+    pacman_conf = root / "etc/pacman.conf"
+    if pacman_conf.is_symlink():
+        raise ConfigError("PACMAN_CONF_SYMLINK", "/etc/pacman.conf del destino es un symlink; no se sanea")
+    if not pacman_conf.is_file():
+        raise ConfigError("PACMAN_CONF_MISSING", "falta /etc/pacman.conf en el destino")
+    original = pacman_conf.read_text(encoding="utf-8")
+    cleaned, found_live = sanitize_pacman_conf(original)
+    validate_target_state(root)
+
+    changed = cleaned != original
+    if changed:
+        _atomic_write(pacman_conf, cleaned, mode=stat.S_IMODE(pacman_conf.stat().st_mode))
+    state_dir = root / "etc/zankouria"
+    selection = build_selection(now or utc_now())
+    _atomic_write(state_dir / "profile-selection.json", json.dumps(selection, indent=2, ensure_ascii=False) + "\n")
+    _atomic_write(state_dir / "perfiles-pendientes.txt", NOTICE_LEGACY)
+    _atomic_write(state_dir / "repo-status.txt", REPO_STATUS)
+    return {"removed_live_repo": found_live, "changed": changed, "selection": selection}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Post-install Archinstall Zankouria (destino)")
+    parser.add_argument("--root", type=Path, default=Path("/"))
+    parser.add_argument("--created-at", default=None)
+    args = parser.parse_args(argv)
+    try:
+        result = apply(args.root, now=args.created_at)
+    except (ConfigError, OSError) as err:
+        code = getattr(err, "code", "OS_ERROR")
+        print(f"ERROR[{code}]: {err}", file=sys.stderr)
+        return 1
+    print(
+        "OK: pacman destino saneado"
+        + (" (sección [zankouria] live eliminada)" if result["removed_live_repo"] else " (sin cambios)")
+    )
+    print("OK: selección pendiente vacía y avisos escritos en /etc/zankouria/")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

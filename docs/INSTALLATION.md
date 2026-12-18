@@ -1,54 +1,75 @@
-# Instalación de Zankouria Linux 0.1 con Archinstall
+# Instalación de Zankouria Linux con Archinstall
 
-Guía de usuario para la instalación de referencia de 0.1. El único instalador
-considerado en 0.1 es **Archinstall** (CLI). Calamares y `iso/calamares/` son
-legado experimental, no están incluidos en la ISO 0.1 y no se usan aquí.
+Guía de usuario de la instalación con **Archinstall 4.5**, ruta de referencia y
+avanzada de Zankouria Linux. La ISO live integra además una **ruta gráfica
+alternativa con Calamares** (en desarrollo/integración por Agentes 3/4/5); este
+documento cubre Archinstall. Ninguna de las dos rutas se declara lista ni 0.1
+finalizada sin la instalación real en QEMU y el primer arranque (Agente 11;
+ZK-048/ZK-010 pendientes).
 
-> Estado: integración **preparada y validada estáticamente** (presets,
-> plantillas y pruebas). **No** se ha ejecutado una instalación real en VM ni en
-> hardware con estos archivos; ZK-048/ZK-010 siguen pendientes. No se declara
-> 0.1 instalable por este documento.
+> Estado: presets, plantillas, validador y script post-install versionados y
+> validados estáticamente; el script post-install se prueba con raíces
+> temporales y los presets/layouts se validan con el parser real de Archinstall
+> 4.5 en contenedor. Agente 11 ejecutó QEMU BIOS completo y QEMU UEFI con un
+> fixture equivalente que añadía el flag `esp`; con la plantilla UEFI original
+> (solo `boot`) la instalación falló en systemd-boot con `Could not detect EFI
+> system partition`. La plantilla se corrigió a `flags: ["esp", "boot"]` y su
+> revalidación en QEMU UEFI está pendiente al reconstruir la ISO. No se declara
+> 0.1 instalable ni finalizada por este documento.
 
 ## Requisitos y alcance
 
 - Versión fijada de Archinstall: **4.5** (`archinstall` 4.5-1 en `extra` de
-  Arch Linux, empaquetado 2026-09-29; commit upstream `78982a6` del tag `4.5`).
-- La ISO live de Zankouria debe incluir `archinstall` (ya está en
-  `iso/profile/packages.x86_64`) y los paquetes Zankouria en el repositorio
-  local de la ISO.
-- Red: la instalación base+KDE usa repositorios oficiales de Arch, por lo que
+  Arch Linux, empaquetado 2026-09-29; tag upstream `4.5`, commit
+  `78982a6`). No uses otra versión sin revisar el formato.
+- La ISO live incluye `archinstall` y copia esta integración en
+  `/usr/share/zankouria/archinstall/`; el menú/lanzador de Agente 5 ofrece
+  `Archinstall (instalador avanzado)` sin ejecutarlo automáticamente.
+- Red: la instalación base+KDE usa repositorios oficiales Arch, por lo que
   necesita red (Wi-Fi/Ethernet) o un mirror local. El repositorio Zankouria de
-  producción y la prueba con red desconectada siguen pendientes (ZK-030/ZK-048).
+  producción y la prueba con red desconectada siguen pendientes
+  (ZK-030/ZK-048).
 - Firmware: BIOS (SeaBIOS/legacy) o UEFI. Secure Boot queda fuera de 0.1.
 - Hardware mínimo orientativo para base+KDE: CPU x86_64, 4 GB RAM (8 GB
-  recomendados para Plasma), 30 GB de disco para el layout de ejemplo (la
-  plantilla UEFI usa 1 GiB ESP + 30 GiB raíz; amplía la raíz si vas a instalar
-  perfiles de desarrollo/IA). No es una matriz certificada.
-- Perfiles especializados (Development, AI/ML, Data Engineering, Local LLM,
-  Gaming, GPU) **no** se instalan en la base y pueden requerir más disco, RAM,
-  GPU, `multilib` y componentes Mixed/Proprietary con confirmación explícita.
+  recomendados para Plasma), 30 GB de disco para el layout de ejemplo (ESP
+  1 GiB + raíz ext4 30 GiB); amplía la raíz si vas a instalar perfiles de
+  desarrollo/IA. No es una matriz certificada.
+- Los perfiles especializados (Development, AI/ML, Data Engineering, Local
+  LLM, Gaming, GPU) **no** se instalan en la base y pueden requerir más disco,
+  RAM, GPU, `multilib` y componentes Mixed/Proprietary con confirmación
+  explícita.
 
 ## 1. Arrancar el entorno live
 
-Arranca la ISO en el modo correspondiente a tu firmware y entra en la consola
-del live. Comprueba el modo de arranque:
+Arranca la ISO en el modo correspondiente a tu firmware y entra en la sesión
+live. Comprueba el modo de arranque y la versión del instalador:
 
 ```bash
 [ -d /sys/firmware/efi ] && echo UEFI || echo BIOS
-```
-
-Comprueba la versión del instalador:
-
-```bash
 archinstall --version   # debe informar 4.5
 ```
 
-Los presets versionados viven en `installer/archinstall/presets/` del
-repositorio. La ISO actual todavía no los copia automáticamente; para probar
-esta integración en el live, copia el directorio `installer/archinstall/` al
-medio live (por ejemplo a `/root/installer/archinstall/`) o clona el repositorio
-en el live. La integración de estos archivos en la ISO la realizará el cambio
-de perfil ISO correspondiente (fuera de este cambio).
+Los presets están en la ISO en `/usr/share/zankouria/archinstall/` (copia de
+`installer/archinstall/`):
+
+```text
+/usr/share/zankouria/archinstall/
+├── presets/zankouria-base-kde-uefi.json
+├── presets/zankouria-base-kde-bios.json
+├── presets/zankouria-minimal-uefi.json
+├── presets/zankouria-minimal-bios.json
+├── disk-layouts/{uefi-gpt-ext4.json,bios-mbr-ext4.json}
+├── credentials.example.json
+├── post-install/apply-system-config.py
+├── validate.py
+└── README.md
+```
+
+El lanzador `/usr/local/bin/zankouria-archinstall` del menú KDE (Agente 5)
+detecta UEFI/BIOS y abre Archinstall con el preset correspondiente. La
+elevación desde la sesión live depende de la política de seguridad de Agente 10
+(sudoers interactivo); no ejecuta `--silent` ni instala automáticamente. Si ya
+estás en una consola root, invoca directamente los comandos siguientes.
 
 ## 2. Elegir preset y ejecutar Archinstall (recomendado)
 
@@ -56,19 +77,19 @@ Elige el preset según el firmware:
 
 | Firmware | Preset | Bootloader |
 |---|---|---|
-| UEFI | `installer/archinstall/presets/zankouria-base-kde-uefi.json` | `systemd-boot` (ESP FAT32 en `/boot`) |
-| BIOS | `installer/archinstall/presets/zankouria-base-kde-bios.json` | GRUB (flag `boot` en la raíz) |
+| UEFI | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json` | `systemd-boot` (ESP FAT32 en `/boot` con flags `esp` y `boot`) |
+| BIOS | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json` | GRUB (flag `boot` en la raíz) |
 
 Variantes mínimas sin escritorio (solo base + `zankouria-base` +
-`zankouria-cli`): `zankouria-minimal-uefi.json` y
+`zankouria-cli` + `zankouria-profiles`): `zankouria-minimal-uefi.json` y
 `zankouria-minimal-bios.json`.
 
 ```bash
 # UEFI
-archinstall --config installer/archinstall/presets/zankouria-base-kde-uefi.json
+archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-uefi.json
 
 # BIOS
-archinstall --config installer/archinstall/presets/zankouria-base-kde-bios.json
+archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json
 ```
 
 No uses `--silent` en esta guía interactiva. El preset **no** incluye
@@ -88,24 +109,56 @@ El preset fija:
 
 - `bootloader_config`: UEFI `Systemd-boot` o BIOS `Grub`, sin UKI
   (`uki: false`) y sin instalación removible.
-- `network_config.type = "nm"`: NetworkManager + `wpa_supplicant` (+ applet en
-  KDE).
+- `network_config.type = "nm"`: NetworkManager + `wpa_supplicant` (+
+  `network-manager-applet` en escritorio); el preset añade `plasma-nm`. Sin
+  `iwd` ni doble backend.
+- `mirror_config.custom_servers`: mirrors oficiales Arch
+  (`https://geo.mirror.pkgbuild.com/$repo/os/$arch` y
+  `https://fastly.mirror.pkgbuild.com/$repo/os/$arch`) para que Archinstall
+  escriba un `/etc/pacman.d/mirrorlist` activo en live y destino; sin
+  `mirror_config` el paquete `pacman-mirrorlist` deja todos los `Server`
+  comentados y el sistema instalado no podría sincronizar repos oficiales.
+- `app_config`: PipeWire, Bluetooth habilitado (`bluez`/`bluez-utils`) y
+  fuentes Noto/DejaVu (en KDE); el preset añade `bluedevil`.
+- `services`: `NetworkManager.service` y `bluetooth.service` (enable en el
+  sistema instalado; sin `iwd.service`, `wpa_supplicant.service` ni servicios
+  conflictivos/innecesarios).
 - `profile_config`: `Desktop` / `KDE Plasma` (`plasma-meta`), greeter `sddm`
   (necesario para el tema SDDM de `zankouria-branding`), driver
-  `All open-source` (FOSS-only; sin userspace NVIDIA propietario).
+  `All open-source` (FOSS-only; sin userspace NVIDIA propietario ni CUDA/ROCm).
 - `locale_config`: teclado `us`, locale `en_US.UTF-8`, consola `default8x16`;
   `timezone: UTC`; `ntp: true`. Puedes cambiarlos en la TUI antes de instalar.
-- `app_config`: PipeWire, Bluetooth y fuentes Noto/DejaVu (en KDE).
 - `swap`: zram con `zstd`; `pacman_config`: color y 5 descargas paralelas.
-- `packages`: `zankouria-base`, `zankouria-cli`, `zankouria-branding`,
-  `zankouria-wallpapers`, `zankouria-kde-theme` (en KDE). En mínimo solo
-  `zankouria-base` y `zankouria-cli`.
-- `custom_commands`: un único aviso no destructivo que escribe
-  `/etc/zankouria/perfiles-pendientes.txt`; no instala nada, no toca repos y no
-  ejecuta perfiles.
+- `packages`: `zankouria-base`, `zankouria-cli`, `zankouria-profiles`,
+  `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`,
+  `plasma-nm`, `bluedevil` (en KDE). En mínimo solo `zankouria-base`,
+  `zankouria-cli`, `zankouria-profiles`.
+- `custom_commands`: un único script post-install versionado
+  (`post-install/apply-system-config.py`) que se ejecuta en el chroot destino:
+  sanea `/etc/pacman.conf`, escribe `/etc/zankouria/profile-selection.json`
+  (vacío), el aviso legado `/etc/zankouria/perfiles-pendientes.txt` y
+  `/etc/zankouria/repo-status.txt`. No instala perfiles, no ejecuta pacman, no
+  descarga nada.
 
 `zankouria-keyring` no se incluye: es un paquete solo de desarrollo, con
 `sha256sums=('SKIP')`, y la clave dev no está versionada en Git.
+
+### Microcódigo, firmware y hardware
+
+Archinstall 4.5 instala el **microcódigo de forma nativa** según la CPU del
+live: si no es una VM y la CPU es Intel (`GenuineIntel`) añade solo
+`intel-ucode`; si es AMD (`AuthenticAMD`) añade solo `amd-ucode`; en una VM
+(QEMU/KVM, etc.) **no instala ninguno** porque el microcódigo pertenece al
+host. El hook `microcode` de `mkinitcpio` empaqueta el microcódigo en el
+initramfs combinado; systemd-boot y GRUB no necesitan `initrd` separados. Los
+presets no listan `intel-ucode`/`amd-ucode` ni ambos.
+
+`linux-firmware` (meta por defecto de Archinstall) y los paquetes
+`networkmanager`, `wpa_supplicant`, `bluez`, `bluez-utils`, `plasma-nm`,
+`bluedevil` cubren el hardware base junto con `zankouria-base` (Agente 6); no
+se instalan drivers GPU propietarios ni add-ons GPU automáticamente. Los
+firmware opcionales extra de `linux-firmware` (p. ej. `qcom`, `marvell`) no se
+instalan por defecto.
 
 ## 3. Instalación desatendida (avanzada, no recomendada aún)
 
@@ -113,16 +166,16 @@ Archinstall 4.5 admite `--config` + `--creds` + `--silent`. Para un flujo
 desatendido necesitas:
 
 1. Un `disk_config` revisado. No hay ningún dispositivo real en los presets;
-   las plantillas de `installer/archinstall/disk-layouts/` usan
-   `/dev/CHANGE_ME` y `wipe: true`, y **borran el disco**. Sustituye
-   `/dev/CHANGE_ME` por el dispositivo correcto solo tras revisar el layout.
-2. Un archivo de credenciales basado en
-   `installer/archinstall/credentials.example.json`, con hashes yescrypt en
-   lugar de los placeholders. Genera hashes con
+   las plantillas de `disk-layouts/` usan `/dev/CHANGE_ME` y `wipe: true`, y
+   **borran el disco**. Sustituye `/dev/CHANGE_ME` por el dispositivo correcto
+   solo tras revisar el layout.
+2. Un archivo de credenciales basado en `credentials.example.json`, con hashes
+   yescrypt en lugar de los placeholders. Genera hashes con
    `mkpasswd -m yescrypt` (paquete `whois`) y guarda el archivo con permisos
    `600`; no lo subas a Git. También puedes usar la TUI para introducir las
    contraseñas, que es lo recomendado.
-3. Revisar que `[ -d /sys/firmware/efi ]` coincida con el preset (UEFI vs BIOS).
+3. Revisar que `[ -d /sys/firmware/efi ]` coincida con el preset (UEFI vs
+   BIOS).
 
 ```bash
 archinstall --config /ruta/config-revisado.json --creds /ruta/creds.json --silent
@@ -132,72 +185,123 @@ Advertencias:
 
 - `--silent` desactiva todas las confirmaciones. No lo uses con las plantillas
   de disco sin revisar el dispositivo y aceptar que se borra.
-- No uses `TrustAll` en repositorios; la política de Zankouria lo prohíbe.
+- No uses `TrustAll` ni debilites `SigLevel`; la política de Zankouria lo
+  prohíbe. El validador rechaza `TrustAll`, `--skipinteg` y repos de prueba.
 - No ejecutes particionado destructivo sobre discos con datos en pruebas.
 - La automatización QCOW2 con red desconectada (ZK-048) aún no existe.
 
 ## 4. Plantillas de disco (opcionales)
 
-`installer/archinstall/disk-layouts/` contiene dos fragmentos `disk_config`
-válidos para Archinstall 4.5:
+`disk-layouts/` contiene dos fragmentos `disk_config` válidos para Archinstall
+4.5:
 
-- `uefi-gpt-ext4.json`: ESP FAT32 de 1 GiB en `/boot` con flag `boot` + raíz
-  ext4 de 30 GiB.
-- `bios-mbr-ext4.json`: raíz ext4 de 30 GiB con flag `boot` (GRUB en MBR).
+- `uefi-gpt-ext4.json`: ESP FAT32 de 1 GiB en `/boot` con flags
+  `["esp", "boot"]` + raíz ext4 de 30 GiB. El flag `esp` es obligatorio en
+  Archinstall 4.5: `PartitionModification.is_efi()` exige
+  `PartitionFlag.ESP`; con solo `"boot"` (`PartitionFlag.BOOT`) la partición
+  se crea con tipo GPT EFI pero Archinstall no la detecta como ESP y falla al
+  instalar systemd-boot con `Could not detect EFI system partition`.
+- `bios-mbr-ext4.json`: raíz ext4 de 30 GiB con flag `boot` (sin `esp`) (GRUB
+  en MBR).
 
 Son plantillas **destructivas** (`wipe: true`) con dispositivo placeholder
 `/dev/CHANGE_ME`. Están pensadas para revisión, VM o automatización futura, no
 para copiarlas sin más a un equipo real. Ver
-`installer/archinstall/disk-layouts/README.md`.
+`/usr/share/zankouria/archinstall/disk-layouts/README.md`. No se ejecutó
+particionado real en las pruebas de este repositorio; las pruebas validan la
+geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor) y
+Agente 11 probó en QEMU UEFI un fixture con `flags: ["esp", "boot"]`. La
+plantilla corregida queda pendiente de revalidación UEFI al reconstruir la ISO
+(Agente 11); no se declara 0.1 instalable/finalizada.
 
-## 5. Primer arranque
+## 5. Primer arranque y repositorio del sistema instalado
 
 Tras reiniciar y entrar en KDE Plasma con tu usuario:
 
 ```bash
+zankouria profile list
+zankouria profile installed
 zankouria doctor
 zankouria repo status
 ```
 
-Comprueba SDDM con tema Zankouria, NetworkManager, PipeWire y el tema oscuro.
-Limitaciones conocidas de la integración actual:
+Comprueba SDDM con tema Zankouria, NetworkManager, Bluetooth, PipeWire y el
+tema oscuro. Comportamiento esperado del sistema instalado:
 
-- El `/etc/pacman.conf` live contiene `[zankouria] Server =
-  file:///opt/zankouria/repo/$arch`; Archinstall copia la configuración de
-  pacman del live al sistema instalado, pero esa ruta local no existe tras
-  reiniciar. La configuración del repositorio Zankouria de producción/keyring
-  en el sistema instalado sigue pendiente (ZK-030/ZK-031/ZK-032/ZK-047/ZK-048).
-- El primer arranque, SDDM y `zankouria doctor` en el sistema instalado no se
-  han probado end-to-end en este cambio.
-- `zankouria-keyring` de desarrollo no se instala.
+- `/etc/zankouria/profile-selection.json` existe con `schema_version: "1.0"`,
+  `kind: "zankouria.profile-selection"`, `status: "empty"`, `source:
+  "archinstall"`, `profiles: []` y `options.include_optional: false`. No hay
+  selección pendiente que ejecutar; el aviso legado
+  `/etc/zankouria/perfiles-pendientes.txt` es solo informativo.
+- `zankouria profile installed` (Agente 8) verifica paquetes reales con
+  `pacman -Qq`: muestra `Base` como instalada y los perfiles especializados
+  (Development, AI/ML, Data Engineering, Local LLM, Gaming, add-ons GPU) como
+  no instalados.
+- `zankouria profile list` descubre el catálogo instalado por
+  `zankouria-profiles` en `/usr/share/zankouria/profiles/`; no depende de Git
+  ni worktrees.
+
+### Repositorio y `pacman.conf` destino
+
+La ISO live usa un repo local `[zankouria]` con `file:///opt/zankouria/repo/$arch`
+para instalar los paquetes Zankouria durante `pacstrap`. Ese repo y su clave
+dev **no** deben quedar configurados en el sistema instalado. El script
+post-install retira la sección `[zankouria]` de `/etc/pacman.conf` del destino,
+exige `[options]`/`[core]`/`[extra]` con `Include = /etc/pacman.d/mirrorlist`,
+mirrorlist válido y `SigLevel` estricto (sin `TrustAll`/`Never`/firmas
+debilitadas), rechaza claves dev/`zankouria-keyring` y deja
+`/etc/zankouria/repo-status.txt`.
+
+- Los paquetes Zankouria instalados durante la instalación (`zankouria-base`,
+  `zankouria-cli`, `zankouria-profiles`, branding) permanecen instalados.
+- No hay repositorio Zankouria de producción en 0.1 (ZK-030/ZK-031): no se
+  inventa URL ni clave; el destino usa solo repos oficiales Arch. `zankouria
+  repo status` debe reportar el repo Zankouria ausente sin falsear estado.
+- Si el script de saneo detecta un `[zankouria]` remoto, repos inesperados o
+  mirrorlist inválido, falla cerrado y aborta la instalación; no deja el
+  sistema con una configuración contradictoria.
+
+Limitaciones conocidas actualmente:
+
+- El primer arranque real, SDDM y `zankouria doctor` en el sistema instalado
+  no se han probado end-to-end en este cambio (QEMU de Agente 11 pendiente).
+- La ruta gráfica alternativa Calamares está en integración; no se declara
+  lista ni equivalente hasta la prueba real desechable.
+- No hay firma/repositorio de producción; los perfiles que instalen paquetes
+  Zankouria nuevos necesitarán un repo firmado cuando exista.
 
 ## 6. Perfiles opcionales: qué instala la base y cómo elegir después
 
 La instalación base+KDE **no** instala Development, AI/ML, Data Engineering,
 Local LLM, Gaming ni add-ons de GPU. La base incluye:
 
-- Arch base (`base`, `sudo`, `linux`, `linux-firmware`, `mkinitcpio`),
-  NetworkManager, PipeWire, Bluetooth, fuentes y herramientas mínimas del
-  perfil Desktop de Archinstall (`nano`, `vim`, `openssh`, `htop`, `wget`,
-  `smartmontools`, `xdg-utils`).
-- KDE Plasma (`plasma-meta`), SDDM, zram `zstd`, `fstrim.timer`.
-- Paquetes Zankouria de identidad/marca (solo en KDE).
+- Arch base (`base`, `sudo`, `linux`, `linux-firmware`, `mkinitcpio`) y
+  microcódigo nativo de Archinstall según CPU (ninguno en VM).
+- KDE Plasma (`plasma-meta`), SDDM, zram `zstd`, `fstrim.timer`, PipeWire,
+  NetworkManager/`wpa_supplicant`/`plasma-nm`, Bluetooth/`bluez`/`bluez-utils`/
+  `bluedevil`.
+- Paquetes Zankouria: `zankouria-base`, `zankouria-cli`, `zankouria-profiles`,
+  `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`.
 
 Los perfiles opcionales se seleccionan **después de instalar**, ya en el
-sistema instalado, con la CLI `zankouria` (Agente 4) y el contrato común de
-perfiles v1.0 de `zankouria-packages` (Agente 1: `profiles/README.md`,
-`profiles/schema/profile.schema.json`, `profiles/validate_profiles.py`,
-`profiles/catalog/verified-packages.yaml`, manifiestos YAML
-`profiles/<id>/profile.yaml` y `profiles/addons/<id>/profile.yaml`). Este
-repositorio no duplica schema, IDs ni listas de paquetes, y no activa perfiles
-automáticamente. El aviso `/etc/zankouria/perfiles-pendientes.txt` recuerda el
-flujo:
+sistema instalado, con la CLI `zankouria` (Agente 8) y el contrato común de
+perfiles v1.0 de `zankouria-packages` (Agente 1/7: catálogo en
+`/usr/share/zankouria/profiles/`, `validate_profiles.py`, manifiestos YAML y
+catálogo verificado). Este repositorio no duplica schema, IDs ni listas de
+paquetes y no activa perfiles automáticamente.
 
 ```bash
 zankouria profile list              # IDs, descripción, requisitos y licencias
-zankouria profile show <id>         # vista previa: paquetes, repos, multilib, espacio, Mixed/Proprietary
-zankouria profile apply <id>        # pide confirmación explícita antes de cambiar nada
+zankouria profile show <id>         # vista previa sin cambios
+zankouria profile check <id>        # compatibilidad hardware/repos
+zankouria profile plan <id>         # plan completo: paquetes, roles, excluidos, licencias, tamaño
+zankouria profile install <id>      # pide plan, consentimiento y confirmación explícita
+zankouria profile installed         # estado real verificado con pacman
 ```
+
+`zankouria profile apply <id>` es un alias legado de `install` (deprecado); la
+documentación y los presets usan `install`. Ningún instalador llama a
+`profile apply`/`install` automáticamente.
 
 IDs del contrato v1.0:
 
@@ -209,36 +313,36 @@ IDs del contrato v1.0:
   `driver_auto_install: false`): `amd-gpu-compute`, `nvidia-gpu-compute`,
   `intel-gpu-compute`.
 
-Contrato de integración esperado con Agente 4 (la fuente de verdad de
-composición es `python3 profiles/validate_profiles.py resolve --profile ID
-[--profile ID ...] --json` en `zankouria-packages`):
+Contrato de integración esperado con Agente 8 (la fuente de verdad de
+composición es `python3 /usr/share/zankouria/profiles/validate_profiles.py
+resolve --profile ID [--profile ID ...] --json` en `zankouria-packages`):
 
-- `profile list` debe listar los perfiles disponibles con ID estable, nombre,
-  `kind`, tamaño aproximado, requisitos de hardware, si requiere `multilib` y
-  si incluye componentes Mixed/Proprietary.
-- `profile show <id>` debe previsualizar el resultado de `resolve` sin
-  modificar el sistema: `packages` por rol, `pacman_packages`,
-  `upstream_packages`, `warnings`, `hardware_requirements`,
-  `license_summary` y `requires_explicit_consent`.
-- `profile apply <id>` debe mostrar la vista previa y exigir confirmación
-  explícita; un modo no interactivo solo puede existir con una bandera
-  explícita (`--yes`) que el instalador nunca pasa automáticamente. Si el
-  resultado incluye `Mixed`/`Proprietary` o `requires_explicit_consent: true`,
-  debe mostrar el inventario no libre y pedir consentimiento explícito.
-- Un ID desconocido (`UNKNOWN_PROFILE`), un conflicto (`PROFILE_CONFLICT`),
-  arquitectura incompatible (`ARCHITECTURE_INCOMPATIBLE`), dependencia
+- `profile list` lista perfiles disponibles con ID estable, nombre, `kind`,
+  tamaño aproximado, requisitos de hardware, si requiere `multilib` y si
+  incluye componentes Mixed/Proprietary.
+- `profile show <id>` y `profile plan <id>` son solo lectura: muestran
+  `packages` por rol, `pacman_packages`, `upstream_packages`, `warnings`,
+  `hardware_requirements`, `license_summary`, `requires_explicit_consent`,
+  excluidos/opcionales y tamaño estimado.
+- `profile install <id>` revalida catálogo/manifiestos/plan, muestra los
+  paquetes y el impacto, pide confirmación explícita (default No) y
+  consentimiento específico si hay `Mixed`/`Proprietary`
+  (`requires_explicit_consent: true`). Un ID desconocido (`UNKNOWN_PROFILE`),
+  conflicto (`PROFILE_CONFLICT`), arquitectura incompatible, dependencia
   inexistente/ciclo, paquete no verificado (`PACKAGE_NOT_VERIFIED`) o
-  `license_class: Unknown` deben fallar cerrado y sin cambios parciales.
-- `source: multilib` requiere advertencia explícita y que el usuario habilite
-  `[multilib]` en `pacman.conf`; `source: upstream` (wheels/venv) no se instala
-  automáticamente por el instalador 0.1; AUR no es admisible en perfiles
-  activos.
-- Los add-ons GPU no instalan drivers automáticamente
-  (`driver_auto_install: false`) ni se auto-seleccionan por detección de GPU.
+  licencia `Unknown` falla cerrado sin cambios parciales.
+- `profile installed` compara registro y paquetes reales (`pacman -Qq`): si se
+  desinstala un paquete manualmente debe mostrar `partially_installed` o
+  `inconsistent` con faltantes, nunca un falso positivo.
+- `profile plan` no modifica `pacman.conf`, no descarga, no usa root. `source:
+  multilib` requiere advertencia y habilitación manual explícita de
+  `[multilib]`; `source: upstream` (wheels/venv) no se instala con pacman en
+  0.1; AUR no es admisible en perfiles activos; add-ons GPU nunca se
+  auto-seleccionan por detectar hardware.
 - Ningún perfil se instala en segundo plano, como hook automático ni durante
   `archinstall`.
 
-Familias de perfiles previstas y lo que el usuario debe entender:
+Familias de perfiles y lo que el usuario debe entender:
 
 | ID | Qué añade (según catálogo verificado) | Requisitos/notas |
 |---|---|---|
@@ -251,32 +355,44 @@ Familias de perfiles previstas y lo que el usuario debe entender:
 | `nvidia-gpu-compute` | add-on CUDA/NVIDIA oficial | `requires_explicit_consent: true`; `nvidia-open-dkms` Mixed, `nvidia-utils`/CUDA/cuDNN Proprietary; inventario y confirmación explícita; sin driver automático |
 | `intel-gpu-compute` | add-on oneAPI/Level Zero para Intel | GPU Intel compatible; sin driver automático |
 
-Reglas de licencia y seguridad que la CLI y la documentación del catálogo deben
-mantener:
+Reglas de licencia y seguridad:
 
 - La base es FOSS-only: no incluye driver NVIDIA con userspace propietario,
-  CUDA, firmware propietario opcional ni componentes `Mixed`/`Proprietary`.
+  CUDA ni componentes `Mixed`/`Proprietary`.
 - `multilib` no se habilita en la base; solo un perfil que lo declare (por
-  ejemplo Gaming) puede proponerlo, mostrando el cambio antes de aplicarlo.
+  ejemplo Gaming) puede proponerlo mostrando el cambio antes de aplicarlo.
 - Cualquier componente Mixed/Proprietary requiere inventario y confirmación
-  explícita; nunca instalación silenciosa.
+  explícita; nunca instalación silenciosa. No se usa `--skipinteg` ni se
+  desactivan firmas.
 - Los modelos de IA y datasets no viajan en la ISO ni se descargan solos.
-- La selección de perfiles no debe activar configuraciones destructivas.
+- La selección de perfiles no debe activar configuraciones destructivas; no se
+  afirma reversibilidad automática sin mecanismo real.
 
 ## 7. Solución de problemas
 
 - **`archinstall --version` no es 4.5**: la configuración está validada contra
-  4.5; no uses otra versión sin revisar el formato (el esquema cambia entre
-  versiones).
+  4.5; no uses otra versión sin revisar el formato.
 - **UEFI con preset BIOS o viceversa**: Archinstall rechaza bootloaders
   UEFI-only en BIOS o falta la ESP; arranca de nuevo con el preset correcto.
-- **Fallo al instalar paquetes `zankouria-*`**: el live debe tener el
-  repositorio local Zankouria y la clave dev firmada en el keyring live; en una
-  ISO Arch genérica esos paquetes no existen.
+- **`Could not detect EFI system partition` en UEFI**: revisa que la partición
+  `/boot` del layout tenga flags `["esp", "boot"]`; `["boot"]` solo no basta
+  porque Archinstall 4.5 detecta ESP por `PartitionFlag.ESP` (`esp`). No uses
+  layouts modificados manualmente sin `esp`.
+- **Fallo al instalar paquetes `zankouria-*`**: el live debe tener el repo
+  local Zankouria firmado con los paquetes (`zankouria-profiles` incluido) y
+  la clave pública en el keyring live; una ISO Arch genérica no los tiene.
+- **Fallo del post-install (`ERROR[...]`)**: el script falla cerrado si el
+  `pacman.conf` destino tiene un `[zankouria]` no local, repos inesperados,
+  mirrorlist inválido, `SigLevel` debilitado, clave dev o falta de paquetes
+  Zankouria. Revisa el mensaje y el log de Archinstall; no continuar con una
+  configuración de repos dudosa.
 - **Pantalla de login sin tema**: comprueba que `zankouria-branding` se
   instaló y que el greeter es `sddm` (no `plasma-login-manager`).
-- **Repositorio Zankouria tras reiniciar**: ver limitación conocida en la
-  sección 5.
+- **Repositorio Zankouria tras reiniciar**: es esperado que no exista
+  `[zankouria]` en el sistema instalado hasta que haya repo de producción
+  firmado (ZK-030/ZK-031). Consulta `/etc/zankouria/repo-status.txt` y
+  `zankouria repo status`; no añadas un `file:///opt/zankouria` a mano.
 
-Para el detalle técnico, formato de configuración y validación, consulta
+Para el detalle técnico, formato de configuración, comportamiento verificado
+de Archinstall 4.5, microcódigo y validación, consulta
 [ARCHINSTALL.md](ARCHINSTALL.md).

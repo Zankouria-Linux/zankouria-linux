@@ -9,6 +9,7 @@
           "btrfs": [],
           "dev_path": null,
           "flags": [
+            "esp",
             "boot"
           ],
           "fs_type": "fat32",
