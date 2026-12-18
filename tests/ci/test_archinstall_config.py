@@ -252,6 +252,10 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "zankouria-kde-theme",
             "plasma-nm",
             "bluedevil",
+            "dolphin",
+            "kate",
+            "konsole",
+            "ark",
         }
         expected_minimal = {"zankouria-base", "zankouria-cli", "zankouria-profiles"}
         for flow in ("uefi", "bios"):
@@ -522,16 +526,22 @@ class ArchinstallNegativeTests(unittest.TestCase):
         bad["packages"].remove("zankouria-profiles")
         with self.assertRaises(V.ValidationError):
             V.validate_preset(bad)
-        bad = copy.deepcopy(self.minimal)
-        bad["packages"].append("plasma-nm")
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "presets").mkdir()
-            (root / "layouts").mkdir()
-            shutil.copy(LAYOUTS / "uefi-gpt-ext4.json", root / "layouts/uefi-gpt-ext4.json")
-            (root / "presets/zankouria-minimal-uefi.json").write_text(json.dumps(bad), encoding="utf-8")
+        for extra in ("plasma-nm", "dolphin"):
+            bad = copy.deepcopy(self.minimal)
+            bad["packages"].append(extra)
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "presets").mkdir()
+                (root / "layouts").mkdir()
+                shutil.copy(LAYOUTS / "uefi-gpt-ext4.json", root / "layouts/uefi-gpt-ext4.json")
+                (root / "presets/zankouria-minimal-uefi.json").write_text(json.dumps(bad), encoding="utf-8")
+                with self.assertRaises(V.ValidationError):
+                    V.validate_repository(root / "presets", root / "layouts", CREDS)
+        for app in ("dolphin", "kate", "konsole", "ark"):
+            bad = copy.deepcopy(self.kde)
+            bad["packages"].remove(app)
             with self.assertRaises(V.ValidationError):
-                V.validate_repository(root / "presets", root / "layouts", CREDS)
+                V.validate_preset(bad)
 
     def test_microcode_must_not_be_listed_in_presets(self) -> None:
         for package in ("intel-ucode", "amd-ucode"):

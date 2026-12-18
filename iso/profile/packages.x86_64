@@ -47,6 +47,16 @@ xdg-desktop-portal-kde
 noto-fonts
 ttf-dejavu
 mesa
+xf86-video-amdgpu
+xf86-video-ati
+xf86-video-nouveau
+libva-intel-driver
+intel-media-driver
+vpl-gpu-rt
+libvpl
+vulkan-radeon
+vulkan-intel
+vulkan-nouveau
 grub
 syslinux
 efibootmgr
