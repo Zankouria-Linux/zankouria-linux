@@ -254,10 +254,38 @@ class LauncherCompositionTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, customize.lower(), forbidden)
 
+    def _assert_tracked_executable(self, path: Path) -> None:
+        """Ejecutable real y registrado 100755 en Git sin depender del umask.
+
+        El checkout de GitHub Actions con umask 002 deja los archivos 0775
+        (el modo Git sigue siendo 100755). Se exige archivo regular, no
+        symlink, bit de ejecución del propietario y modo 100755 en el índice
+        Git cuando .git y git están disponibles; nunca una máscara exacta del
+        checkout.
+        """
+        self.assertTrue(path.is_file(), path)
+        self.assertFalse(path.is_symlink(), path)
+        self.assertTrue(
+            path.stat().st_mode & stat.S_IXUSR,
+            f"{path} sin bit de ejecución del propietario",
+        )
+        if (ROOT / ".git").exists() and shutil.which("git") is not None:
+            rel = path.relative_to(ROOT).as_posix()
+            listing = subprocess.run(
+                ["git", "-C", str(ROOT), "ls-files", "-s", "--", rel],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(listing.returncode, 0, f"git ls-files falló para {rel}: {listing.stderr}")
+            entries = [line for line in listing.stdout.splitlines() if line.strip()]
+            self.assertEqual(len(entries), 1, f"entrada Git única esperada para {rel}: {entries}")
+            git_mode = entries[0].split(None, 1)[0]
+            self.assertEqual(git_mode, "100755", f"modo Git esperado 100755 para {rel}: {git_mode}")
+
     def test_launcher_scripts_are_valid_shell_and_interactive(self) -> None:
         for script in (LAUNCHER_CALAMARES, LAUNCHER_ARCHINSTALL, SANITIZER):
-            self.assertTrue(script.is_file(), script)
-            self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o755, script)
+            self._assert_tracked_executable(script)
             result = subprocess.run(
                 ["/bin/sh", "-n", str(script)],
                 capture_output=True,
