@@ -1,8 +1,11 @@
 # Auditoría de calidad y accesibilidad
 
-Fecha: 2026-12-14. Rama: `feature/zankouria-rebrand`.
+Fecha: 2026-12-14. Actualizado: 2026-12-17 (paleta canónica Zankou). Rama de origen:
+`feature/zankouria-rebrand`.
 Fuentes: grafo de código del proyecto, inspección de archivos, pruebas unitarias y
-verificación de contraste WCAG.
+verificación de contraste WCAG; paleta y ratios en
+`zankouria-branding/branding/palette.md` y
+`zankouria-branding/docs/ZANKOU_DESIGN_SYSTEM.md`.
 
 ## Alcance
 
@@ -16,7 +19,7 @@ verificación de contraste WCAG.
 
 | # | Área | Hallazgo | Corrección |
 |---|---|---|---|
-| 1 | Accesibilidad | El foco usaba carmesí sobre obsidiana (2.85:1), por debajo de 3:1 para UI | Foco a amatista (4.03:1) en el esquema oscuro |
+| 1 | Accesibilidad | El foco usaba Crimson sobre Night Ink (2.78:1), por debajo de 3:1 para UI | Foco a Lavender Mist `#B6A6D0` (8.21:1 sobre Night Ink, 6.49:1 sobre Raised Plum) en el esquema oscuro |
 | 2 | UI | La geometría del wallpaper ocupaba la zona de iconos del escritorio | Paneles desplazados a la mitad derecha; izquierda despejada |
 | 3 | Código | `gpu_devices` deduplicaba por vendor/device y perdía GPU idénticas | Se conserva una entrada por tarjeta (`card0`, `card1`) |
 | 4 | Código | `parse_pacman_conf` trataba `[options]` como repositorio | Se ignora la sección de opciones |
@@ -31,16 +34,25 @@ verificación de contraste WCAG.
 | 13 | UI | Las apps Qt quedaban en Breeze claro porque `plasma-apply-lookandfeel` revertía el esquema | Paleta completa en `/etc/skel/.config/kdeglobals`; autostart aplica color, estilo y wallpaper sin lookandfeel |
 
 
-## Contraste verificado
+## Contraste verificado (paleta canónica Zankou)
 
 | Combinación | Ratio | Resultado |
 |---|---|---|
-| Silver / Obsidian | 12.93:1 | AA y AAA |
-| Lavender / Obsidian | 8.33:1 | AA y AAA |
-| Rose / Obsidian | 5.64:1 | AA |
-| White / Crimson | 6.51:1 | AA |
-| Graphite / Ivory | 11.84:1 | AA y AAA |
-| Crimson / Ivory | 5.61:1 | AA |
+| Pearl / Night Ink | 15.47:1 | AA y AAA |
+| Pearl / Obsidian Plum | 13.88:1 | AA y AAA |
+| Silver Mist / Night Ink | 9.21:1 | AA y AAA |
+| Silver Mist / Raised Plum | 7.28:1 | AA y AAA |
+| Lavender Mist / Night Ink | 8.21:1 | AA y AAA |
+| Blossom / Night Ink | 9.15:1 | AA y AAA |
+| White / Crimson | 6.64:1 | AA |
+| Pearl / Crimson | 5.57:1 | AA |
+| Primary Text / Light Canvas | 14.75:1 | AA y AAA |
+| Secondary Text / Light Canvas | 5.92:1 | AA |
+| Primary Accent / Light Canvas | 5.93:1 | AA |
+| Crimson / Night Ink | 2.78:1 | Prohibido como texto; solo relleno |
+
+La tabla completa de tokens y ratios se mantiene en la fuente única
+`zankouria-branding/branding/palette.md`; no se usa amarillo ni dorado como acento.
 
 ## Pendiente de verificación real
 

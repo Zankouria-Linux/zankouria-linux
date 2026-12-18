@@ -7,12 +7,12 @@ herramientas, documentación, recursos gráficos, modelos y datasets.
 
 ## Clases de licencia
 
-| Clase | Definición | Perfil `foss-only` |
+| Clase | Definición | Admisión en perfiles |
 |---|---|---|
-| `Verified FOSS` | Licencia aprobada por OSI en el paquete y en todo su cierre obligatorio | Permitido |
-| `Verified Proprietary` | Licencia propia no libre, verificada y documentada | Bloqueado |
-| `Mixed` | Licencia propia libre, con dependencia obligatoria no libre | Bloqueado |
-| `Unknown` | Licencia no determinada o metadatos insuficientes | Bloqueado |
+| `FOSS` (`Verified FOSS`) | Licencia aprobada por OSI en el paquete y en todo su cierre obligatorio | Permitido |
+| `Proprietary` (`Verified Proprietary`) | Licencia propia no libre, verificada y documentada | Bloqueado salvo add-on explícito con inventario y consentimiento |
+| `Mixed` | Licencia propia libre, con dependencia obligatoria no libre | Bloqueado salvo add-on/perfil explícito con inventario y consentimiento |
+| `Unknown` | Licencia no determinada o metadatos insuficientes | Bloqueado siempre |
 | `Rejected` | Licencia incompatible, redistribución prohibida o sin permiso demostrable | Bloqueado |
 
 ## Regla recursiva de cierre
@@ -60,23 +60,46 @@ Los módulos de kernel abiertos no convierten el driver NVIDIA completo en softw
 userspace, el firmware GSP y el toolkit tienen licencias propias. Ver
 [NVIDIA_SUPPORT.md](NVIDIA_SUPPORT.md) y [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md).
 
-## Perfiles de instalación
+## Perfiles de instalación y consentimiento
 
-| Perfil | Comportamiento |
-|---|---|
-| `foss-only` | Bloquea `Mixed`, `Verified Proprietary`, `Unknown` y `Rejected`; no instala driver NVIDIA oficial |
-| `nvidia-official` | Muestra inventario no libre, exige confirmación registrada y permite driver y compute NVIDIA |
+El contrato operativo de perfiles v1.0 (`zankouria-packages/profiles/README.md`,
+`profiles/docs/CATALOG.md`) materializa la política en datos verificados:
+
+- **Base** (`profiles/base/profile.yaml`, `default_enabled: true`): sistema mínimo
+  FOSS; no incluye `Mixed`/`Proprietary`/`Unknown` ni drivers GPU. La capa de
+  instalación/escritorio añade KDE Plasma, branding, red/Bluetooth y firmware como
+  partners de hardware explícitos.
+- **Perfiles de dominio opcionales** (`development`, `ai-ml`, `data-engineering`,
+  `local-llm`, `gaming`; todos `default_enabled: false`): usan solo paquetes del
+  catálogo verificado; si incluyen `Mixed`/`Proprietary` lo declaran en
+  `warnings` y `requires_explicit_consent`.
+- **Add-ons GPU separados** (`amd-gpu-compute`, `nvidia-gpu-compute`,
+  `intel-gpu-compute`; `kind: gpu-compute`, `default_enabled: false`,
+  `driver_auto_install: false`): nunca se auto-seleccionan por detectar hardware.
+  `nvidia-gpu-compute` declara `Mixed`/`Proprietary` y exige consentimiento
+  explícito; no se presenta como FOSS por usar módulos de kernel abiertos.
+- La CLI `zankouria` muestra el inventario no libre en `profile check`/`plan`,
+  exige confirmación explícita en `profile install` (prompts o
+  `--accept-mixed`/`--accept-proprietary`) y no instala nada en silencio. Los
+  nombres históricos `foss-only`/`nvidia-official` de ADR-0010 se corresponden
+  con esta separación Base FOSS + add-on NVIDIA con consentimiento.
+- El catálogo verificado (`profiles/catalog/verified-packages.yaml`) solo admite
+  paquetes reales de repos oficiales Arch (`core`/`extra`/`multilib`) o Zankouria
+  (`zankouria`); AUR no se admite en perfiles activos y `Unknown` falla cerrado.
+  `upstream` queda reservado a propuestas recomendadas/opcionales futuras, nunca
+  `required`.
 
 No existe instalación que instale componentes propietarios en silencio.
 
 ## Excepción de firmware
 
 `linux-firmware` y los firmware de GPU son binarios redistribuibles sin código fuente
-modificable. Zankouria los consume del upstream de Arch y los declara como **excepción de firmware**
-en el inventario: no son FOSS, no se presentan como tales y su ausencia se documenta como
-causa de hardware no funcional. El perfil `foss-only` los incluye solo si el usuario acepta la
-excepción explícitamente; el perfil por defecto los requiere para que WiFi, Bluetooth y GPU
-funcionen.
+modificable. Zankouria los consume del upstream de Arch y los declara como **excepción de
+firmware** en el inventario: no son FOSS, no se presentan como tales y su ausencia se documenta
+como causa de hardware no funcional. La instalación Base de escritorio los incluye (vía
+`zankouria-base` y la ruta de instalador) para que WiFi, Bluetooth y GPU funcionen; el perfil
+Base ligero no los declara como paquetes FOSS y cualquier add-on/entorno que los requiera debe
+mostrar la excepción. No se instalan drivers GPU propietarios automáticamente.
 
 ## Modelos y datasets
 
@@ -90,6 +113,10 @@ ISO; se documentan en el catálogo del proyecto con licencia, procedencia, hash 
 - Un paquete `Unknown` o `Rejected` no se publica.
 - Un cambio de licencia upstream se detecta en la auditoría de release y bloquea la promoción
   hasta revisión.
-- La documentación de cada perfil publica su inventario no libre.
+- La documentación de cada perfil publica su inventario no libre; la matriz humana y
+  evidencia de fuentes está en `zankouria-packages/profiles/docs/CATALOG.md`.
+- El catálogo verificado y el validador central viven en
+  `zankouria-packages/profiles/` y se instalan en `/usr/share/zankouria/profiles/`
+  mediante `zankouria-profiles`; la CLI no duplica reglas.
 - Ver [LICENSE_POLICY.md](LICENSE_POLICY.md) para el procedimiento de auditoría y
   [PACKAGE_POLICY.md](PACKAGE_POLICY.md) para la admisión de paquetes.

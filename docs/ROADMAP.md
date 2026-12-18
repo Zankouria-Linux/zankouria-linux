@@ -5,7 +5,7 @@
 | Fase | Alcance | Dependencias | Riesgo principal |
 |---|---|---|---|
 | 0 | Documentación fundacional | N/A | Inconsistencias entre documentos |
-| 0.1 | Base, branding, repo y keyring firmados, CLI, KDE, ISO BIOS/UEFI reproducible, instalación con `archinstall` | ADR-0001, ADR-0002, ADR-0017 | `mkarchiso`, `archinstall` y firma de producción; Calamares fuera de 0.1 |
+| 0.1 | Base, branding, repo y keyring firmados, CLI, KDE, ISO BIOS/UEFI reproducible, instalación con Archinstall 4.5 (referencia) y Calamares 3.4.3 (experimental) | ADR-0001, ADR-0002, ADR-0017 | `mkarchiso`, Archinstall, Calamares experimental y firma de producción; 0.1 no está finalizada |
 | 0.2 | Workstation de desarrollo | 0.1 | Toolchain reproducibles |
 | 0.3 | AI/ML CPU | 0.2 | Wheels y ABI de Python |
 | 0.4 | GPU AMD/Intel/NVIDIA | 0.3 | Hardware físico ausente |
@@ -22,7 +22,7 @@ Entregables:
 3. `zankouria-keyring`: clave pública y rotación documentada.
 4. Repositorio binario firmado `core` + `system`.
 5. CLI `zankouria`: `doctor`, `gpu info`, `repo status`.
-6. Perfil `mkarchiso` con `archinstall` como instalador de referencia (Calamares queda experimental y fuera de 0.1).
+6. Perfil `mkarchiso` con Archinstall 4.5 como ruta de referencia y Calamares 3.4.3 como ruta gráfica experimental integrada (`zankouria-calamares` 3.4.3-1 y `zankouria-calamares-config`).
 7. ISO UEFI/BIOS reproducible.
 8. Pruebas en QEMU: arranque, instalación offline, primer boot.
 
@@ -34,7 +34,8 @@ Criterios de aceptación:
 - Firma verificada; SBOM de los paquetes propios.
 - `zankouria doctor` sin errores en el sistema instalado.
 
-No incluye: NVIDIA, ROCm, gaming, kernel propio ni Calamares (fuera de 0.1 según ADR-0017). La
+No incluye: NVIDIA, ROCm, gaming ni kernel propio. Calamares se integra como ruta experimental
+sin modificar ADR-0017; el alcance formal de 0.1 no se declara completado ni finalizado. La
 infraestructura mínima de snapshots/repositorio firmado sí forma parte de M2 y de los criterios
 de 0.1.
 
@@ -102,15 +103,17 @@ M2/0.1. Las siguientes decisiones quedan pendientes de medición o revisión má
 
 ## Próximo milestone inmediato
 
-Estado tras PR #2: ISO corregida con BIOS/UEFI live validados en QEMU y T480s probado; Gates 0-3
-aprobados históricamente con evidencia formal detallada pendiente de conservar/verificar; ZK-001
-y ZK-006 `PARTIAL`. Siguiente bloque: cierre de evidencia y contrato de artefactos ZK-007 →
-build en chroot limpio ZK-020 (orquestación primaria en `zankouria-linux`, con PKGBUILDs y
-validación de `zankouria-packages` y `zankouria-branding`) → CI de paquetes ZK-021 → claves de
-producción ZK-030; después instalación offline con `archinstall` (ZK-048/ZK-010) y matriz de
-sistema instalado/filesystems ZK-049 en M4. La infraestructura mínima de snapshots ZK-032 está
-en alcance de M2/0.1, pero no hay snapshots medidos/publicados. Sin paquetes NVIDIA y sin ISO
-pública firmada/reproducible hasta completar las pruebas.
+Estado de referencia verificado el 2026-12-17: `zankouria-linux` `4af948d2`, `zankouria-packages`
+`5ea69455` y `zankouria-branding` `cdc6cde3` (fijados en `dependencies.lock`). La ISO
+experimental integra KDE Plasma, Archinstall 4.5 y Calamares 3.4.3 experimental; la CLI
+`zankouria` cubre `welcome`, `profile list/show/check/plan/install/installed`, `doctor`,
+`system info`, `gpu info` y `repo status`, y el catálogo/perfiles viven instalados en
+`/usr/share/zankouria/profiles/`. Gates 0-3 siguen aprobados históricamente con evidencia
+formal detallada pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen
+`PARTIAL`. Siguiente bloque: cerrar evidencia formal y contrato de artefactos ZK-007, claves y
+repo de producción ZK-030/ZK-031/ZK-032/ZK-034, instalación offline y primer arranque en QEMU
+con ambos instaladores (ZK-048/ZK-010/ZK-049), y validación física acotada. 0.1 no se declara
+finalizada ni instalable validada; no hay ISO pública firmada/reproducible.
 
 ## Referencias
 

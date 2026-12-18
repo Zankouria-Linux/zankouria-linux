@@ -1,9 +1,9 @@
 # Grafo de dependencias
 
-Estado reconciliado tras el merge del PR #2 (`main` en `7091227`):
+Estado de referencia verificado el 2026-12-17:
 
-- Los tres repositorios están publicados y `dependencies.lock` fija packages (`de681ebb`) y
-  branding (`c91df2d7`).
+- Los tres repositorios están publicados; `zankouria-linux` `main` `4af948d2` y
+  `dependencies.lock` fija packages (`5ea69455`) y branding (`cdc6cde3`).
 - Gate 0 quedó verificado; Gate 1 y Gate 2 fueron aprobados históricamente; Gate 3 fue aprobado
   técnicamente con observaciones documentadas. La evidencia formal detallada está pendiente de
   conservar/verificar (ver [MILESTONES.md](MILESTONES.md)).

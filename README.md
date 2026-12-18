@@ -1,12 +1,12 @@
 # Zankouria Linux
 
-Distribución Linux en desarrollo, basada en Arch Linux, especializada en desarrollo de
-Inteligencia Artificial y Machine Learning, con entorno profesional de ingeniería de
-software, productividad y gaming.
+Distribución Linux en desarrollo, basada en Arch Linux, orientada a Inteligencia Artificial y
+Machine Learning, Data Engineering, Local LLM, desarrollo de software, gaming y productividad.
 
 **Estado: alfa interno arrancable en BIOS y UEFI (QEMU y validación física acotada en un
-ThinkPad T480s). Existe una ISO de referencia no publicada, tres repositorios públicos y una
-base técnica inicial; no hay versión instalable validada ni hardware certificado.**
+ThinkPad T480s). Existe una ISO experimental de referencia no publicada, tres repositorios
+públicos y una base técnica inicial; no hay versión instalable validada, release firmada ni
+hardware certificado. 0.1 no está finalizada.**
 
 ## Qué es Zankouria
 
@@ -20,25 +20,31 @@ licencias, instalador, herramientas de diagnóstico y una política FOSS auditab
 
 ## Especialización
 
-1. AI/ML: Python, PyTorch, JAX, frameworks de LLM, inferencia y serving.
-2. Desarrollo: C/C++, Rust, Go, Java, contenedores, bases de datos, depuración.
-3. Productividad: KDE Plasma en Wayland, aplicaciones de escritorio.
-4. Gaming: Mesa, Vulkan, Wine, DXVK, VKD3D-Proton, Gamescope, MangoHud, GameMode.
+1. AI/ML: Python, PyTorch/TensorFlow en CPU, Jupyter, frameworks y servicios locales.
+2. Data Engineering: datos locales, SQL, procesamiento y análisis reproducible.
+3. Local LLM: inferencia local con paquetes oficiales, sin modelos incluidos ni descargas
+   silenciosas; API solo en localhost por defecto.
+4. Desarrollo: C/C++, Rust, Go, Java, contenedores, bases de datos, depuración.
+5. Productividad y gaming: KDE Plasma en Wayland, herramientas de escritorio y
+   compatibilidad Gaming FOSS-first.
 
 El soporte de hardware es por niveles de evidencia. "Disponible en un repositorio" no
 significa "soportado": ver [PLATFORM_MATRIX.md](docs/PLATFORM_MATRIX.md).
 
 ## Política FOSS
 
-El núcleo de Zankouria es software libre. La integración oficial de NVIDIA incluye componentes
-propietarios y se declara como tal, con inventario y consentimiento explícito. Existen dos
-perfiles de instalación:
+El núcleo de Zankouria es software libre. El contrato de perfiles v1.0 separa un perfil
+**Base** FOSS (`default_enabled: true`, sin drivers GPU ni componentes Mixed/Proprietary), cinco
+perfiles de dominio opcionales (`development`, `ai-ml`, `data-engineering`, `local-llm`,
+`gaming`) y add-ons GPU separados (`amd-gpu-compute`, `nvidia-gpu-compute`,
+`intel-gpu-compute`; `default_enabled: false`, `driver_auto_install: false`). Los paquetes
+`Mixed`/`Proprietary` se declaran en el catálogo verificado y exigen inventario y consentimiento
+explícito en la CLI (`zankouria profile plan/install`), nunca instalación silenciosa. AUR no se
+admite en perfiles activos.
 
-- `foss-only`: solo componentes con licencia libre verificada.
-- `nvidia-official`: añade driver, userspace y compute de NVIDIA, con divulgación previa.
-
-No se presenta el driver NVIDIA como software libre por usar módulos de kernel abiertos.
-Ver [FOSS_POLICY.md](docs/FOSS_POLICY.md) y [LICENSE_POLICY.md](docs/LICENSE_POLICY.md).
+La integración de NVIDIA incluye componentes propietarios y se declara como tal, con inventario
+y consentimiento explícito; no se presenta como software libre por usar módulos de kernel
+abiertos. Ver [FOSS_POLICY.md](docs/FOSS_POLICY.md) y [LICENSE_POLICY.md](docs/LICENSE_POLICY.md).
 
 ## Arquitectura
 
@@ -62,23 +68,26 @@ El código vive en tres repositorios públicos:
 | Repo | Contenido |
 |---|---|
 | [zankouria-linux](https://github.com/Zankouria-Linux/zankouria-linux) | Documentación, ISO, scripts de build y CI |
-| [zankouria-packages](https://github.com/Zankouria-Linux/zankouria-packages) | PKGBUILDs propios, CLI y pruebas unitarias |
-| [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) | Identidad visual, tema KDE y wallpapers |
+| [zankouria-packages](https://github.com/Zankouria-Linux/zankouria-packages) | PKGBUILDs propios, CLI, perfiles, configuración Calamares y pruebas |
+| [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) | Identidad visual, tema KDE, wallpapers, branding de SDDM/Calamares |
 
-`dependencies.lock` fija el commit exacto de packages y branding que consume el build.
+`dependencies.lock` fija el commit exacto de packages (`5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`)
+y branding (`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`) que consume el build; el estado de
+referencia del ciclo es `zankouria-linux` `4af948d2ac3707b22f6fcf77cd6b533b84a6f559`.
 
 ## Implementación (0.1-alpha)
 
 | Componente | Estado |
 |---|---|
 | Estructura, Makefile y validación | Implementado |
-| `zankouria-base` (identidad, branding) | Paquete construido e instalado en live |
-| `zankouria-cli` (doctor, gpu, repo) | Paquete construido y probado (27 tests) |
+| `zankouria-base` (identidad, hardware base, defaults) | Paquete 0.1.0-2 con dependencias `networkmanager`, `wpa_supplicant`, `bluez`, `bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware` y helpers de microcódigo; construido e instalado en live |
+| `zankouria-cli` | Paquete con `welcome`, `profile list/show/check/plan/install/installed` (alias temporal `profile apply`), `doctor`, `system info`, `gpu info`, `repo status`; depende de `python`, `python-yaml`, `zankouria-profiles` y `kdialog`; instala autostart de Welcome y `/etc/xdg/plasma-welcomerc` |
+| `zankouria-profiles` | Paquete de datos: catálogo verificado, manifiestos, schema y validador/resolutor central en `/usr/share/zankouria/profiles/` |
 | Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
-| Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura |
-| Perfil mkarchiso + KDE + archinstall | ISO corregida construida; BIOS/UEFI QEMU y T480s físico validados; instalación con `archinstall` pendiente |
-| Calamares | Integración live preparada (paquete `zankouria-calamares` + `zankouria-calamares-config`, menú Install Zankouria; `kdialog` explícito en la ISO para Welcome en destino Calamares y vía `zankouria-cli` en Archinstall); instalación real en QEMU pendiente |
-| ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso`; BIOS/UEFI QEMU PASS documentado; sin firma criptográfica ni reproducibilidad |
+| Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura; paleta canónica Zankou sin amarillo/dorado |
+| `zankouria-calamares` + `zankouria-calamares-config` | Calamares 3.4.3-1 (`provides=('calamares')`) y configuración `/etc/calamares`; ruta gráfica experimental integrada en la ISO live |
+| Perfil mkarchiso + KDE + Archinstall 4.5 | ISO experimental construida; BIOS/UEFI QEMU y T480s físico validados (live); instalación real con Archinstall/Calamares pendiente de QEMU end-to-end |
+| ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso` de referencia no publicada; sin firma criptográfica ni reproducibilidad; build experimental (`make build-iso`) |
 
 Comandos:
 
@@ -145,15 +154,38 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 
 ## Estado actual
 
-- Documentación fundacional: 26 documentos en `docs/` y 18 ADRs (13 aprobadas, 5 pendientes).
-- Gates de separación 0-3 aprobados históricamente, con evidencia formal detallada pendiente de conservar/verificar. `zankouria-linux` tiene `main`=`origin/main`=`7091227`; `zankouria-packages` y `zankouria-branding` están fijados en `dependencies.lock` en `de681ebb` y `c91df2d7` (no en `7091227`). ZK-001 (tags/transporte) y ZK-006 (evidencia formal de Gates) permanecen `PARTIAL`; ZK-007 `PARTIAL`.
-- Paquetes y repositorio local: nueve paquetes firmados con clave de desarrollo; sin claves, snapshots ni repo remoto de producción. ZK-020 `PARTIAL`: exploración devtools validada; integración pendiente en `zankouria-linux` con colaboración de `zankouria-packages` y `zankouria-branding`.
-- ISO de referencia ZK-040: SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI validados en QEMU y T480s probado; sin instalación a disco, firma de ISO ni reproducibilidad demostrada.
-- CI remota: workflow `ci` verde en merge de PR #1, PR #2 y `main` para validación/paquetes; no cubre ISO, QEMU, tests estáticos, hardware, firma ni reproducibilidad.
-- Soporte NVIDIA: arquitectura definida, sin validación física ni integración en el instalador de 0.1.
+- Documentación en `docs/` (incluidas guías de [instalación](docs/INSTALLATION.md),
+  [Archinstall](docs/ARCHINSTALL.md), [ISO live](docs/LIVE_ISO.md),
+  [seguridad live](docs/LIVE_SECURITY.md), [identidad visual](docs/VISUAL_IDENTITY.md) y
+  [tema KDE](docs/KDE_THEME.md)) y 18 ADRs (13 aprobadas, 5 pendientes).
+- Estado de referencia verificado el 2026-12-17: `zankouria-linux` `4af948d2` (mains de
+  packages `5ea69455` y branding `cdc6cde3` fijados en `dependencies.lock`). Gates de
+  separación 0-3 aprobados históricamente, con evidencia formal pendiente de
+  conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`.
+- Paquetes y repositorio local: nueve paquetes (seis de `zankouria-packages` —base, keyring,
+  CLI, perfiles, Calamares y configuración Calamares— y tres de `zankouria-branding`) firmados
+  con clave de desarrollo; sin claves, snapshots ni repo remoto de producción.
+- ISO experimental de referencia ZK-040: SHA-256
+  `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI validados en
+  QEMU y T480s probado; sin instalación a disco, firma de ISO ni reproducibilidad demostrada.
+- Instaladores: Archinstall 4.5 es la ruta de referencia y avanzada; Calamares 3.4.3 está
+  integrado como ruta gráfica alternativa experimental con `zankouria-calamares` +
+  `zankouria-calamares-config`. Ambos están completos como integración estática/experimental,
+  ninguno es declarado único y la instalación real en QEMU sigue pendiente.
+- Perfiles: Base FOSS + perfiles opcionales (`development`, `ai-ml`, `data-engineering`,
+  `local-llm`, `gaming`) + add-ons GPU separados; la CLI consume el validador central instalado
+  y registra estado en `/var/lib/zankouria/profiles/state.json`; la selección pendiente del
+  instalador vive en `/etc/zankouria/profile-selection.json`.
+- CI hosted: `make test` cubre unitarias y contratos hosted-safe (builder, snapshot, estáticos
+  ISO, ZK-032 y `tests/ci`); no construye ISO, no arranca QEMU, no firma y no certifica
+  hardware físico.
+- Soporte NVIDIA: arquitectura definida, sin validación física ni integración automática en el
+  instalador; el add-on `nvidia-gpu-compute` exige consentimiento explícito.
 
 No se afirma compatibilidad universal de hardware, instalación a disco ni estabilidad. La
-instalación de referencia de 0.1 es `archinstall`; Calamares se integra en la ISO live como instalador gráfico alternativo y su instalación real sigue pendiente de validación QEMU (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)).
+instalación de referencia de 0.1 es `archinstall`; Calamares se integra en la ISO live como
+instalador gráfico alternativo experimental y su instalación real sigue pendiente de validación
+QEMU (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)). No se declara 0.1 finalizada.
 
 ## Roadmap
 
@@ -186,9 +218,13 @@ Detalle en [ROADMAP.md](docs/ROADMAP.md).
 | [REPOSITORY_POLICY.md](docs/REPOSITORY_POLICY.md) | Repos, snapshots, redistribución |
 | [DECISIONS.md](docs/DECISIONS.md) | 18 ADRs |
 | [ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
+| [INSTALLATION.md](docs/INSTALLATION.md) | Instalación con Archinstall 4.5 y perfiles |
+| [ARCHINSTALL.md](docs/ARCHINSTALL.md) | Integración técnica de Archinstall 4.5 |
+| [LIVE_ISO.md](docs/LIVE_ISO.md) | ISO live experimental y launchers Archinstall/Calamares |
+| [LIVE_SECURITY.md](docs/LIVE_SECURITY.md) | Hardening live, sudoers, clave dev y primer arranque |
 | [BRANDING.md](docs/BRANDING.md) | Identidad, logo y uso de marca |
-| [VISUAL_IDENTITY.md](docs/VISUAL_IDENTITY.md) | Tokens, contraste y composición |
-| [KDE_THEME.md](docs/KDE_THEME.md) | Tema Plasma, SDDM y reversión |
+| [VISUAL_IDENTITY.md](docs/VISUAL_IDENTITY.md) | Paleta canónica Zankou, tokens, contraste y composición |
+| [KDE_THEME.md](docs/KDE_THEME.md) | Tema Plasma, SDDM, Welcome y reversión |
 | [BRAND_ASSET_LICENSES.md](docs/BRAND_ASSET_LICENSES.md) | Licencias de recursos |
 | [MIGRATION.md](docs/MIGRATION.md) | Migración de identidad |
 | [AUDIT.md](docs/AUDIT.md) | Auditoría de calidad y accesibilidad |

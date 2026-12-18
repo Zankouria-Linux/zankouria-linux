@@ -1,6 +1,6 @@
 # Build de paquetes en chroot limpio (ZK-020)
 
-`scripts/build-packages.sh` construye los seis paquetes propios con
+`scripts/build-packages.sh` construye los nueve paquetes propios (seis de `zankouria-packages` y tres de `zankouria-branding`) con
 `mkarchroot` + `arch-nspawn` y `makepkg --syncdeps` ejecutado como usuario no
 root dentro de un contenedor Arch aislado, sin flags de omisión de integridad
 (`--skipinteg`, `--skippgpcheck`, `--skipchecksums`).
@@ -525,7 +525,7 @@ error temprano antes de crear la copia del chroot.
   `makepkg --verifysource` no root/root, `pacman-key`/`pacman-conf`, pruebas
   cruzadas del reporte real y prueba de flujo de chroot con `mkarchroot`/
   `arch-nspawn`/`makepkg` no root en contenedor (ver informe/evidencias).
-  La construcción completa de los seis paquetes con snapshot D sigue pendiente
+  La construcción completa de los paquetes con snapshot D sigue pendiente
   de D/ZK-032/ZK-030.
 - Inmutabilidad parcial (R2F-04): el host valida el árbol exacto del snapshot
   antes de Docker y el inner lo revalida dentro del contenedor; tras el build el
@@ -552,10 +552,11 @@ error temprano antes de crear la copia del chroot.
   el inner conserva el preflight `command -v python3` y un build rolling con la
   imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
   un build e2e de snapshot D en este carril.
-- `dependencies.lock` no se modificó; los commits fijados siguen siendo
-  `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
-  `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con
-  tarballs versionados siguen pendientes de merge/fijado.
+- Estado actual (2026-12-17): `dependencies.lock` fija packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` y branding
+  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; el conjunto esperado incluye
+  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base,
+  CLI, perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
 - La clave dev `out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`) es
   material de desarrollo (`development-public-key-not-for-release`); no se
   copian claves privadas ni se firman paquetes.

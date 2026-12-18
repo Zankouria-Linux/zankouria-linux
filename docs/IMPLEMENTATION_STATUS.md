@@ -1,19 +1,27 @@
 # Estado de implementación
 
-Actualizado: 2026-12-15, tras el merge del PR #2.
+Actualizado: 2026-12-17 (estado de referencia de mains y documentación de producto).
 
-- Workspace: local del propietario (ruta del equipo omitida).
-- Rama canónica: `main`.
-- HEAD: `709122771ec2adbfb889e0056e06b7f69470766f`.
-- `origin/main`: `709122771ec2adbfb889e0056e06b7f69470766f`.
-- Working tree de `main`: limpio.
-- PR #1 fusionado en `e3d06472601ccbe6f137d732809233c63dd74667`.
-- PR #2 fusionado en `709122771ec2adbfb889e0056e06b7f69470766f`.
-- La rama `zk-020/devtools-chroot` (`a89b5e1`) fue integrada; su nombre no implica que ZK-020
-  esté completada.
+- Estado de referencia: `zankouria-linux` `main` `4af948d2ac3707b22f6fcf77cd6b533b84a6f559`;
+  `zankouria-packages` `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`; `zankouria-branding`
+  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`, fijados en `dependencies.lock`.
+- No hay PRs abiertas; 0.1 no se declara finalizada. Los registros de PR #1/#2 y de la base
+  `7091227` se conservan etiquetados como históricos al final del documento.
+- Instaladores: Archinstall 4.5 (ruta de referencia) y Calamares 3.4.3 experimental
+  (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y `zankouria-calamares-config`),
+  ambos integrados en la ISO experimental; ninguno declarado único ni validado end-to-end.
+- Perfiles: contrato v1.0 y catálogo verificado (254 paquetes) instalados en
+  `/usr/share/zankouria/profiles/`; Base + 5 perfiles opcionales + 3 add-ons GPU; CLI con
+  `welcome` y `profile list/show/check/plan/install/installed` (alias temporal `profile apply`);
+  estado en `/var/lib/zankouria/profiles/state.json`; selección pendiente en
+  `/etc/zankouria/profile-selection.json`.
+- Paquetes propios: 9 en total (6 en `zankouria-packages` + 3 en `zankouria-branding`).
+- Identidad visual: paleta canónica Zankou en `zankouria-branding/branding/palette.md` y
+  `docs/VISUAL_IDENTITY.md`; sin amarillo/dorado como acento.
 
 El estado detallado está en [PROJECT_STATUS.md](PROJECT_STATUS.md); las tareas en
-[TASK_BACKLOG.md](TASK_BACKLOG.md); los hitos en [MILESTONES.md](MILESTONES.md).
+[TASK_BACKLOG.md](TASK_BACKLOG.md); los hitos en [MILESTONES.md](MILESTONES.md). Las secciones
+de evidencia/PR históricas se mantienen como registro.
 
 ## Artefactos de la última ISO
 
@@ -24,7 +32,7 @@ El estado detallado está en [PROJECT_STATUS.md](PROJECT_STATUS.md); las tareas 
 | UUID Archiso | `2026-12-14-20-10-28-00` |
 | Commit de referencia de construcción | `e3d06472601ccbe6f137d732809233c63dd74667` (correcciones y validación integradas después por PR #2, `7091227`) |
 | Archiso | `92-1` |
-| Paquetes | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
+| Paquetes (ISO histórica ZK-040) | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`; el estado actual añade `zankouria-profiles`, `zankouria-calamares` y `zankouria-calamares-config` (requiere reconstruir la ISO experimental para incluir los paquetes actuales) |
 | Repositorio | `out/repo/x86_64/zankouria.db.tar.zst`, firmado con clave dev |
 | Capturas | `docs/screenshots/`; `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
 
@@ -49,8 +57,8 @@ en la limpieza posterior al merge; no se afirma que sigan disponibles.
 | Tema oscuro en apps Qt | Passed | `docs/screenshots/` |
 | SDDM | Not Tested | Sin captura |
 | KDE Plasma en QEMU | Passed; captura del escritorio principal | `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
-| CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main` | Runs `49343980322`, `49406146301`, `49406186640`, `49463806331` |
-| Pruebas estáticas ISO | 10 casos requieren `SOURCE_DATE_EPOCH=1797279028` y `ZANKOURIA_ISO=out/iso/zankouria-linux-0.1.0-x86_64.iso`; sin variables 7 OK + 3 omitidos; no integrados en `Makefile`/CI | `tests/static/test_iso_boot_entries.py` |
+| CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main` (histórico) | Runs `49343980322`, `49406146301`, `49406186640`, `49463806331`; el CI hosted actual ejecuta `make check-deps deps`, `validate`, `test` (incluye contratos hosted-safe y estáticos ISO) y `test-coverage`, sin builds/QEMU/firma |
+| Pruebas estáticas ISO | 10 casos en `make test-static`/`make test`; requieren perfil releng de archiso y `SOURCE_DATE_EPOCH=1797279028` + `ZANKOURIA_ISO=out/iso/zankouria-linux-0.1.0-x86_64.iso` para las 3 que inspeccionan ISO (sin variables: 7 OK + 3 omitidos) | `tests/static/test_iso_boot_entries.py` |
 | Reproducibilidad | Not Tested | Sin `makerepropkg` ni build reproducible; ZK-023/ZK-041 pendientes |
 
 Comando exacto de las pruebas estáticas ISO (10 tests sin omisiones):
@@ -73,23 +81,22 @@ disponer de la ISO/UUID esperados.
 | PR #2 push `a89b5e1` (evento push) | Run `49406146301`, SUCCESS |
 | PR #2 pull_request `a89b5e1` | Run `49406186640`, SUCCESS |
 | Merge PR #2 en main `7091227` (evento push) | Run `49463806331`, SUCCESS |
-| Alcance | Validación, 27 unitarias, cobertura, build de paquetes y artefactos en contenedor Arch |
-| Cobertura de la CI | No construye ISO, no arranca QEMU, no ejecuta tests estáticos, no firma artefactos, no cubre reproducibilidad ni pruebas físicas |
+| Alcance actual | `make check-deps deps`, `make validate`, `make test` (unitarias + contratos hosted-safe: builder, snapshot, estáticos ISO, ZK-032 y `tests/ci`) y `make test-coverage`; sin builds reales |
+| Cobertura de la CI | No construye ISO, no arranca QEMU, no firma artefactos, no cubre reproducibilidad ni pruebas físicas |
 
-La CI remota de paquetes/validación está verde. No sustituye las pruebas estáticas de ISO
-(`tests/static/test_iso_boot_entries.py`, 10 casos con variables de entorno; sin
-`ZANKOURIA_ISO` se omiten 3 y se ejecutan 7), las pruebas QEMU BIOS/UEFI ni la validación
-física del T480s. `ZK-150` está COMPLETED para el workflow actual; `ZK-152` sigue NOT STARTED.
+La CI hosted ejecuta los contratos estáticos/unitarios, pero no sustituye una prueba QEMU
+BIOS/UEFI end-to-end ni la validación física del T480s. Las 3 pruebas de `test-static` que
+inspeccionan la ISO generada se omiten explícitamente sin `ZANKOURIA_ISO`; `ZK-150` está
+COMPLETED para el workflow actual y `ZK-152` sigue NOT STARTED.
 
 ## Repositorios
 
 ### Estado local actual
 
-- Rama canónica `main`: `709122771ec2adbfb889e0056e06b7f69470766f` (merge del PR #2).
-- Working tree de `main`: limpio.
-- Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`.
-- `dependencies.lock` fija packages en `de681ebb...` y branding en `c91df2d7...`; clones
-  detached y limpios en `deps/`.
+- Estado de referencia (2026-12-17): `zankouria-linux` `4af948d2`, `zankouria-packages`
+  `5ea69455` y `zankouria-branding` `cdc6cde3`, fijados en `dependencies.lock`.
+- Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`;
+  el registro de `7091227`/`de681ebb`/`c91df2d7` pertenece a hitos históricos.
 - Gates 0-3 aprobados históricamente, con evidencia formal pendiente de conservar/verificar:
   Gate 0 verificado; Gate 1 y Gate 2 aprobados; Gate 3 aprobado técnicamente con observaciones.
   La aprobación de Gates no cierra M0.
@@ -103,9 +110,9 @@ física del T480s. `ZK-150` está COMPLETED para el workflow actual; `ZK-152` si
 - `zankouria-linux`: orquestación de construcción/chroot/ISO, `scripts/build-packages.sh`,
   `scripts/iso-build-inner.sh`, `Makefile`, CI del sistema y pruebas de sistema. ZK-020 tiene
   aquí su orquestación primaria.
-- `zankouria-packages`: PKGBUILDs, fuentes, metadatos, dependencias de paquetes, tests,
-  repositorio binario, snapshots, SBOM y firma. Colabora en ZK-020 validando PKGBUILDs y
-  dependencias.
+- `zankouria-packages`: PKGBUILDs, fuentes, metadatos, dependencias de paquetes, CLI,
+  perfiles/catálogo central, Calamares y su configuración, tests, snapshots y SBOM. Colabora
+  en ZK-020 validando PKGBUILDs y dependencias.
 - `zankouria-branding`: activos de marca, tema KDE, wallpapers, PKGBUILDs de branding y su
   validación. Colabora en ZK-020 asegurando los paquetes de marca.
 
@@ -132,7 +139,7 @@ formal.
 | M1 Base instalable | PARTIAL: tareas base parciales (ZK-011/ZK-012/ZK-014/ZK-015) y live funcional; instalación a disco y primer arranque instalado sin validar |
 | M2 Repos y firmas | PARTIAL: repo local con clave dev; ZK-020 explorado en chroot sin integración versionada (orquestación Linux + colaboración packages/branding); claves, snapshots y verificación de producción pendientes |
 | M3 ISO pública | PARTIAL: ZK-040 completado y HW-001 validado en el T480s probado; publicación, firma de ISO y reproducibilidad pendientes; ZK-049 trasladado a M4 |
-| M4 Instalador y escritorio | PARTIAL: avances parciales ZK-047/ZK-060/ZK-068/ZK-085 y ZK-061 NEEDS VALIDATION; `archinstall` sin prueba de instalación; ZK-048/ZK-049 pendientes; Calamares y ZK-046 fuera de 0.1 |
+| M4 Instalador y escritorio | PARTIAL: Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental integrados; perfiles v1.0 y catálogo instalados; ZK-048/ZK-049 y validación QEMU end-to-end pendientes; 0.1 no está finalizada |
 | M5 Developer | NOT STARTED |
 | M6 AI/ML CPU | NOT STARTED |
 | M7 GPU AMD/Intel | NOT STARTED |
@@ -216,12 +223,17 @@ formal.
 8. Instalación de referencia ZK-048/ZK-010 con `archinstall` offline y primer arranque.
 9. CI de ISO/arranque ZK-152 para pruebas automatizadas de release.
 
-## Fuera de 0.1
+## Alcance experimental actual
 
-- Calamares ZK-043/ZK-044/ZK-045, experimental.
-- Perfiles futuros ZK-046 (AI/ML, Developer, Gaming, Full; M5-M9).
-- NVIDIA 580 ZK-114 y legal ZK-118.
-- GPU, AI/ML, gaming, Secure Boot y certificación de hardware distinto del T480s validado.
+- Calamares 3.4.3 (ZK-043/ZK-044/ZK-045) está integrado como ruta gráfica experimental con
+  `zankouria-calamares` 3.4.3-1 y `zankouria-calamares-config`; ADR-0017 no se modifica y no se
+  declara equivalencia con Archinstall sin QEMU.
+- Perfiles v1.0 (ZK-046) existen como contrato experimental y catálogo verificado instalado en
+  `/usr/share/zankouria/profiles/` (Base, Development, AI/ML, Data Engineering, Local LLM,
+  Gaming y add-ons GPU); no se instalan por defecto ni se declara 0.1 finalizada.
+- NVIDIA 580 ZK-114 y legal ZK-118: pendientes.
+- GPU, AI/ML, gaming, Secure Boot y certificación de hardware distinto del T480s validado:
+  pendientes.
 
 ## Estimaciones
 
@@ -236,13 +248,15 @@ formal.
 
 ## Próximo trabajo
 
-Hay pendientes de cierre en ZK-001 (tags/transporte) y ZK-006 (informe detallado de Gates y
+Pendientes de cierre en ZK-001 (tags/transporte) y ZK-006 (informe detallado de Gates y
 criterios formales de Gate 2) antes de considerar completado M0. El bloque técnico siguiente es
-ZK-007 (contrato de artefactos y manifiesto), condicionado por la dependencia ZK-006; después
-ZK-020 (integrar el build en chroot limpio con devtools ya explorado; orquestación primaria en
-Linux con colaboración packages/branding) y ZK-021 (build y artefactos en CI de paquetes). M0
-solo se cierra tras ZK-006/ZK-007, las tareas de fundación restantes y la aprobación del
-propietario. No iniciar Calamares ni perfiles futuros ZK-046 en 0.1.
+ZK-007 (contrato de artefactos y manifiesto), condicionado por ZK-006; después ZK-020 (build
+de los nueve paquetes en chroot limpio con snapshot fijado), ZK-021 y la cadena de producción
+ZK-030/ZK-031/ZK-032/ZK-034. En producto: reconstruir ISO experimental con los paquetes
+actuales y validar en QEMU BIOS/UEFI la instalación con Archinstall 4.5 y Calamares 3.4.3,
+primer arranque, SDDM, `zankouria welcome`, `profile list/show/check/plan/install/installed`
+y equivalencia entre instaladores. M0 solo se cierra tras ZK-006/ZK-007, las tareas de
+fundación restantes y la aprobación del propietario. No se declara 0.1 finalizada.
 
 ## Registro histórico (base `7091227`)
 

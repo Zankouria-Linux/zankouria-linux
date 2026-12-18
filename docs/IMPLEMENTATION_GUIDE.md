@@ -19,9 +19,10 @@ formales de ZK-006.
    ZK-021, ZK-030, ZK-034.
 3. **Repositorio real:** ZK-031, ZK-032, ZK-033, ZK-035.
 4. **ISO:** ZK-040 (completado), ZK-041, ZK-042.
-5. **Instalador y matriz 0.1:** ZK-047, ZK-048, ZK-049 con `archinstall`. Calamares
-   (ZK-043/ZK-044/ZK-045) y los perfiles futuros ZK-046 (AI/ML, Developer, Gaming, Full) quedan
-   fuera de 0.1.
+5. **Instalador y matriz 0.1:** ZK-047, ZK-048, ZK-049 con Archinstall 4.5 como ruta de
+   referencia; Calamares 3.4.3 (ZK-043/ZK-044/ZK-045) está integrado como ruta gráfica
+   experimental y los perfiles v1.0 (ZK-046) como contrato experimental. ADR-0017 no se
+   modifica y 0.1 no se declara finalizada.
 6. **Validación instalada:** ZK-010, ZK-011, ZK-014, ZK-015.
 7. **Escritorio:** ZK-060, ZK-061, ZK-063, ZK-065, ZK-067.
 8. **Developer:** ZK-090, ZK-091, ZK-092, ZK-093.
@@ -129,10 +130,12 @@ Una tarea solo se marca completada si:
 - **UEFI:** no publicar ISO como soportada hasta cerrar ZK-049 (matriz del sistema instalado y
   filesystems, M4) y la matriz de hardware; ZK-040 está completado para arranque live.
 - **Secure Boot:** fuera de 0.1; no se promete.
-- **Calamares:** fuera de la ISO 0.1; `archinstall` es el único instalador de referencia.
+- **Calamares:** Archinstall 4.5 es la ruta de referencia; Calamares 3.4.3 está integrado
+  como ruta gráfica experimental (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y
+  `zankouria-calamares-config`) y no se declara equivalente ni validado end-to-end sin QEMU.
 - **Entorno live:** la entrada «Zankouria Linux install medium» inicia el entorno live,
-  no un instalador gráfico. En 0.1 `archinstall` es un instalador CLI; Calamares no está
-  incluido en la ISO.
+  no un instalador automático. Los launchers **Install Zankouria** (Calamares) y
+  **Archinstall (advanced installer)** se abren manualmente; ninguno se ejecuta al arrancar.
 - **NVIDIA:** no publicar paquetes ni mirrors hasta ZK-118.
 - **Hardware:** sin GPU física, los estados quedan en `NEEDS VALIDATION`.
 - **Claves:** sin keyring de producción no hay repo público. Ver ADR-0018.
