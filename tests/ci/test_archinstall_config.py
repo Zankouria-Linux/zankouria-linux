@@ -174,6 +174,24 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             ["bios-mbr-ext4.json", "uefi-gpt-ext4.json"],
         )
 
+    def test_foss_label_precise_with_firmware_exception(self) -> None:
+        # Residual L-07: la Base incluye firmware/microcódigo como excepción
+        # declarada; no debe etiquetarse como solo FOSS.
+        readme = (INSTALLER / "README.md").read_text(encoding="utf-8")
+        validator = VALIDATOR_PATH.read_text(encoding="utf-8")
+        forbidden = "foss" + "-only"
+        for text in (readme, validator):
+            lowered = text.lower()
+            self.assertNotIn(forbidden, lowered)
+            self.assertNotIn("foss only", lowered)
+        self.assertIn("foss-first", readme.lower())
+        self.assertIn("firmware", readme.lower())
+        self.assertIn("microcódigo", readme)
+        self.assertIn("docs/foss_policy.md", readme.lower())
+        self.assertIn("foss-first", validator.lower())
+        self.assertIn("firmware", validator.lower())
+        self.assertIn("perfil explícito", validator.lower())
+
     def test_validator_cli_passes(self) -> None:
         result = subprocess.run(
             [sys.executable, str(VALIDATOR_PATH)],

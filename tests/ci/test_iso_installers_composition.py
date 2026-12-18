@@ -414,6 +414,22 @@ class NoLegacyNoSecretsTests(unittest.TestCase):
             text = script.read_text(encoding="utf-8")
             self.assertNotIn("iso/calamares", text, script)
 
+    def test_motd_foss_first_with_firmware_exception_not_foss_only(self) -> None:
+        # Residual L-07: la ISO/Base incluye firmware y microcódigo como
+        # excepción documentada; no debe afirmar que es solo FOSS.
+        motd = (AIROOT / "etc" / "motd").read_text(encoding="utf-8")
+        lowered = motd.lower()
+        forbidden = "foss" + "-only"
+        self.assertNotIn(forbidden, lowered)
+        self.assertNotIn("foss only", lowered)
+        self.assertIn("foss-first", lowered)
+        self.assertIn("firmware", lowered)
+        self.assertIn("microcódigo", motd)
+        self.assertIn("docs/foss_policy.md", lowered)
+        self.assertNotIn("0.1 finalizada", lowered)
+        self.assertIn("no incluye drivers nvidia propietarios", lowered)
+        self.assertIn("ni cuda", lowered)
+
     def test_no_private_keys_or_dev_keyring_in_iso_profile(self) -> None:
         # Concatenación deliberada: evita que el literal completo aparezca en
         # el fuente y scripts/validate-packages.sh lo confunda con una clave.

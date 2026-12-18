@@ -42,8 +42,10 @@ archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde
 
 El preset no incluye disco ni credenciales: completa ambos en la TUI y confirma
 el resumen. No uses `--silent` sin revisar antes disco y credenciales. Los
-presets instalan una base FOSS-only (sin `multilib`, sin NVIDIA propietario, sin
-perfiles AI/ML/Data Engineering/Local LLM/Gaming ni add-ons GPU). Los perfiles
+presets instalan una base FOSS-first con excepciones de firmware/microcódigo
+documentadas (ver `docs/FOSS_POLICY.md` en el repositorio; sin `multilib`, sin
+NVIDIA propietario, sin perfiles AI/ML/Data Engineering/Local LLM/Gaming ni
+add-ons GPU). Los perfiles
 opcionales quedan disponibles en `/usr/share/zankouria/profiles/` (paquete
 `zankouria-profiles`) y se planifican/instalan después con la CLI `zankouria`.
 El instalador solo deja `/etc/zankouria/profile-selection.json` con

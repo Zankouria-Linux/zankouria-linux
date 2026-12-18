@@ -46,7 +46,7 @@ GFX_DRIVERS = {
     "Nvidia (open-source nouveau driver)",
     "VirtualBox (open-source)",
 }
-FOSS_ONLY_GFX_DRIVERS = {
+FOSS_FIRST_GFX_DRIVERS = {
     "All open-source",
     "AMD / ATI (open-source)",
     "Intel (open-source)",
@@ -474,10 +474,10 @@ def _validate_profile(data: object, ctx: str) -> None:
         driver = _expect_str(config["gfx_driver"], f"{ctx}.gfx_driver")
         if driver not in GFX_DRIVERS:
             _fail(f"{ctx}.gfx_driver", f"valor no válido para Archinstall 4.5: {driver}")
-        if driver not in FOSS_ONLY_GFX_DRIVERS:
+        if driver not in FOSS_FIRST_GFX_DRIVERS:
             _fail(
                 f"{ctx}.gfx_driver",
-                "los presets base son FOSS-only; NVIDIA con userspace propietario requiere perfil explícito",
+                "los presets base son FOSS-first con excepciones de firmware/microcódigo documentadas; NVIDIA con userspace propietario requiere perfil explícito",
             )
     if "greeter" in config and config["greeter"] not in GREETERS:
         _fail(f"{ctx}.greeter", f"greeter no válido para Archinstall 4.5: {config['greeter']}")
