@@ -273,7 +273,7 @@ Entorno: Docker Engine/Cliente 29.10.2, runc 1.6.0, containerd 2.4.3,
 driver btrfs, cgroup v2 systemd, kernel 7.3.8-1-cachyos, `podman` y
 `rootlesskit`/`slirp4netns` ausentes, usuario en grupo `docker`, kernel
 `user.max_user_namespaces=127715`, `/etc/subuid` del host con rango para
-`carlos`. Evidencias en `agent-04-evidence/` de este ciclo.
+`carlos`. Evidencias del ciclo en el directorio de revisión del propietario (no versionadas en el repositorio).
 
 | Sonda | Resultado real |
 |---|---|
@@ -357,8 +357,8 @@ python3 -m unittest discover -s tests/static -p 'test_*.py' -v
 En este ciclo el E2E fixture por proxy usó un perfil temporal BIOS/syslinux y
 un contenedor efímero; no se ejecutó `make build-iso` sobre el perfil KDE de
 producción ni se generó ISO de producción. Evidencias y `SHA256SUMS` en
-`agent-04-evidence/`; el informe `04-iso-builder-hardening.md` detalla commit,
-logs y limitaciones.
+el directorio de revisión del propietario (no versionado en el repositorio); el
+informe del ciclo detalla commit, logs y limitaciones.
 
 ## Recomendación futura
 

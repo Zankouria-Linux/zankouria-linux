@@ -20,8 +20,10 @@ Un sistema sin GPU compatible debe seguir siendo útil: el perfil CPU-only es de
 | Firmware `amdgpu` | Binario redistribuible | Requisito de hardware |
 
 Estado: `Package Available` verificado en Arch; funcionalidad por RDNA pendiente de prueba
-física. RDNA4 (gfx1201) requiere wheels y versiones recientes; `zankouria doctor` compara el gfx de
-`rocminfo` con `torch.cuda.get_arch_list()`.
+física. RDNA4 (gfx1201) requiere wheels y versiones recientes; la compatibilidad por arquitectura
+debe verificarse manualmente con las herramientas del stack ROCm instalado. La CLI actual
+(`zankouria gpu info`, `zankouria doctor`) solo detecta GPU y driver por sysfs; no compara
+arquitecturas ROCm, no ejecuta frameworks y no certifica cómputo.
 
 ## Intel
 
@@ -45,7 +47,8 @@ en [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md).
 
 - PyTorch, JAX, TensorFlow, scikit-learn y llama.cpp en CPU.
 - BLAS: OpenBLAS o oneDNN según carga.
-- `zankouria doctor` informa los backends disponibles y no falla si no hay GPU.
+- `zankouria doctor` informa la detección de GPU/driver y los manifiestos ICD Vulkan, declara que
+  los frameworks AI no están incluidos en Zankouria 0.1 y no falla si no hay GPU.
 
 ## Gráficos híbridos
 
@@ -58,8 +61,9 @@ en [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md).
 
 ## Passthrough y virtualización
 
-VFIO es posible con IOMMU habilitado. No se certifica ninguna combinación. La documentación
-describe requisitos y límites, y `zankouria doctor` reporta IOMMU y grupos.
+VFIO es posible con IOMMU habilitado. No se certifica ninguna combinación. La CLI actual no
+inspecciona IOMMU ni grupos VFIO; la comprobación se realiza con utilidades del sistema
+(p. ej. `lspci -nnk` y sysfs/IOMMU) fuera de `zankouria doctor`.
 
 ## Niveles de evidencia
 
@@ -82,4 +86,6 @@ criterios están en ADR-0012 y en [ROADMAP.md](ROADMAP.md).
 
 - Niveles 1-2: contenedores y chroots, sin GPU.
 - Niveles 3-4: hardware físico; QEMU no certifica GPU.
-- Informe: `zankouria report --hardware` con datos personales eliminados.
+- Registro: evidencia en los informes de CI/QEMU/hardware y en la salida de solo lectura de
+  `zankouria doctor` y `zankouria gpu info`; no existe un comando `zankouria report --hardware`
+  en la CLI actual. El diagnóstico de `doctor` cubre GPU/driver/Vulkan sin certificar cómputo.

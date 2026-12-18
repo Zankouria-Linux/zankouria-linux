@@ -3,16 +3,18 @@
 ## Principio
 
 Zankouria Linux tiene una identidad visual original. La inspiración creativa es amplia y
-abstracta: dualidad, realidad e ilusión, precisión, oscuridad elegante, plata, carmesí y
-amatista. No se reproduce ningún personaje, ilustración, logo, captura, vestuario, símbolo
-distintivo ni recurso de Neverness to Everness, Hotta Studio o Perfect World. No existe
-relación oficial con esos proyectos.
+abstracta: dualidad, realidad e ilusión, precisión, oscuridad elegante, Night Ink/plum,
+Pearl/plata, lavanda/violeta, carmesí y blossom. No se reproduce ningún personaje,
+ilustración, logo, captura, vestuario, símbolo distintivo ni recurso de Neverness to
+Everness, Hotta Studio o Perfect World. No existe relación oficial con esos proyectos.
 
 ## Símbolo
 
 El símbolo es una Z geométrica construida con dos planos y una banda diagonal carmesí. La
-copia desplazada en amatista representa la dualidad; la línea dorada y el nodo son detalles
-ornamentales. No contiene texto ni referencias a personajes.
+copia desplazada en amatista representa la dualidad; el nodo es un detalle ornamental. El
+arte aprobado de los logos se conserva intacto, pero ningún color propio del logo se
+traslada a la UI ni se usa como acento de identidad (amarillo y dorado no forman parte de
+la identidad visual). No contiene texto ni referencias a personajes.
 
 ## Variantes
 
@@ -51,9 +53,13 @@ Exportaciones PNG en `branding/exports/` (16 a 1024 px para símbolo e icono; wo
 
 ## Paleta
 
-Ver [palette.md](https://github.com/Zankouria-Linux/zankouria-branding/blob/main/branding/palette.md)
-y [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md). Los
-tokens semánticos son la fuente para temas y documentación.
+Ver [palette.md](https://github.com/Zankouria-Linux/zankouria-branding/blob/main/branding/palette.md),
+[ZANKOU_DESIGN_SYSTEM.md](https://github.com/Zankouria-Linux/zankouria-branding/blob/main/docs/ZANKOU_DESIGN_SYSTEM.md)
+y [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md). La paleta canónica Zankou (Night Ink, obsidian/raised
+plum, Pearl, Silver Mist, Lavender Mist, Amethyst, Deep Violet, Crimson, Scarlet, Blossom y
+Canvas/Surface/Surface Secondary/Primary Text/Secondary Text/Border/Primary Accent) y sus tokens
+semánticos son la única fuente para temas y documentación; no se introduce dorado ni amarillo
+como acento.
 
 ## Licencia
 

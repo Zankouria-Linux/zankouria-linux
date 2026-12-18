@@ -4,6 +4,9 @@ Este documento describe el hardening aplicado a `iso/profile/airootfs/` y a los
 scripts de clave de desarrollo de `zankouria-linux`, y los límites que siguen
 abiertos. La ISO sigue siendo **experimental y no-release**: la clave dev es
 material de desarrollo y no sustituye la cadena de producción (ZK-030/ZK-007).
+El estado de instaladores y paquetes live está en [LIVE_ISO.md](LIVE_ISO.md);
+la identidad visual (sin amarillo/dorado en UI ni Calamares) en
+[VISUAL_IDENTITY.md](VISUAL_IDENTITY.md).
 
 ## Estado anterior (main `0fe7f4f`)
 
@@ -78,11 +81,12 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
 - **Riesgo aceptado y limitado:** un instalador ejecutado como root puede por
   diseño particionar/instalar el sistema. La superficie se limita al binario y
   argumentos exactos; no se concede root general ni se expone por red.
-- Launchers de Agente 5: deben invocar `sudo -n /usr/bin/calamares` (sin
-  `pkexec env`, incompatible con contraseña bloqueada y sin regla polkit) y
-  `sudo archinstall --config /usr/share/zankouria/archinstall/presets/...`
-  sin argumentos extra. El contrato temprano está en
-  `agent-10-evidence/interface-handoff.md`.
+- Los launchers `/usr/local/bin/zankouria-install-calamares` y
+  `/usr/local/bin/zankouria-archinstall` invocan exactamente
+  `sudo -n /usr/bin/calamares` (sin `pkexec env`, incompatible con contraseña
+  bloqueada y sin regla polkit) y
+  `sudo -n /usr/bin/archinstall --config /usr/share/zankouria/archinstall/presets/...`
+  sin argumentos extra.
 - `visudo -c` se ejecuta en el chroot de build y aborta si la política no es
   válida.
 
@@ -96,14 +100,15 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
   releng y fija `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin no`,
   `PermitEmptyPasswords no`. Si `openssh` no está instalado (no está en
-  `packages.x86_64` actual), los archivos quedan inertes; si Agente 5 lo
-  añadiera, el servicio sigue enmascarado y sin autenticación por contraseña.
+  `packages.x86_64` actual), los archivos quedan inertes; si se añadiera
+  `openssh`, el servicio sigue enmascarado y sin autenticación por contraseña.
 
 ### Servicios live y primer arranque
 
 - Servicios habilitados explícitamente: **solo `NetworkManager.service` y
   `sddm.service`**; `set-default graphical.target`. `bluetooth.service` no se
-  habilita en el live (el sistema instalado sí lo configura Agente 6/9).
+  habilita en el live (el sistema instalado sí lo habilita mediante los
+  servicios de los instaladores y de `zankouria-base`).
 - Se eliminan del live los symlinks/servicios heredados de releng que no
   aplican: `sshd.service`, `iwd.service`, `systemd-networkd.service`,
   `systemd-networkd.socket`, `systemd-networkd-wait-online.service`,
@@ -151,22 +156,23 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
     `SigLevel = Required DatabaseRequired` (la base generada por
     `repo-add --sign` está firmada; cada paquete requiere su `.sig`).
   - Sin `TrustAll`, `Never`, `Optional` suelto ni `Optional TrustAll`.
-- **Configuración destino:** este `pacman.conf` es solo del live. Agentes 4/9
-  sanean el `/etc/pacman.conf` destino eliminando `[zankouria] file:///...`,
-  la clave dev y el keyring live; el sistema instalado no debe heredar esta
+- **Configuración destino:** este `pacman.conf` es solo del live. El
+  post-install de Archinstall (`apply-system-config.py`) y
+  `zankouria-calamares-config` (`finalize-target.sh`) sanean el
+  `/etc/pacman.conf` destino eliminando `[zankouria] file:///...`, la clave
+  dev y el keyring live; el sistema instalado no debe heredar esta
   configuración ni `zankouria-keyring`.
-- **`iso/profile/pacman.conf` (build):** es de Agente 5/build y no se toca;
-  solo lo usa `mkarchiso`/`pacstrap` contra el `buildrepo` sin firmas
-  (`SigLevel = Optional`), nunca se instala como `/etc/pacman.conf` live. Su
-  endurecimiento (o firma de paquetes en build) queda como coordinación con
-  Agente 5.
-- **Dependencia de build (Agente 5):** `scripts/build-repository.sh` firma la
-  base con `repo-add --sign`, pero los paquetes de `out/packages` salen sin
-  `.sig`. Con el live fail-closed, instalar paquetes `zankouria-*` desde
-  `[zankouria]` requiere que `out/repo/x86_64` incluya `*.pkg.tar.zst.sig`
-  por paquete (firma en host con la clave dev fuera del contenedor). El inner
-  de Agente 5 ya copia `*.sig`; si faltan, pacman fallará cerrado (no se
-  debilita `SigLevel`).
+- **`iso/profile/pacman.conf` (build):** es del build y no se toca como
+  configuración live; solo lo usa `mkarchiso`/`pacstrap` contra el `buildrepo`
+  sin firmas (`SigLevel = Optional`), nunca se instala como
+  `/etc/pacman.conf` live. Su endurecimiento (o firma de paquetes en build)
+  queda como trabajo de build coordinado.
+- **Dependencia de build:** `scripts/build-repository.sh` firma la base con
+  `repo-add --sign`, pero los paquetes de `out/packages` salen sin `.sig`. Con
+  el live fail-closed, instalar paquetes `zankouria-*` desde `[zankouria]`
+  requiere que `out/repo/x86_64` incluya `*.pkg.tar.zst.sig` por paquete
+  (firma en host con la clave dev fuera del contenedor). El inner de build ya
+  copia `*.sig`; si faltan, pacman fallará cerrado (no se debilita `SigLevel`).
 
 ### Permisos y archivos
 
@@ -174,8 +180,8 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
 `/root` `0700`, `/etc/sudoers` `0440`, `/etc/sudoers.d` `0750` y regla
 `0440`, `/etc/pacman.d/gnupg` `0700`, clave pública dev `0644`, home live
 `0700`, `/etc/ssh/sshd_config.d/10-archiso.conf` `0644`; borra
-`/opt/zankouria/buildrepo` del live. `profiledef.sh` (Agente 5) mantiene los
-permisos de `/etc/shadow`, `/root` y `customize_airootfs.sh`.
+`/opt/zankouria/buildrepo` del live. `profiledef.sh` mantiene los permisos de
+`/etc/shadow`, `/root` y `customize_airootfs.sh`.
 
 ## Primer arranque live esperado
 
@@ -187,7 +193,7 @@ permisos de `/etc/shadow`, `/root` y `customize_airootfs.sh`.
    `Archinstall (instalador avanzado)` mediante las reglas exactas anteriores.
 4. No hay claves privadas dev ni servicio generador en el sistema live.
 
-## Automatización QEMU / Agent 11
+## Automatización QEMU
 
 - No habrá prompt `root@zankouria` por serial ni SSH; los scripts que asumían
   autologin root serial (`scripts/test-iso.py` actual) deben adaptarse. La
@@ -196,32 +202,32 @@ permisos de `/etc/shadow`, `/root` y `customize_airootfs.sh`.
   con inyección de teclado). Desde la sesión, los instaladores se abren con
   sus launchers; no se añade usuario/contraseña de prueba ni contraseña
   universal. Las pruebas de instalación y primer arranque se realizan en las
-  VMs desechables de Agente 11 sin debilitar el perfil de producción.
+  VMs desechables de validación QEMU sin debilitar el perfil de producción.
 - Si un launcher necesita otra ruta/argumentos exactos, debe reflejarse en
   `interface-handoff.md` y en la regla sudoers antes de cerrar el ciclo.
 
 ## Limitaciones y riesgos residuales
 
-- Sin build ISO real ni arranque KDE/QEMU en este carril (no hay
-  Docker/QEMU/permisos de build en el entorno del Agente 10); la validación
-  es estática + prueba aislada de keyring/firmas pacman en namespace de
-  usuario. Agente 11 debe validar SDDM autologin con usuario bloqueado, KDE y
-  los launchers en VM.
+- La validación base de este documento es estática + prueba aislada de
+  keyring/firmas pacman en namespace de usuario; la evidencia QEMU experimental
+  4/4 del ciclo (BIOS/UEFI, Archinstall/Calamares) comprobó SDDM autologin con
+  usuario bloqueado, KDE, ambos launchers y Welcome en VM desechable, sin
+  release ni hardware físico validado (0.1 NO-GO por C-01).
 - El keyring live confía en la clave pública dev (material de desarrollo, no
   ancla de producción); no hay repo firmado de producción ni cadena ZK-030.
-- Los paquetes de `out/repo` necesitan `.sig` (ver dependencia con Agente 5);
+- Los paquetes de `out/repo` necesitan `.sig` (ver dependencia de build);
   hasta entonces la instalación de paquetes `zankouria-*` desde el repo live
   falla cerrado por diseño, no por debilidad de firmas.
 - `iso/profile/pacman.conf` de build sigue con `SigLevel = Optional` para el
   `buildrepo` sin firmas; es solo build y no se copia al live. Endurecerlo o
-  firmar el repo de build requiere coordinación con Agente 5.
+  firmar el repo de build requiere coordinación de build.
 - El usuario live bloqueado depende de que SDDM `sddm-autologin` use
   `pam_permit` para autenticar sin contraseña (comportamiento estándar del
   paquete SDDM); si una versión futura de SDDM/PAM lo cambiara, habría que
   revisar el mecanismo sin introducir contraseñas universales.
 - La regla sudoers concede ejecución root de los instaladores (riesgo
   inherente al instalador). Cualquier cambio de ruta/argumentos en los
-  launchers de Agente 5 romperá la coincidencia exacta (fallo cerrado) hasta
+  launchers live romperá la coincidencia exacta (fallo cerrado) hasta
   actualizar la regla.
 - Sin `shellcheck` en el entorno; `bash -n` y tests estáticos cubren sintaxis y
   contrato.

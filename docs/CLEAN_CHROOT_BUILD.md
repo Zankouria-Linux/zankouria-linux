@@ -1,6 +1,6 @@
 # Build de paquetes en chroot limpio (ZK-020)
 
-`scripts/build-packages.sh` construye los seis paquetes propios con
+`scripts/build-packages.sh` construye los nueve paquetes propios (seis de `zankouria-packages` y tres de `zankouria-branding`) con
 `mkarchroot` + `arch-nspawn` y `makepkg --syncdeps` ejecutado como usuario no
 root dentro de un contenedor Arch aislado, sin flags de omisión de integridad
 (`--skipinteg`, `--skippgpcheck`, `--skipchecksums`).
@@ -97,7 +97,7 @@ El builder resuelve el ejecutable en este orden:
 independiente y lo compara con el pin versionado `config/verify-arch-snapshot.sha256`
 (una línea con 64 hex; ausencia, vacío, placeholder, múltiples líneas o
 discrepancia = fallo cerrado antes de invocar el verificador). El pin actualizado corresponde al SHA-256 verificado del script endurecido
-por Agente 5 en `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`:
+por el equipo de build en `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`:
 `206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`.
 No se usa auto-hash circular ni el JSON del reporte como pin.
 
@@ -256,7 +256,7 @@ inputs antes y después del build; un cambio registra
 
 `scripts/export-offline-bundle.sh` genera el bundle offline autocontenido
 definido por el contrato `zankouria offline snapshot contract v1.0`
-(handoff Agente 4 -> Agente 5, versión 1.1), alineado con el consumidor
+(contrato interno de build, versión 1.1), alineado con el consumidor
 `zankouria-packages/.github/workflows/scripts/clean_chroot_contract.py
 validate-offline-bundle --stage hashes`. No publica, no usa red, no crea claves
 y no declara release (`release_ready=false`, blockers `ZK-030`/`ZK-007`).
@@ -515,17 +515,17 @@ error temprano antes de crear la copia del chroot.
 
 ## Otras limitaciones y estado
 
-- El pin del verificador corresponde al hash endurecido del Agente 5
+- El pin del verificador corresponde al hash endurecido del build
   (`206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`, commit `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`); las pruebas cruzadas reales
-  productor→validador Agente 2 y productor→consumidor están en el informe y
-  evidencias del Agente 4.
+  productor→validador y productor→consumidor están en el informe y evidencias
+  del ciclo.
 - No hay build e2e positivo con snapshot D real: las pruebas de contrato usan
   dobles controlados de Docker/verificador/stat y fixtures de snapshot; las
   comprobaciones reales ejecutadas son versiones de toolchain,
   `makepkg --verifysource` no root/root, `pacman-key`/`pacman-conf`, pruebas
   cruzadas del reporte real y prueba de flujo de chroot con `mkarchroot`/
   `arch-nspawn`/`makepkg` no root en contenedor (ver informe/evidencias).
-  La construcción completa de los seis paquetes con snapshot D sigue pendiente
+  La construcción completa de los paquetes con snapshot D sigue pendiente
   de D/ZK-032/ZK-030.
 - Inmutabilidad parcial (R2F-04): el host valida el árbol exacto del snapshot
   antes de Docker y el inner lo revalida dentro del contenedor; tras el build el
@@ -552,10 +552,11 @@ error temprano antes de crear la copia del chroot.
   el inner conserva el preflight `command -v python3` y un build rolling con la
   imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
   un build e2e de snapshot D en este carril.
-- `dependencies.lock` no se modificó; los commits fijados siguen siendo
-  `de681ebb66205984c1d373472afc39f03efcb37a` (packages) y
-  `c91df2d7b231b699eb3c52b51ef6dfe25606f5e6` (branding). Los PKGBUILDs de B con
-  tarballs versionados siguen pendientes de merge/fijado.
+- Estado actual (2026-12-17): `dependencies.lock` fija packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` y branding
+  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; el conjunto esperado incluye
+  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base,
+  CLI, perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
 - La clave dev `out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`) es
   material de desarrollo (`development-public-key-not-for-release`); no se
   copian claves privadas ni se firman paquetes.

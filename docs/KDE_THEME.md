@@ -6,6 +6,14 @@ Plasma 6 en Arch Linux. El tema no forkëa Breeze: reutiliza el estilo Plasma `d
 (Breeze), las decoraciones Breeze, los iconos `breeze-dark` y el splash de Breeze. Zankouria
 aporta esquema de color, tema global, wallpaper y branding de login.
 
+La paleta canónica (Dark: Night Ink `#14131B`, Obsidian Plum `#201D29`, Raised Plum `#2C2638`,
+Pearl `#ECEAF2`, Silver Mist `#B9B5C6`, Lavender Mist `#B6A6D0`, Amethyst `#75608F`, Deep
+Violet `#493651`, Crimson `#A92D4B`, Scarlet `#C44260`, Blossom `#DCA8C2`; Light: Light Canvas
+`#F4F1F7`, Surface `#FFFFFF`, Surface Secondary `#ECE7F1`, Primary Text `#211D29`, Secondary
+Text `#62596E`, Border `#D7D0E1`, Primary Accent `#A92D4B`) es la fuente única en
+`branding/palette.md` de `zankouria-branding` y se resume en [VISUAL_IDENTITY.md](VISUAL_IDENTITY.md).
+No se usa amarillo ni dorado como acento en el tema, SDDM, Konsole ni splash.
+
 ## Componentes
 
 | Componente | Ruta instalada | Paquete |
@@ -41,7 +49,6 @@ que ejecuta `zankouria-theme-apply` en la sesión del usuario. El script aplica:
 
 ```bash
 plasma-apply-colorscheme ZankouriaDark
-plasma-apply-colorscheme ZankouriaDark
 plasma-apply-desktoptheme Zankouria
 plasma-apply-wallpaperimage /usr/share/wallpapers/Zankouria/contents/images/1920x1080.png
 ```
@@ -55,6 +62,13 @@ evita reaplicar en cada inicio.
 
 El tema `zankouria` reutiliza los QML de Breeze mediante enlaces simbólicos y define en
 `theme.conf` el fondo, el logo, el color y el reloj. No se copia código de Breeze.
+
+## Primer inicio y Welcome
+
+El paquete `zankouria-cli` instala `zankouria-welcome-autostart` y
+`/etc/xdg/plasma-welcomerc` (`LastSeenVersion=99.0.0`, `ShowUpdatePage=false`) para que la
+bienvenida de primer inicio sea `zankouria welcome` con `kdialog` y no se solape con Plasma
+Welcome Center. `kdialog` es dependencia explícita de `zankouria-cli` y aparece en la ISO live.
 
 ## Instalación y reversión
 
@@ -79,7 +93,7 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 | Esquema oscuro en apps Qt | Passed |
 | Wallpaper | Passed |
 | Sesión live en ISO corregida | Passed en QEMU y validación física T480s (KDE Plasma con tema Zankouria); captura QEMU versionada |
-| SDDM | Not Tested |
+| SDDM | Arranque validado en QEMU 4/4 del ciclo (instalación Archinstall/Calamares); captura del tema SDDM pendiente |
 | HiDPI y multimonitor | Not Tested |
 
 Capturas en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.

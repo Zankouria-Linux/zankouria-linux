@@ -34,6 +34,6 @@ Everness. No se incluyen recursos de esos titulares.
 
 ## Inspiración
 
-La dirección visual (oscuridad elegante, plata, carmesí, amatista, dualidad) es una
-interpretación abstracta original. No reproduce personajes, vestuario, símbolos, escenarios
-ni logotipos de terceros.
+La dirección visual (Night Ink/plum, Pearl/Silver Mist, Lavender Mist/Amethyst, Crimson/Scarlet,
+Blossom y dualidad) es una interpretación abstracta original. No reproduce personajes, vestuario,
+símbolos, escenarios ni logotipos de terceros.

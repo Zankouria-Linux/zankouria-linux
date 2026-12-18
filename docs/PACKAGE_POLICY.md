@@ -36,7 +36,8 @@ por defecto y paquetes que descargan componentes propietarios en post-install.
 - Los metapaquetes Zankouria fijan versiones exactas (`=X`) de sus dependencias críticas.
 - CI consulta la API de Arch y regenera los `depends=` en cada release; no hay pines escritos
   a mano en la documentación.
-- Los `provides` y `conflicts` propios se limitan a los necesarios (`zankouria-nvidia-driver`).
+- En el diseño futuro de metas NVIDIA (no implementados en main), los `provides` y `conflicts`
+  propios se limitan a los necesarios (`zankouria-nvidia-driver`).
 - Los virtuales de upstream no se replican ni se modifican.
 
 ## Paquetes marcados out-of-date
@@ -90,7 +91,8 @@ de flags de su cierre (`zankouria repo status`).
 1. Instalación y desinstalación en chroot limpio.
 2. Resolución de dependencias y conflictos.
 3. Auditoría de licencias del cierre.
-4. SBOM generado.
+4. SBOM generado (objetivo; `license-audit` es tooling experimental del ciclo, sin formato
+   definitivo aprobado ni gate de release activo).
 5. Prueba funcional específica cuando exista.
 
 Ver [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md) para publicación y

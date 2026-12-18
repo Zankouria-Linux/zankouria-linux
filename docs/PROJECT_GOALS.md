@@ -5,7 +5,7 @@ solo cuando la evidencia existe.
 
 ## G1: Documentación fundacional
 
-- Entregable: 26 documentos y 18 ADRs en `docs/`.
+- Entregable: documentación en `docs/` (35 documentos Markdown) y 18 ADRs.
 - Aceptación: referencias cruzadas resueltas, sin contradicciones de licencias, ADRs con sus
   ocho campos y estado correcto.
 - Estado: base cumplida; ZK-004 sigue PARTIAL por consistencia documental pendiente de
@@ -20,14 +20,17 @@ solo cuando la evidencia existe.
 - Estado: parcial; paquetes y repo local firmados con clave de desarrollo; keyring, repo remoto y
   firma de producción pendientes (M2: ZK-030/ZK-031/ZK-032/ZK-034).
 
-## G3: ISO 0.1
+## G3: ISO 0.1 (experimental, no finalizada)
 
-- Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalación con `archinstall`
-  (Calamares experimental fuera de 0.1).
+- Entregable: perfil `mkarchiso`, ISO híbrida UEFI/BIOS, instalación con Archinstall 4.5
+  (ruta de referencia) y Calamares 3.4.3 (ruta gráfica experimental integrada con
+  `zankouria-calamares`/`zankouria-calamares-config`; ADR-0017 no se modifica).
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
   primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
-- Estado: parcial; ISO corregida y BIOS/UEFI validados en QEMU y en el ThinkPad T480s probado
-  (HW-001); faltan instalación offline, primer arranque instalado, firma y reproducibilidad.
+- Estado: parcial; ISO experimental corregida y BIOS/UEFI validados en QEMU y en el ThinkPad
+  T480s probado (HW-001); la evidencia QEMU experimental 4/4 del ciclo cubre BIOS/UEFI,
+  instalación y primer arranque con Archinstall 4.5 y Calamares 3.4.3. Faltan hardware físico,
+  release firmada y reproducibilidad; release 0.1 NO-GO por C-01 y 0.1 no se declara finalizada.
 
 ## G4: Estabilidad de actualizaciones
 

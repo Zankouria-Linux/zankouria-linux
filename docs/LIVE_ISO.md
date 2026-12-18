@@ -1,24 +1,32 @@
-# ISO live de Zankouria Linux 0.1
+# ISO live experimental de Zankouria Linux (0.1-alpha)
 
-Guía de la experiencia live de KDE Plasma con los dos instaladores:
+Guía de la experiencia live de KDE Plasma con los dos instaladores, ambos
+integrados como rutas experimentales y ninguno declarado como único:
 
-- **Calamares** (interfaz gráfica): entrada de menú **Install Zankouria**.
-- **Archinstall 4.5** (TUI, alternativa avanzada): entrada de menú
+- **Calamares 3.4.3** (interfaz gráfica, ruta alternativa): entrada de menú
+  **Install Zankouria**.
+- **Archinstall 4.5** (TUI, ruta de referencia y avanzada): entrada de menú
   **Archinstall (advanced installer)** / `zankouria-archinstall`.
 
 Ningún instalador se inicia automáticamente al arrancar o iniciar sesión:
-solo se ejecutan tras abrir su launcher de forma explícita. Ambos producen la
-misma instalación Base Zankouria (KDE Plasma, SDDM, NetworkManager/plasma-nm,
-Bluetooth, firmware/microcódigo según hardware, `zankouria-base`,
-`zankouria-cli`, `zankouria-profiles`, branding y tema). Los perfiles
+solo se ejecutan tras abrir su launcher de forma explícita. Ambos están
+orientados a producir la misma instalación Base Zankouria (KDE Plasma, SDDM,
+NetworkManager/plasma-nm, Bluetooth, firmware/microcódigo según hardware,
+`zankouria-base`, `zankouria-cli`, `zankouria-profiles`, branding y tema). La
+evidencia QEMU experimental del ciclo cubre 4/4 escenarios BIOS/UEFI con ambos
+instaladores (instalación, primer arranque, SDDM/KDE, Welcome y CLI); la matriz
+documenta diferencias justificadas sin declarar paridad total. Los perfiles
 especializados (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU)
-no se instalan en la base; se planifican después en el sistema instalado con
-`zankouria profile list/show/plan/install`.
+no se instalan en la base; se consultan y planifican después en el sistema
+instalado con `zankouria profile list/show/check/plan/install/installed` (alias
+temporal `zankouria profile apply <id>`). `zankouria welcome` muestra la
+bienvenida de primer inicio.
 
-Estado: integración preparada y validada de forma estática; la ISO
-experimental y la instalación real en QEMU corresponden a la fase de
-validación end-to-end. No es una ISO de producción ni declara reproducibilidad
-de release.
+Estado: integración completa y validada estáticamente, con evidencia QEMU
+experimental 4/4 del ciclo (ISO no pública, no release). No es una ISO de
+producción, no se firma como release ni declara reproducibilidad; 0.1 no está
+finalizada y el release 0.1 es NO-GO por C-01. La política de seguridad live
+está en [LIVE_SECURITY.md](LIVE_SECURITY.md).
 
 ## 1. Menú y launchers
 
@@ -31,13 +39,15 @@ Los `.desktop` también se copian a `/etc/skel/Desktop/` para el escritorio del
 usuario live. No existen unidades systemd ni entradas en
 `/etc/xdg/autostart` que lancen instaladores.
 
-- **Install Zankouria** abre Calamares (paquete `zankouria-calamares`) con la
-  configuración `/etc/calamares` de `zankouria-calamares-config`. Si el
-  usuario no es root, el launcher usa `sudo -n /usr/bin/calamares` (sin
-  argumentos) con la regla exacta de `sudoers.d/10-zankouria-live` del
-  hardening live; sin contraseña universal ni `pkexec` genérico. El launcher
-  no pasa `--automated`, `--silent` ni opciones de borrado; el particionado y
-  las confirmaciones son responsabilidad de la configuración Calamares.
+- **Install Zankouria** abre Calamares (paquete `zankouria-calamares`
+  3.4.3-1, binario `/usr/bin/calamares`; `provides=('calamares')`) con la
+  configuración `/etc/calamares` de `zankouria-calamares-config` y el branding
+  de `zankouria-branding`. Si el usuario no es root, el launcher usa
+  `sudo -n /usr/bin/calamares` (sin argumentos) con la regla exacta de
+  `sudoers.d/10-zankouria-live` del hardening live; sin contraseña universal ni
+  `pkexec` genérico. El launcher no pasa `--automated`, `--silent` ni opciones
+  de borrado; el particionado y las confirmaciones son responsabilidad de la
+  configuración Calamares.
 - **Archinstall** es la alternativa avanzada en modo texto. El launcher
   detecta UEFI (`/sys/firmware/efi`) o BIOS y ejecuta
   `archinstall --config /usr/share/zankouria/archinstall/presets/zankouria-base-kde-<uefi|bios>.json`
@@ -83,11 +93,14 @@ perfiles especializados.
 - Hardware/firmware/microcódigo utilitario live: `linux-firmware`,
   `intel-ucode`, `amd-ucode`, `bluez`, `bluez-utils`, `bluedevil`,
   `plasma-nm`, `pciutils`, `usbutils`, `polkit-kde-agent`.
-- Instaladores Zankouria: `archinstall`, `zankouria-calamares` (binario
-  `/usr/bin/calamares`; provee `calamares`), `zankouria-calamares-config`.
+- Instaladores Zankouria: `archinstall`, `zankouria-calamares` (3.4.3-1;
+  binario `/usr/bin/calamares`; provee `calamares`),
+  `zankouria-calamares-config`.
 - Paquetes Zankouria Base: `zankouria-base`, `zankouria-cli`,
   `zankouria-profiles`, `zankouria-branding`, `zankouria-wallpapers`,
-  `zankouria-kde-theme`.
+  `zankouria-kde-theme`. `zankouria-cli` declara `python`, `python-yaml`,
+  `zankouria-profiles` y `kdialog` como dependencias e instala el autostart de
+  Welcome y `/etc/xdg/plasma-welcomerc`.
 
 El paquete `pacman-mirrorlist` instala `/etc/pacman.d/mirrorlist` y el hook de
 archiso descomenta los `Server = https://` activos; tanto Archinstall como
@@ -97,9 +110,12 @@ el sistema instalado, junto con `SigLevel = Required` y firmas de DB/paquetes.
 `kdialog` (repo oficial `extra`, 26.12.0-1, LGPL-2.0-or-later) se incluye de
 forma explícita en la ISO: provee la UI gráfica de Zankouria Welcome en el
 sistema destino. En la ruta Calamares, `unpackfs` copia el airootfs live (y
-por tanto `kdialog`) al destino; en Archinstall se instala como dependencia
-oficial de `zankouria-cli` (Agente 8), que usa `kdialog` para la ventana de
-Welcome sin sentinel si no puede mostrarse.
+por tanto `kdialog`, `zankouria-cli` y `/etc/xdg/plasma-welcomerc`) al
+destino; en Archinstall se instala como dependencia oficial de
+`zankouria-cli`, que usa `kdialog` para la ventana de Welcome y solo escribe el
+sentinel `~/.local/state/zankouria/welcome-seen` tras cerrar la ventana real.
+El paquete también instala `/etc/xdg/plasma-welcomerc` para suprimir Plasma
+Welcome Center sin modificar `plasma-welcome`.
 
 No se incluyen `zankouria-keyring` (solo desarrollo), claves privadas,
 paquetes completos de perfiles AI/ML/Data/Local LLM/Gaming ni drivers GPU
@@ -131,10 +147,14 @@ El helper elimina de forma idempotente la sección `[zankouria]` cuando su
 encuentra un `[zankouria]` remoto o inesperado, y escribe
 `/etc/zankouria/repo-status.txt` en el destino explicando que los paquetes
 Zankouria instalados permanecen pero no hay repo de producción configurado.
-Los instaladores deben aplicar esta misma semántica en su post-instalación
+Los instaladores aplican esta misma semántica en su post-instalación
 (Calamares `zankouria-calamares-config`; Archinstall `custom_commands` del
 preset). La configuración de seguridad live (usuarios, autologin, sudoers,
-SSH, claves y `SigLevel`) es responsabilidad del hardening live.
+SSH, claves y `SigLevel`) está documentada en [LIVE_SECURITY.md](LIVE_SECURITY.md).
+La selección inicial de perfiles queda en `/etc/zankouria/profile-selection.json`
+con `status: "empty"` y `source: "calamares"` o `"archinstall"`; el registro de
+estado de la CLI vive en `/var/lib/zankouria/profiles/state.json`. El build de
+la ISO es experimental/no-release (`make build-iso`, `scripts/build-iso.sh`).
 
 ## 5. Verificación estática
 
@@ -147,7 +167,7 @@ make test-ci
 
 Comprueban lista de paquetes, ausencia de perfiles completos y secretos,
 launchers sin autostart, ruta de presets Archinstall en build y AI rootfs,
-ausencia de `iso/calamares` legado, política de firmas y el saneo del
+ausencia de la ruta Calamares legada, política de firmas y el saneo del
 `pacman.conf` instalado. La validación real de arranque/instalación en QEMU
 (BIOS/UEFI) corresponde a la fase end-to-end; no se declara instalación
 validada solo por estas pruebas estáticas.

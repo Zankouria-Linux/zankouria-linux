@@ -8,20 +8,24 @@ son prueba de funcionamiento. Si no se puede ejecutar la prueba, la tarea queda
 
 ## Orden recomendado
 
-Estado tras PR #2: ZK-040 COMPLETED; ZK-150 COMPLETED para el workflow actual; ZK-020 PARTIAL
-(exploración validada, orquestación primaria en `zankouria-linux`, colaboración con packages y
-branding); ZK-001 PARTIAL (tags/transporte); ZK-006 PARTIAL (evidencia formal de Gates pendiente);
-ZK-007 PARTIAL. Gates 0-3 aprobados históricamente no cierran M0 ni sustituyen los criterios
-formales de ZK-006.
+Estado actual (2026-12-18, R2 final): mains sin fusiones (`4af948d2`/`5ea69455`/`cdc6cde3`);
+12 PRs nuevas abiertas (#22–#33) pendientes de revisión/aprobación, sin fusionar; evidencia QEMU
+experimental 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) del ciclo; release 0.1 NO-GO por
+C-01 (sin cadena de confianza de producción). ZK-040 COMPLETED; ZK-150 COMPLETED para el
+workflow actual; ZK-020 PARTIAL (build en chroot limpio documentado, sin build e2e de release);
+ZK-001 PARTIAL (tags/transporte); ZK-006 PARTIAL (evidencia formal de Gates pendiente); ZK-007
+PARTIAL. Gates 0-3 aprobados históricamente no cierran M0 ni sustituyen los criterios formales
+de ZK-006. 0.1 no se declara finalizada.
 
 1. **Cerrar fundación:** ZK-001, ZK-002, ZK-003, ZK-004, ZK-005, ZK-006, ZK-007.
 2. **Asegurar empaquetado:** ZK-020 (orquestación en Linux; colaboración packages/branding),
    ZK-021, ZK-030, ZK-034.
 3. **Repositorio real:** ZK-031, ZK-032, ZK-033, ZK-035.
 4. **ISO:** ZK-040 (completado), ZK-041, ZK-042.
-5. **Instalador y matriz 0.1:** ZK-047, ZK-048, ZK-049 con `archinstall`. Calamares
-   (ZK-043/ZK-044/ZK-045) y los perfiles futuros ZK-046 (AI/ML, Developer, Gaming, Full) quedan
-   fuera de 0.1.
+5. **Instalador y matriz 0.1:** ZK-047, ZK-048, ZK-049 con Archinstall 4.5 como ruta de
+   referencia; Calamares 3.4.3 (ZK-043/ZK-044/ZK-045) está integrado como ruta gráfica
+   experimental y los perfiles v1.0 (ZK-046) como contrato experimental. ADR-0017 no se
+   modifica y 0.1 no se declara finalizada.
 6. **Validación instalada:** ZK-010, ZK-011, ZK-014, ZK-015.
 7. **Escritorio:** ZK-060, ZK-061, ZK-063, ZK-065, ZK-067.
 8. **Developer:** ZK-090, ZK-091, ZK-092, ZK-093.
@@ -129,10 +133,13 @@ Una tarea solo se marca completada si:
 - **UEFI:** no publicar ISO como soportada hasta cerrar ZK-049 (matriz del sistema instalado y
   filesystems, M4) y la matriz de hardware; ZK-040 está completado para arranque live.
 - **Secure Boot:** fuera de 0.1; no se promete.
-- **Calamares:** fuera de la ISO 0.1; `archinstall` es el único instalador de referencia.
+- **Calamares:** Archinstall 4.5 es la ruta de referencia; Calamares 3.4.3 está integrado
+  como ruta gráfica experimental (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y
+  `zankouria-calamares-config`). La evidencia QEMU experimental 4/4 del ciclo cubre ambos
+  instaladores; no se declara release ni equivalencia formal total sin revisión de su matriz.
 - **Entorno live:** la entrada «Zankouria Linux install medium» inicia el entorno live,
-  no un instalador gráfico. En 0.1 `archinstall` es un instalador CLI; Calamares no está
-  incluido en la ISO.
+  no un instalador automático. Los launchers **Install Zankouria** (Calamares) y
+  **Archinstall (advanced installer)** se abren manualmente; ninguno se ejecuta al arrancar.
 - **NVIDIA:** no publicar paquetes ni mirrors hasta ZK-118.
 - **Hardware:** sin GPU física, los estados quedan en `NEEDS VALIDATION`.
 - **Claves:** sin keyring de producción no hay repo público. Ver ADR-0018.

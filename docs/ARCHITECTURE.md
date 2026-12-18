@@ -12,7 +12,7 @@ flowchart TB
         B2["Repositorios Zankouria"]
         B3["Metapaquetes y perfiles"]
         B4["CLI zankouria"]
-        B5["ISO + instalador (archinstall en 0.1)"]
+        B5["ISO + instaladores (Archinstall 4.5 / Calamares experimental)"]
     end
     subgraph Sistema
         C1["KDE Plasma Wayland"]
@@ -38,7 +38,7 @@ flowchart TB
 | NVIDIA | Flavors, paquetes, transiciones | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 | AI/ML | Frameworks, entornos, matrices | [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md) |
 | Desktop | KDE, Wayland, audio, red | [ROADMAP.md](ROADMAP.md) |
-| Instalador | `archinstall` en 0.1; Calamares experimental fuera de 0.1; perfiles y recuperación | [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md) |
+| Instalador | Archinstall 4.5 como ruta de referencia y Calamares 3.4.3 como ruta gráfica experimental integrada; perfiles y recuperación | [INSTALLATION.md](INSTALLATION.md), [ARCHINSTALL.md](ARCHINSTALL.md), [LIVE_ISO.md](LIVE_ISO.md) |
 | Herramientas | `zankouria`, diagnóstico, repair | [NVIDIA_DRIVER_ARCHITECTURE.md](NVIDIA_DRIVER_ARCHITECTURE.md) |
 
 ## Repositorios de código
@@ -97,31 +97,28 @@ El canal `stable` no es Arch al día: es un snapshot fechado y probado. Ver
 ```mermaid
 sequenceDiagram
     participant U as Usuario
-    participant C as Instalador (archinstall en 0.1)
-    participant D as zankouria-nvidia-detect
+    participant C as Instalador (Archinstall 4.5 / Calamares experimental)
+    participant D as Detección GPU propuesta (no implementada)
     participant P as pacman
-    participant R as zankouria-nvidia-repair
-    U->>C: Inicia instalación
-    C->>D: Detecta GPU (PCI ID)
-    D-->>C: Rama y flavor recomendados
-    C->>U: Muestra inventario y licencias
-    U-->>C: Acepta perfil
-    C->>P: Instala metas y configuración
+    participant R as Recuperación futura (no implementada)
+    U->>C: Inicia instalación base
+    C->>P: Instala base, KDE y paquetes Zankouria
     P-->>C: Resultado
-    C->>R: Verificación post-install
-    R-->>U: Estado y limitaciones
+    C->>U: Primer arranque: SDDM, KDE, Welcome y CLI
+    Note over U,R: El flujo con detección/instalación NVIDIA automática es diseño futuro; la CLI actual solo informa sysfs con `zankouria gpu info`/`doctor`
 ```
 
 ## Componentes propios
 
 | Componente | Función | Estado |
 |---|---|---|
-| `zankouria-base` | Identidad, `/etc/zankouria/`, defaults | Implementado en live; fuente en packages |
-| `zankouria` CLI | doctor, gpu, env, repo | Implementado (5 comandos, 27 pruebas); faltan `env` y `gpu detect` |
-| `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Detección básica por sysfs; DB pendiente |
-| `zankouria-inventory` | Manifiesto de licencias | Planificado |
-| `zankouria-nvidia-repair` | Recuperación de driver y arranque | Planificado |
-| `zankouria-calamares` | Instalador con branding propio | Experimental, fuera de 0.1; sin paquete |
+| `zankouria-base` | Identidad, `/etc/zankouria/`, dependencias hardware base y helpers de microcódigo | Implementado; paquete `0.1.0-2` en packages |
+| `zankouria-cli` | `welcome`, `profile list/show/check/plan/install/installed`, `doctor`, `system info`, `gpu info`, `repo status` | Implementado en packages; alias temporal `profile apply`; faltan `env` y `gpu detect` |
+| `zankouria-profiles` | Catálogo verificado, manifiestos, schema y validador/resolutor central en `/usr/share/zankouria/profiles/` | Implementado en packages |
+| `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Planificado; no existe paquete/CLI en main. La detección actual es `zankouria gpu info`/`zankouria doctor` por sysfs |
+| `zankouria-inventory` | Manifiesto de licencias | Planificado; no existe en main (tooling experimental `license-audit` en PR #30 del ciclo) |
+| `zankouria-nvidia-repair` | Recuperación de driver y arranque | Planificado; no existe en main |
+| `zankouria-calamares` | Calamares 3.4.3 upstream (`provides=('calamares')`) + branding/configuración Zankouria | Paquete `3.4.3-1` y `zankouria-calamares-config`; ruta gráfica experimental integrada |
 
 ## Decisiones
 
