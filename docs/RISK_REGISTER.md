@@ -8,15 +8,15 @@ Cada riesgo enlaza tareas del [TASK_BACKLOG.md](TASK_BACKLOG.md).
 | ID | Riesgo | Prob. | Impacto | Severidad | Mitigación | Tareas |
 |---|---|---|---|---|---|---|
 | R-01 | UEFI falla en hardware distinto del ThinkPad T480s validado (QEMU CD-ROM/USB y T480s físico PASS) | Media | Medio | Media | Mantener matriz ZK-049 y pruebas por familia de firmware; no generalizar compatibilidad desde un solo equipo | ZK-049 |
-| R-02 | Calamares no empaqueta por dependencias KF6/Qt6 | Media | Alto | Alta | Empezar desde PKGBUILD upstream, build en chroot y prueba de arranque | ZK-043, ZK-044 |
-| R-03 | Instalación a disco deja sistema no arrancable | Alta | Alto | Crítica | Test automatizado con `archinstall`, primer arranque en QEMU; unpackfs solo en rama Calamares experimental | ZK-048, ZK-047, ZK-010 |
+| R-02 | Cambios upstream o dependencias KF6/Qt6 rompen el build de `zankouria-calamares` 3.4.3 | Media | Medio | Media | PKGBUILD versionado y firmado, build en chroot y pruebas; actualizar con revisión y revalidar QEMU | ZK-043, ZK-044 |
+| R-03 | Instalación a disco deja sistema no arrancable | Alta | Alto | Crítica | Evidencia QEMU 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) del ciclo en ISO experimental; faltan hardware físico, release firmada y automatización estable | ZK-048, ZK-047, ZK-010 |
 | R-04 | Actualización de kernel/driver rompe la GPU | Alta | Alto | Crítica | Doble kernel, snapshot previo y CI de matriz | ZK-015, ZK-035, ZK-116 |
 | R-05 | Wheels AI/ML cambian ABI y rompen entornos | Alta | Medio | Alta | Lockfiles, plantillas versionadas y CI semanal | ZK-101, ZK-106 |
 | R-06 | Detección GPU incompleta o incorrecta | Media | Alto | Alta | DB generada desde fuente oficial con hash y revisión | ZK-110 |
 | R-07 | NVIDIA no puede redistribuirse o cambia licencia | Media | Alto | Crítica | Revisión legal antes de publicar; no mirror sin permiso | ZK-118, ZK-114 |
 | R-08 | Rama 580 queda EOL antes de lo previsto | Media | Medio | Media | Política de deprecación y aviso de 6 meses | ZK-114 |
 | R-09 | Secure Boot rechaza módulos o ISO | Alta | Alto | Crítica | MOK documentado y pruebas en OVMF/hardware | ZK-050, ZK-116 |
-| R-10 | Reproducibilidad no se logra (ZK-020 aún sin integración versionada; ZK-023/ZK-041 no iniciados) | Media | Medio | Media | Integrar chroot limpio con repos fijados y snapshots, fechas y entorno; probar temprano | ZK-020, ZK-023, ZK-041 |
+| R-10 | Reproducibilidad no se logra (ZK-020 sigue PARTIAL sin build e2e de release con snapshot D; ZK-023/ZK-041 no iniciados) | Media | Medio | Media | Integrar chroot limpio con repos fijados y snapshots, fechas y entorno; probar temprano | ZK-020, ZK-023, ZK-041 |
 | R-11 | Snapshots demasiado grandes o caros | Media | Medio | Media | Medir antes de publicar; retención y deduplicación | ZK-032 |
 | R-12 | Firma de producción comprometida | Baja | Muy alto | Crítica | Clave offline, subclaves, rotación y auditoría | ZK-030, ZK-145 |
 | R-13 | La CI remota verde no cubre ISO, QEMU, firmas ni reproducibilidad y puede no detectar regresiones de arranque | Media | Medio | Media | Mantener evidencia de arranque separada y automatizar ISO/arranque en ZK-152; no confundir CI de paquetes con certificación física | ZK-150, ZK-152 |

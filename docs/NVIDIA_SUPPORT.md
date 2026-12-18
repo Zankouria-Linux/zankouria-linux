@@ -44,11 +44,15 @@ Documentadas por NVIDIA, no inferidas:
 - Consumo marginalmente mayor en algunos escenarios.
 - RTD3 solo en Ampere y posteriores.
 
-Se publican en la documentación de instalación y en `zankouria doctor`.
+Se documentan en esta guía y en [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md); `zankouria doctor` solo
+muestra la detección de GPU/driver por sysfs (y, si hay GPU NVIDIA, que la integración oficial
+no está incluida en 0.1), sin validar el driver propietario.
 
 ## Selección de flavor y rama
 
-Reglas de [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), aplicadas por `zankouria-nvidia-detect`:
+Reglas de [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md). La detección automática versionada por PCI
+ID (`zankouria-nvidia-detect`) es trabajo futuro no implementado en main; la CLI actual
+(`zankouria gpu info`, `zankouria doctor`) solo identifica GPU/driver por sysfs:
 
 1. Una GPU Blackwell o posterior fuerza módulo abierto.
 2. Un sistema con pre-Turing y sin Blackwell puede usar la rama propietaria 580 como stack
@@ -90,8 +94,10 @@ NVIDIA + AMD o Intel: dos stacks independientes; PRIME/offload. No es una config
 | NCCL | BSD-3-Clause | FOSS |
 | `nvidia-container-toolkit` | Apache-2.0 | FOSS |
 
-El driver completo no es software libre. La instalación con NVIDIA se declara como
-`nvidia-official`; ver [FOSS_POLICY.md](FOSS_POLICY.md).
+El driver completo no es software libre. El add-on `nvidia-gpu-compute` declara componentes
+`Mixed`/`Proprietary` y exige consentimiento explícito en la CLI (`zankouria profile plan/install`);
+no se activa automáticamente ni instala drivers. Ver [FOSS_POLICY.md](FOSS_POLICY.md) y
+`zankouria-packages/profiles/docs/ARCHITECTURE.md`.
 
 ## Ciclo de vida
 

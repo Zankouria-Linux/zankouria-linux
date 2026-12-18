@@ -8,11 +8,14 @@ son prueba de funcionamiento. Si no se puede ejecutar la prueba, la tarea queda
 
 ## Orden recomendado
 
-Estado tras PR #2: ZK-040 COMPLETED; ZK-150 COMPLETED para el workflow actual; ZK-020 PARTIAL
-(exploración validada, orquestación primaria en `zankouria-linux`, colaboración con packages y
-branding); ZK-001 PARTIAL (tags/transporte); ZK-006 PARTIAL (evidencia formal de Gates pendiente);
-ZK-007 PARTIAL. Gates 0-3 aprobados históricamente no cierran M0 ni sustituyen los criterios
-formales de ZK-006.
+Estado actual (2026-12-18, R2 final): mains sin fusiones (`4af948d2`/`5ea69455`/`cdc6cde3`);
+12 PRs nuevas abiertas (#22–#33) pendientes de revisión/aprobación, sin fusionar; evidencia QEMU
+experimental 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) del ciclo; release 0.1 NO-GO por
+C-01 (sin cadena de confianza de producción). ZK-040 COMPLETED; ZK-150 COMPLETED para el
+workflow actual; ZK-020 PARTIAL (build en chroot limpio documentado, sin build e2e de release);
+ZK-001 PARTIAL (tags/transporte); ZK-006 PARTIAL (evidencia formal de Gates pendiente); ZK-007
+PARTIAL. Gates 0-3 aprobados históricamente no cierran M0 ni sustituyen los criterios formales
+de ZK-006. 0.1 no se declara finalizada.
 
 1. **Cerrar fundación:** ZK-001, ZK-002, ZK-003, ZK-004, ZK-005, ZK-006, ZK-007.
 2. **Asegurar empaquetado:** ZK-020 (orquestación en Linux; colaboración packages/branding),
@@ -132,7 +135,8 @@ Una tarea solo se marca completada si:
 - **Secure Boot:** fuera de 0.1; no se promete.
 - **Calamares:** Archinstall 4.5 es la ruta de referencia; Calamares 3.4.3 está integrado
   como ruta gráfica experimental (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y
-  `zankouria-calamares-config`) y no se declara equivalente ni validado end-to-end sin QEMU.
+  `zankouria-calamares-config`). La evidencia QEMU experimental 4/4 del ciclo cubre ambos
+  instaladores; no se declara release ni equivalencia formal total sin revisión de su matriz.
 - **Entorno live:** la entrada «Zankouria Linux install medium» inicia el entorno live,
   no un instalador automático. Los launchers **Install Zankouria** (Calamares) y
   **Archinstall (advanced installer)** se abren manualmente; ninguno se ejecuta al arrancar.

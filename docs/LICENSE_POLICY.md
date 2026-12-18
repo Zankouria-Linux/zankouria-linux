@@ -73,9 +73,14 @@ Cada paquete publicado conserva:
 
 ## Herramientas propias
 
-`zankouria-inventory` (propuesto) genera el manifiesto del sistema instalado: licencia por paquete,
-clasificación del cierre, componentes no libres y excepciones de firmware. `zankouria doctor` lo
-muestra de forma legible. Ninguna de las dos certifica licencias; solo reportan evidencia.
+`zankouria-inventory` (propuesto, no implementado en main) generaría el manifiesto del sistema
+instalado: licencia por paquete, clasificación del cierre, componentes no libres y excepciones
+de firmware. La CLI actual `zankouria doctor` muestra la composición declarada de perfiles y
+catálogo (FOSS/Mixed/Proprietary/Unknown) y la excepción de firmware, no la licencia de cada
+paquete instalado. La herramienta experimental `license-audit`
+(`packages/tools/license-audit/`, PR #30 del ciclo, pendiente de integración en main al corte)
+genera auditoría de catálogo y SBOM experimental (CycloneDX/SPDX sin formato definitivo
+aprobado). Ninguna certifica licencias; solo reportan evidencia.
 
 ## Licencias del proyecto
 

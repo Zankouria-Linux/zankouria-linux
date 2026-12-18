@@ -93,7 +93,7 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 | Esquema oscuro en apps Qt | Passed |
 | Wallpaper | Passed |
 | Sesión live en ISO corregida | Passed en QEMU y validación física T480s (KDE Plasma con tema Zankouria); captura QEMU versionada |
-| SDDM | Not Tested |
+| SDDM | Arranque validado en QEMU 4/4 del ciclo (instalación Archinstall/Calamares); captura del tema SDDM pendiente |
 | HiDPI y multimonitor | Not Tested |
 
 Capturas en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.

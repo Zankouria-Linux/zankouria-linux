@@ -6,19 +6,21 @@ alternativa con Calamares** (experimental, integrada y validada estáticamente;
 paquetes `zankouria-calamares` 3.4.3-1 con `provides=('calamares')` y
 `zankouria-calamares-config`); este documento cubre Archinstall y enlaza
 [LIVE_ISO.md](LIVE_ISO.md) para la ruta Calamares. Ambas rutas están completas
-como integración experimental y ninguna se declara lista ni 0.1 finalizada sin
-la instalación real en QEMU y el primer arranque (ZK-048/ZK-010 pendientes).
+como integración experimental; la evidencia QEMU experimental del ciclo cubre 4/4
+escenarios BIOS/UEFI (Archinstall 4.5 y Calamares 3.4.3: instalación, primer arranque,
+SDDM/KDE, Welcome y CLI). Ninguna ruta se declara release ni 0.1 finalizada; el
+release 0.1 es NO-GO por C-01 (sin cadena de confianza de producción).
 
 > Estado: presets, plantillas, validador y script post-install versionados y
 > validados estáticamente; el script post-install se prueba con raíces
 > temporales y los presets/layouts se validan con el parser real de Archinstall
-> 4.5 en contenedor. La validación QEMU del ciclo ejecutó BIOS completo y UEFI
-> con un fixture equivalente que añadía el flag `esp`; con la plantilla UEFI
-> original (solo `boot`) la instalación falló en systemd-boot con `Could not
-> detect EFI system partition`. La plantilla se corrigió a
-> `flags: ["esp", "boot"]` y su revalidación en QEMU UEFI está pendiente al
-> reconstruir la ISO experimental. No se declara 0.1 instalable ni finalizada
-> por este documento.
+> 4.5 en contenedor. La validación QEMU del ciclo ejecutó BIOS/UEFI completos
+> (4/4 escenarios Archinstall 4.5 y Calamares 3.4.3 sobre ISO experimental) con
+> la plantilla corregida `flags: ["esp", "boot"]`; con la plantilla UEFI original
+> (solo `boot`) la instalación había fallado en systemd-boot con `Could not
+> detect EFI system partition`. La evidencia QEMU es experimental y no sustituye
+> hardware físico ni release firmada. No se declara 0.1 instalable ni finalizada
+> por este documento; release 0.1 NO-GO por C-01.
 
 ## Requisitos y alcance
 
@@ -133,7 +135,9 @@ El preset fija:
   conflictivos/innecesarios).
 - `profile_config`: `Desktop` / `KDE Plasma` (`plasma-meta`), greeter `sddm`
   (necesario para el tema SDDM de `zankouria-branding`), driver
-  `All open-source` (FOSS-only; sin userspace NVIDIA propietario ni CUDA/ROCm).
+  `All open-source` (stack gráfico FOSS: Mesa/Vulkan/Xorg; sin userspace NVIDIA
+  propietario ni CUDA/ROCm; la instalación incluye firmware como excepción declarada,
+  por lo que no se etiqueta todo el sistema como FOSS-only).
 - `locale_config`: teclado `us`, locale `en_US.UTF-8`, consola `default8x16`;
   `timezone: UTC`; `ntp: true`. Puedes cambiarlos en la TUI antes de instalar.
 - `swap`: zram con `zstd`; `pacman_config`: color y 5 descargas paralelas.
@@ -220,8 +224,8 @@ particionado real en las pruebas de este repositorio; las pruebas validan la
 geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor) y
 la validación QEMU del ciclo probó en UEFI un fixture con
 `flags: ["esp", "boot"]`. La plantilla corregida queda pendiente de
-revalidación UEFI al reconstruir la ISO experimental; no se declara 0.1
-instalable/finalizada.
+revalidación UEFI en la ISO experimental del ciclo (4/4 escenarios BIOS/UEFI
+Archinstall/Calamares); no se declara 0.1 instalable/finalizada ni release.
 
 ## 5. Primer arranque y repositorio del sistema instalado
 
@@ -277,14 +281,16 @@ debilitadas), rechaza claves dev/`zankouria-keyring` y deja
 
 Limitaciones conocidas actualmente:
 
-- El primer arranque real, SDDM y `zankouria doctor` en el sistema instalado
-  no se han probado end-to-end en este ciclo (QEMU end-to-end pendiente).
-- La ruta gráfica alternativa Calamares está integrada como experimental; no
-  se declara lista, equivalente ni validada end-to-end hasta la prueba real
-  desechable en QEMU.
-- La ISO es experimental y no se publica ni se firma como release; no hay
-  firma/repositorio de producción y los perfiles que instalen paquetes
-  Zankouria nuevos necesitarán un repo firmado cuando exista.
+- La evidencia QEMU experimental del ciclo (4/4 BIOS/UEFI) cubrió instalación,
+  primer arranque, SDDM/KDE, Welcome y CLI con Archinstall 4.5 y Calamares 3.4.3;
+  no hay validación en hardware físico ni release de producción, y la matriz de
+  equivalencia documenta diferencias justificadas (bootloader/apps/upstream) sin
+  declarar paridad total.
+- La ruta gráfica alternativa Calamares está integrada como experimental; no se
+  declara release ni equivalente formal sin revisión de la matriz QEMU.
+- La ISO es experimental y no se publica ni se firma como release; release 0.1
+  NO-GO por C-01 (sin claves, repositorio ni firma de producción) y los perfiles
+  que instalen paquetes Zankouria nuevos necesitarán un repo firmado cuando exista.
 
 ## 6. Perfiles opcionales: qué instala la base y cómo elegir después
 
@@ -380,8 +386,10 @@ Familias de perfiles y lo que el usuario debe entender:
 
 Reglas de licencia y seguridad:
 
-- La base es FOSS-only: no incluye driver NVIDIA con userspace propietario,
-  CUDA ni componentes `Mixed`/`Proprietary`.
+- La base no incluye driver NVIDIA con userspace propietario, CUDA ni
+  componentes `Mixed`/`Proprietary` en los perfiles declarados; incluye
+  `linux-firmware`/firmware como excepción de firmware no FOSS declarada
+  (`FOSS_POLICY`), por lo que no se etiqueta como FOSS-only sin matices.
 - `multilib` no se habilita en la base; solo un perfil que lo declare (por
   ejemplo Gaming) puede proponerlo mostrando el cambio antes de aplicarlo.
 - Cualquier componente Mixed/Proprietary requiere inventario y confirmación

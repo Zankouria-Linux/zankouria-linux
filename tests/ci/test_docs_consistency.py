@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Pruebas de coherencia documental y detección de términos heredados (M-04).
 
-Cubren documentación de producto en `README.md` y `docs/*.md`:
+Auditan TODOS los documentos de producto de `README.md` y `docs/*.md`:
 - paleta canónica Zankou y ausencia de la paleta antigua (Obsidiana/plata/oro,
   `gold.detail`, ratios heredados) y de amarillo/dorado como identidad;
-- ausencia de la ruta Calamares legada `iso/calamares` y de comandos obsoletos
-  (`zankouria apply` sin `profile`), permitiendo menciones negativas explícitas;
-- comandos, rutas, paquetes e instaladores reales de los mains;
-- ausencia de etiquetas internas de ciclo y de afirmaciones de 0.1 finalizada.
+- ausencia de la ruta Calamares legada `iso/calamares`, de comandos obsoletos
+  (`zankouria apply` sin `profile`) y de comandos/paquetes inexistentes que no
+  estén explícitamente marcados como propuesta/futuro o negados;
+- comandos, rutas, paquetes e instaladores reales de los mains/ciclo;
+- ausencia de etiquetas internas de ciclo/agentes y de afirmaciones obsoletas
+  (0.1 finalizada, "no hay PRs abiertas", instalación "sin probar", FOSS-only
+  incorrecto).
 
 Los documentos formales/históricos (`DECISIONS.md`, `MILESTONES.md`,
 `TASK_BACKLOG.md`) y las secciones marcadas como registro histórico se excluyen
-de las comprobaciones de términos heredados para no dar falsos positivos.
+explícitamente de las comprobaciones de términos heredados para no dar falsos
+positivos; todo el resto de `docs/*.md` queda cubierto.
 """
 
 from __future__ import annotations
@@ -23,32 +27,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 
-# Documentos activos de producto revisados en este test.
-ACTIVE_DOCS = [
-    ROOT / "README.md",
-    DOCS / "VISUAL_IDENTITY.md",
-    DOCS / "KDE_THEME.md",
-    DOCS / "INSTALLATION.md",
-    DOCS / "ARCHINSTALL.md",
-    DOCS / "LIVE_ISO.md",
-    DOCS / "LIVE_SECURITY.md",
-    DOCS / "FOSS_POLICY.md",
-    DOCS / "BRANDING.md",
-    DOCS / "AUDIT.md",
-    DOCS / "ARCHITECTURE.md",
-    DOCS / "PROJECT_GOALS.md",
-    DOCS / "ROADMAP.md",
-    DOCS / "IMPLEMENTATION_GUIDE.md",
-    DOCS / "PROJECT_STATUS.md",
-    DOCS / "IMPLEMENTATION_STATUS.md",
-]
-
-# Documentos formales/de registro que conservan menciones históricas legítimas.
-HISTORICAL_ONLY = [
+# Documentos formales/de registro que conservan menciones históricas legítimas
+# (ADR, hitos y backlog aprobados). No se editan en M-04 por regla de coordinación.
+HISTORICAL_FORMAL_DOCS = {
     DOCS / "DECISIONS.md",
     DOCS / "MILESTONES.md",
     DOCS / "TASK_BACKLOG.md",
-]
+}
+
+ALL_DOCS = [ROOT / "README.md", *sorted(DOCS.glob("*.md"))]
+ACTIVE_DOCS = [path for path in ALL_DOCS if path not in HISTORICAL_FORMAL_DOCS]
 
 HISTORICAL_MARKERS = (
     "## Registro histórico",
@@ -56,9 +44,21 @@ HISTORICAL_MARKERS = (
 )
 
 NEGATION = re.compile(
-    r"\b(?:no|ni|sin|nunca|ninguno|ninguna|tampoco|prohib\w*|evitar|evita|fuera de|excluye|excluido)\b",
+    r"\b(?:no|ni|sin|nunca|ninguno|ninguna|tampoco|prohib\w*|evitar|evita|fuera de|excluye|excluido|excepto|salvo)\b",
     re.IGNORECASE,
 )
+
+FUTURE_MARKERS = re.compile(
+    r"(?:propuest[oa]s?|diseñ[oa]\s+(?:futuro|propuest)|no\s+implementad[oa]|no\s+existe|"
+    r"planificad[oa]|trabajo\s+futuro|futuro|pendiente\s+de\s+implementar|en\s+diseño|"
+    r"sin\s+implementar|aún\s+no\s+existe|todavía\s+no\s+existe)",
+    re.IGNORECASE,
+)
+
+# Documentos que declaran en su cabecera ser diseño propuesto/no implementado.
+PROPOSED_DESIGN_DOCS = {
+    DOCS / "NVIDIA_DRIVER_ARCHITECTURE.md",
+}
 
 # Tokens/valores de la paleta antigua (Obsidiana/plata/carmesí/amatista/oro).
 OLD_PALETTE_PATTERNS = (
@@ -81,6 +81,28 @@ OLD_PALETTE_PATTERNS = (
 )
 
 GOLD_TERMS = re.compile(r"\b(?:gold|dorad[oa]s?|amarill[oa]s?|yellow)\b", re.IGNORECASE)
+
+# Comandos que no existen en la CLI actual (solo valen negados o como futuro).
+NONEXISTENT_COMMANDS = (
+    re.compile(r"\bzankouria\s+report\b"),
+    re.compile(r"\bzankouria\s+env\s+(?:create|doctor)\b"),
+    re.compile(r"\bzankouria\s+gpu\s+(?:detect|setup)\b"),
+    re.compile(r"\bzankouria-inventory\b"),
+)
+
+# Paquetes/comandos propuestos no implementados en main: solo permitidos si el
+# documento es un diseño propuesto con banner o la mención está marcada futuro/negada.
+PROPOSED_PACKAGE_NAMES = (
+    re.compile(r"\bzankouria-nvidia-(?:detect|switch|repair|driver-open|driver-580|cuda|container)\b"),
+    re.compile(r"\bzankouria-nvidia-driver\b"),
+)
+
+# Rutas de diseño futuro que no deben presentarse como existentes en main salvo
+# en documentos de diseño propuesto con banner o con contexto futuro/negado.
+PROPOSED_ROUTES = (
+    re.compile(r"/var/lib/zankouria/consent/"),
+    re.compile(r"/etc/modprobe\.d/zankouria-nvidia\.conf"),
+)
 
 CANONICAL_DARK = (
     "#14131B",  # Night Ink
@@ -140,10 +162,82 @@ def active_texts() -> dict[Path, str]:
     return {path: strip_historical_sections(read(path)) for path in ACTIVE_DOCS}
 
 
+def context_window(lines: list[str], index: int) -> str:
+    return " ".join(lines[max(0, index - 1) : index + 2])
+
+
 def context_negated(lines: list[str], index: int) -> bool:
     """True si la línea o una adyacente expresa prohibición/negación."""
-    window = lines[max(0, index - 1) : index + 2]
-    return any(NEGATION.search(item) for item in window)
+    return bool(NEGATION.search(context_window(lines, index)))
+
+
+def context_future(lines: list[str], index: int) -> bool:
+    """True si la línea/adyacente o su sección markdown es propuesta/futura."""
+    if FUTURE_MARKERS.search(context_window(lines, index)):
+        return True
+    section = ""
+    for line in reversed(lines[: index + 1]):
+        if line.startswith("#"):
+            section = line
+            break
+    if not section:
+        return False
+    start = lines.index(section) if section in lines else 0
+    end = len(lines)
+    for pos in range(start + 1, len(lines)):
+        if lines[pos].startswith("#"):
+            end = pos
+            break
+    return bool(FUTURE_MARKERS.search(" ".join(lines[start:end])))
+
+
+def has_proposed_banner(text: str) -> bool:
+    head = "\n".join(text.splitlines()[:15]).lower()
+    return "diseño propuesto" in head and "no implementado" in head
+
+
+class CoverageTests(unittest.TestCase):
+    def test_all_docs_are_audited_explicitly(self) -> None:
+        all_docs = [ROOT / "README.md", *sorted(DOCS.glob("*.md"))]
+        self.assertEqual(all_docs, ALL_DOCS)
+        self.assertGreaterEqual(len(ALL_DOCS), 35)
+        self.assertEqual(set(ACTIVE_DOCS) | set(HISTORICAL_FORMAL_DOCS), set(ALL_DOCS))
+        self.assertEqual(set(ACTIVE_DOCS) & set(HISTORICAL_FORMAL_DOCS), set())
+        # No debe quedar ningún doc de producto sin cubrir (eran 16 de 35).
+        self.assertGreaterEqual(len(ACTIVE_DOCS), 32)
+        for path in ACTIVE_DOCS:
+            self.assertTrue(path.is_file(), path)
+            self.assertTrue(read(path).strip(), path)
+
+    def test_gpu_support_describes_real_current_cli(self) -> None:
+        text = read(DOCS / "GPU_SUPPORT.md")
+        lines = text.splitlines()
+        for phrase in (
+            "compara el gfx de",
+            "torch.cuda.get_arch_list",
+            "rocminfo",
+            "backends disponibles",
+            "reporta IOMMU y grupos",
+        ):
+            self.assertNotIn(phrase, text, phrase)
+        for number, line in enumerate(lines):
+            if "zankouria report" in line:
+                self.assertTrue(
+                    context_negated(lines, number),
+                    f"GPU_SUPPORT promete comando inexistente: {line}",
+                )
+        for needle in (
+            "zankouria gpu info",
+            "zankouria doctor",
+            "lspci -nnk",
+            "detección de GPU/driver",
+            "no existe un comando",
+        ):
+            self.assertIn(needle, text, needle)
+
+    def test_proposed_design_docs_have_explicit_banner(self) -> None:
+        for path in PROPOSED_DESIGN_DOCS:
+            self.assertTrue(has_proposed_banner(read(path)), path)
 
 
 class PaletteConsistencyTests(unittest.TestCase):
@@ -161,7 +255,7 @@ class PaletteConsistencyTests(unittest.TestCase):
         self.assertRegex(text, r"branding/palette\.md")
         self.assertRegex(text, r"ZANKOU_DESIGN_SYSTEM\.md")
 
-    def test_active_docs_have_no_old_palette_values(self) -> None:
+    def test_all_active_docs_have_no_old_palette_values(self) -> None:
         for path, text in active_texts().items():
             lines = text.splitlines()
             for number, line in enumerate(lines):
@@ -186,7 +280,6 @@ class PaletteConsistencyTests(unittest.TestCase):
         self.assertRegex(kde, r"palette\.md")
         self.assertIn("#14131B", kde.upper())
         self.assertIn("#A92D4B", kde.upper())
-        # La línea duplicada de plasma-apply-colorscheme no debe reaparecer.
         adjacent = [
             (prev, curr)
             for prev, curr in zip(kde.splitlines(), kde.splitlines()[1:])
@@ -202,19 +295,16 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
             for line in text.splitlines():
                 if "iso/calamares" in line:
                     self.fail(f"{path.name}: referencia a Calamares legado: {line}")
-        for path in HISTORICAL_ONLY:
+        for path in HISTORICAL_FORMAL_DOCS:
             self.assertTrue(path.is_file(), path)
 
     def test_no_top_level_zankouria_apply_command(self) -> None:
         pattern = re.compile(r"\bzankouria\s+apply\b")
         for path, text in active_texts().items():
-            for line in text.splitlines():
-                if pattern.search(line):
-                    self.assertRegex(
-                        line,
-                        NEGATION,
-                        f"{path.name}: comando obsoleto zankouria apply: {line}",
-                    )
+            lines = text.splitlines()
+            for number, line in enumerate(lines):
+                if pattern.search(line) and not context_negated(lines, number):
+                    self.fail(f"{path.name}: comando obsoleto zankouria apply: {line}")
 
     def test_profile_apply_only_as_temporary_alias(self) -> None:
         alias = re.compile(r"zankouria\s+profile\s+apply\s+<id>|profile apply")
@@ -223,9 +313,9 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
             for number, line in enumerate(lines):
                 if not alias.search(line):
                     continue
-                combined = " ".join(lines[max(0, number - 1) : number + 2]).lower()
                 if context_negated(lines, number):
                     continue
+                combined = context_window(lines, number).lower()
                 self.assertTrue(
                     any(
                         token in combined
@@ -240,36 +330,84 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
                     f"{path.name}: profile apply sin contexto de alias temporal: {line}",
                 )
 
+    def test_no_nonexistent_commands_or_proposed_packages_as_current(self) -> None:
+        patterns = (*NONEXISTENT_COMMANDS, *PROPOSED_PACKAGE_NAMES, *PROPOSED_ROUTES)
+        for path, text in active_texts().items():
+            lines = text.splitlines()
+            proposed_doc = path in PROPOSED_DESIGN_DOCS and has_proposed_banner(read(path))
+            for number, line in enumerate(lines):
+                for pattern in patterns:
+                    if not pattern.search(line):
+                        continue
+                    if proposed_doc or context_negated(lines, number) or context_future(lines, number):
+                        continue
+                    self.fail(
+                        f"{path.name}: comando/paquete inexistente presentado como actual: {line}"
+                    )
+
     def test_installer_status_has_no_contradictory_claims(self) -> None:
-        combined = "\n".join(
-            read(path)
-            for path in (
-                ROOT / "README.md",
-                DOCS / "INSTALLATION.md",
-                DOCS / "ARCHINSTALL.md",
-                DOCS / "LIVE_ISO.md",
-                DOCS / "ARCHITECTURE.md",
-                DOCS / "PROJECT_GOALS.md",
-                DOCS / "ROADMAP.md",
-                DOCS / "IMPLEMENTATION_GUIDE.md",
-            )
+        for path, text in active_texts().items():
+            lines = text.splitlines()
+            for number, line in enumerate(lines):
+                lower = line.lower()
+                if "único instalador" in lower and not context_negated(lines, number):
+                    self.fail(f"{path.name}: 'único instalador' sin negación: {line}")
+                if re.search(r"calamares[^.\n]*(?:fuera de 0\.1|sin paquete|no empaqueta)", lower):
+                    if not context_negated(lines, number):
+                        self.fail(f"{path.name}: contradicción de Calamares: {line}")
+                if ("0.1 finalizada" in lower or "0.1 está finalizada" in lower) and not context_negated(lines, number):
+                    self.fail(f"{path.name}: 0.1 finalizada sin negación: {line}")
+                if "foss-only" in lower and not context_negated(lines, number):
+                    # FOSS_POLICY define el término condicionalmente; el resto no debe
+                    # etiquetar la base/producto como FOSS-only de forma positiva.
+                    self.assertIn("solo puede indicarse", lower, f"{path.name}: FOSS-only positivo: {line}")
+
+    def test_no_stale_state_claims_in_active_docs(self) -> None:
+        stale = (
+            re.compile(r"no hay\s+PRs?\s+abiertas", re.IGNORECASE),
+            re.compile(r"instalaci[oó]n\s+sin\s+probar", re.IGNORECASE),
+            re.compile(r"la\s+instalaci[oó]n\s+a\s+disco\s+no\s+se\s+prob[oó]", re.IGNORECASE),
+            re.compile(r"QEMU\s+end-to-end\s+pendiente", re.IGNORECASE),
+            re.compile(r"la\s+instalaci[oó]n\s+real\s+en\s+QEMU\s+sigue\s+pendiente", re.IGNORECASE),
         )
-        for line in combined.splitlines():
-            lower = line.lower()
-            if "único instalador" in lower:
-                self.assertRegex(line, NEGATION, line)
-            if re.search(r"calamares[^.\n]*(?:fuera de 0\.1|sin paquete)", lower):
-                self.assertRegex(line, NEGATION, line)
-            if "0.1 finalizada" in lower or "0.1 está finalizada" in lower:
-                self.assertRegex(line, NEGATION, line)
+        for path, text in active_texts().items():
+            lines = text.splitlines()
+            for number, line in enumerate(lines):
+                for pattern in stale:
+                    if pattern.search(line) and not context_negated(lines, number):
+                        self.fail(f"{path.name}: afirmación obsoleta: {line}")
+
+    def test_project_status_reflects_cycle_state(self) -> None:
+        text = strip_historical_sections(read(DOCS / "PROJECT_STATUS.md"))
+        for needle in (
+            "12 PRs nuevas abiertas",
+            "QEMU 4/4",
+            "NO-GO por C-01",
+            "0.1 no está finalizada",
+            "ninguna fusionada",
+        ):
+            self.assertIn(needle, text, needle)
+        for forbidden in (
+            "No hay PRs abiertas",
+            "instalación sin probar",
+            "la instalación\na disco no se probó",
+        ):
+            self.assertNotIn(forbidden, text, forbidden)
+        self.assertRegex(text, r"Archinstall 4\.5")
+        self.assertRegex(text, r"Calamares 3\.4\.3")
 
     def test_no_agent_cycle_labels_in_active_product_docs(self) -> None:
-        pattern = re.compile(r"\bAgentes?\s+\d+\b")
+        agent = re.compile(r"\bAgentes?\s+\d+\b")
+        evidence = re.compile(r"agent-\d+-evidence")
         for path, text in active_texts().items():
             for line in text.splitlines():
                 self.assertIsNone(
-                    pattern.search(line),
+                    agent.search(line),
                     f"{path.name}: etiqueta interna de ciclo en documentación: {line}",
+                )
+                self.assertIsNone(
+                    evidence.search(line),
+                    f"{path.name}: referencia a evidencia externa no instalada: {line}",
                 )
 
 
@@ -293,6 +431,8 @@ class ProductFactsDocsTests(unittest.TestCase):
             "profile install",
             "profile installed",
             "profile apply",
+            "zankouria doctor",
+            "zankouria gpu info",
             "/etc/zankouria/profile-selection.json",
             "/var/lib/zankouria/profiles/state.json",
             "/usr/share/zankouria/profiles/",

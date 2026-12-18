@@ -5,7 +5,7 @@ solo cuando la evidencia existe.
 
 ## G1: Documentación fundacional
 
-- Entregable: 26 documentos y 18 ADRs en `docs/`.
+- Entregable: documentación en `docs/` (35 documentos Markdown) y 18 ADRs.
 - Aceptación: referencias cruzadas resueltas, sin contradicciones de licencias, ADRs con sus
   ocho campos y estado correcto.
 - Estado: base cumplida; ZK-004 sigue PARTIAL por consistencia documental pendiente de
@@ -28,8 +28,9 @@ solo cuando la evidencia existe.
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
   primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
 - Estado: parcial; ISO experimental corregida y BIOS/UEFI validados en QEMU y en el ThinkPad
-  T480s probado (HW-001); faltan validación end-to-end de ambos instaladores, instalación
-  offline, primer arranque instalado, firma y reproducibilidad. No se declara 0.1 finalizada.
+  T480s probado (HW-001); la evidencia QEMU experimental 4/4 del ciclo cubre BIOS/UEFI,
+  instalación y primer arranque con Archinstall 4.5 y Calamares 3.4.3. Faltan hardware físico,
+  release firmada y reproducibilidad; release 0.1 NO-GO por C-01 y 0.1 no se declara finalizada.
 
 ## G4: Estabilidad de actualizaciones
 

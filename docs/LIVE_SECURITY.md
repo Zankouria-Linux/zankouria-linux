@@ -208,11 +208,11 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
 
 ## Limitaciones y riesgos residuales
 
-- Sin build ISO real ni arranque KDE/QEMU en el entorno de este carril; la
-  validación es estática + prueba aislada de keyring/firmas pacman en
-  namespace de usuario. La validación QEMU debe comprobar SDDM autologin con
-  usuario bloqueado, KDE, ambos launchers (Calamares y Archinstall) y Welcome
-  en VM desechable.
+- La validación base de este documento es estática + prueba aislada de
+  keyring/firmas pacman en namespace de usuario; la evidencia QEMU experimental
+  4/4 del ciclo (BIOS/UEFI, Archinstall/Calamares) comprobó SDDM autologin con
+  usuario bloqueado, KDE, ambos launchers y Welcome en VM desechable, sin
+  release ni hardware físico validado (0.1 NO-GO por C-01).
 - El keyring live confía en la clave pública dev (material de desarrollo, no
   ancla de producción); no hay repo firmado de producción ni cadena ZK-030.
 - Los paquetes de `out/repo` necesitan `.sig` (ver dependencia de build);

@@ -37,8 +37,9 @@ Reglas de aplicación:
 2. Las dependencias virtuales se resuelven con el paquete concreto que las satisface.
 3. Un metapaquete con licencia propia libre y dependencias propietarias se clasifica `Mixed`.
    Nunca hereda `FOSS`.
-4. La clasificación del entorno no se reduce a una palabra: se emite `FOSS-only: sí/no` más
-   el inventario de componentes no libres.
+4. La clasificación del entorno no se reduce a una palabra: se emite la composición real
+   (FOSS/Mixed/Proprietary/Unknown) y la excepción de firmware si aplica; `FOSS-only` solo puede
+   indicarse si no hay Mixed/Proprietary/Unknown y el firmware se declara como excepción.
 5. El cálculo se ejecuta en CI sobre el cierre real y se publica en el SBOM. No se cachea a
    mano.
 

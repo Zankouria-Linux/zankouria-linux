@@ -1,16 +1,21 @@
 # Estado del proyecto
 
-Actualizado: 2026-12-17 (estado de referencia de mains; las secciones históricas se conservan
-etiquetadas al final).
+Actualizado: 2026-12-18 (estado de referencia verificado en R2 final del ciclo; las secciones
+históricas se conservan etiquetadas al final).
 
 Estado de referencia verificado:
 
 - Rama canónica de `zankouria-linux`: `main` en `4af948d2ac3707b22f6fcf77cd6b533b84a6f559`
-  (incluye PR #28, #29 y #30 fusionadas; #31 cerrada por obsoleta).
+  (sin fusiones nuevas; #28, #29 y #30 ya fusionadas antes del ciclo; #31 antigua cerrada sin
+  merge y no reabierta).
 - `zankouria-packages`: `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`; `zankouria-branding`:
   `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`, fijados en `dependencies.lock`.
-- No hay PRs abiertas ni se declara 0.1 finalizada; los registros históricos de PR #1/#2 se
-  conservan en las secciones siguientes.
+- **12 PRs nuevas abiertas del ciclo** (#22–#31 en packages, #32–#33 en linux), autoría
+  `Garnica1999`, pendientes de revisión/aprobación y **ninguna fusionada**; identidad remota
+  restaurada `Zankouria-Linux`.
+- **0.1 no está finalizada** y **release 0.1 NO-GO por C-01** (cadena de confianza de
+  producción ausente); los registros históricos de PR #1/#2 se conservan en las secciones
+  siguientes.
 
 ## Resumen ejecutivo
 
@@ -22,12 +27,16 @@ KDE Plasma con tema oscuro verificado y documentación de producto. No es una di
 instalable validada ni una release pública: UEFI está validado en QEMU (CD-ROM y USB) y en el
 ThinkPad T480s probado (USB directa y Ventoy); otro hardware físico no está probado.
 
-Archinstall 4.5 es la ruta de instalación de referencia y Calamares 3.4.3 está integrado como
-ruta gráfica experimental (`zankouria-calamares` 3.4.3-1 con `provides=('calamares')` y
-`zankouria-calamares-config`); ninguno se declara único ni validado end-to-end, y la instalación
-a disco no se probó. El contrato experimental de perfiles v1.0 y su catálogo verificado se
-instalan en `/usr/share/zankouria/profiles/`, con perfiles opcionales (Development, AI/ML, Data
-Engineering, Local LLM, Gaming) y add-ons GPU separados; la CLI `zankouria` implementa
+En el ciclo `product-maturity-2026-12-17` se abrieron 12 PRs nuevas (#22–#33) pendientes de
+revisión/aprobación, sin fusionar en main. La evidencia QEMU experimental del ciclo es **4/4**
+(BIOS/UEFI con Archinstall 4.5 y Calamares 3.4.3: instalación, primer arranque, SDDM/KDE,
+Welcome y CLI; ISO experimental no pública). Archinstall 4.5 es la ruta de instalación de
+referencia y Calamares 3.4.3 está integrado como ruta gráfica experimental
+(`zankouria-calamares` 3.4.3-1 con `provides=('calamares')` y `zankouria-calamares-config`);
+ninguno se declara único. No hay validación en hardware físico ni release firmada; el release
+0.1 es **NO-GO por C-01**. El contrato experimental de perfiles v1.0 y su catálogo verificado
+se instalan en `/usr/share/zankouria/profiles/`, con perfiles opcionales (Development, AI/ML,
+Data Engineering, Local LLM, Gaming) y add-ons GPU separados; la CLI `zankouria` implementa
 `welcome`, `profile list/show/check/plan/install/installed` (alias temporal `profile apply`),
 `doctor`, `system info`, `gpu info` y `repo status`, con estado en
 `/var/lib/zankouria/profiles/state.json` y selección pendiente en
@@ -38,11 +47,12 @@ Los Gates 0-3 tienen aprobación histórica (Gate 3 técnicamente, con observaci
 evidencia formal detallada de Gate 1/2/3 está pendiente de conservar/verificar. Por ello
 ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
 
-| Indicador | Valor (2026-12-17) |
+| Indicador | Valor (2026-12-18) |
 |---|---|
 | Mains de referencia | linux `4af948d2`; packages `5ea69455`; branding `cdc6cde3` |
-| Paquetes propios | 9 en total: `zankouria-base`, `zankouria-keyring`, `zankouria-cli`, `zankouria-profiles`, `zankouria-calamares`, `zankouria-calamares-config` (packages) + `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` (branding) |
-| Instaladores | Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental; ambos integrados, ninguno validado end-to-end |
+| PRs nuevas del ciclo | 12 abiertas (#22–#31 packages, #32–#33 linux), autoras `Garnica1999`, ninguna fusionada; pendientes de revisión/aprobación |
+| Paquetes propios | 9 en total: `zankouria-base`, `zankouria-keyring`, `zankouria-cli`, `zankouria-profiles`, `zankouria-calamares`, `zankouria-calamares-config` (packages) + `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` (branding); las PRs del ciclo añaden tooling experimental de licencias/SBOM y hardware-probe, pendiente de integración |
+| Instaladores | Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental; QEMU 4/4 BIOS/UEFI del ciclo en ISO experimental; release NO-GO por C-01 |
 | Perfiles | Contrato v1.0 instalado en `/usr/share/zankouria/profiles/`; Base + 5 perfiles opcionales + 3 add-ons GPU; catálogo verificado de 254 paquetes |
 | ADRs | 18: 13 Approved, 5 Pending |
 | Referencias al identificador anterior | 0 en contenido y nombres tracked |
@@ -51,9 +61,11 @@ ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
 | SHA-256 ISO | `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122` |
 | BIOS/UEFI QEMU live | Validados en ISO ZK-040 (BIOS normal/serial-debug; UEFI CD-ROM/USB; live con SDDM/KWin) |
 | Hardware físico T480s HW-001 | VALIDATED para la unidad probada (USB directa y Ventoy; KDE Plasma con tema Zankouria) |
-| Instalación a disco / primer arranque instalado | Not Tested |
+| Instalación a disco / primer arranque instalado | QEMU 4/4 experimental (BIOS/UEFI Archinstall 4.5/Calamares 3.4.3: instalación, primer arranque, SDDM/KDE, Welcome, CLI); hardware físico y release de producción no validados |
 | CI hosted | `make test` cubre unitarias y contratos hosted-safe (builder, snapshot, estáticos ISO, ZK-032 y `tests/ci`); no construye ISO, no QEMU, no firma |
 | Separación de repositorios | Gates 0-3 aprobados históricamente con evidencia pendiente; ZK-001/ZK-006/ZK-007/ZK-020 PARTIAL |
+| Release 0.1 | **NO-GO por C-01** (cadena de confianza de producción ausente: keyring dev `SKIP`, sin claves/firma/repo de producción); 0.1 no finalizada |
+| Hallazgos R2 abiertos | H-06 (High, helper privilegiado en #22) exige corrección antes de aprobar; M-04 residual documental en seguimiento (este PR y docs de owners); M-11/L-07/L-14 de licencias/firmware en seguimiento |
 
 ## Evidencia ejecutada
 
@@ -84,6 +96,11 @@ ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
   nombres tracked.
 - `out/repo/x86_64/zankouria.db.tar.zst` con firmas de paquetes y base de datos de desarrollo.
 - La ISO final no tiene firma criptográfica propia; solo checksum.
+- R2 final del ciclo (2026-12-18): 12 PRs abiertas; suites combinadas reproducidas (packages
+  197 unitarias / 283 CI; linux 178 CI; snapshot 133 archivos byte a byte); evidencia QEMU
+  experimental 4/4 BIOS/UEFI Archinstall/Calamares con Welcome/sentinel y limpieza L-04.
+  Evaluación R2: producto/técnica APTO CONDICIONADO, release 0.1 NO APTO por C-01; H-06
+  abierto en #22, M-04 residual en seguimiento.
 
 Los logs y artefactos temporales de construcción, pruebas y captura (directorios temporales
 bajo `~/.cache` y `/tmp` del proyecto) fueron eliminados durante la limpieza posterior al merge.
@@ -282,8 +299,8 @@ La comprobación histórica de Gate 1 se hizo sobre los tres repositorios.
 | Rebranding textual | COMPLETED | 0 referencias al identificador anterior en tracked |
 | Identidad visual | COMPLETED | SVG, 36 PNG, paleta y capturas |
 | `zankouria-base` | COMPLETED | Paquete 0.1.0-2 con hardware base y helpers de microcódigo; fuente en packages |
-| `zankouria-cli` | COMPLETED | Comandos `welcome`, `profile list/show/check/plan/install/installed` (alias temporal `profile apply`), `doctor`, `system info`, `gpu info`, `repo status`; depende de `python-yaml`, `zankouria-profiles`, `kdialog` |
-| `zankouria-profiles` | COMPLETED | Catálogo verificado (254 paquetes), schema, manifiestos y validador central |
+| `zankouria-cli` | COMPLETED (mejoras del ciclo en PRs #22/#23) | Comandos `welcome`, `profile list/show/check/plan/install/installed` (alias temporal `profile apply`), `doctor [--json]`, `system info`, `gpu info`, `repo status`; manejo SIGINT/SIGTERM y sentinel Welcome estricto en PR #22 (H-06 abierto); diagnóstico ampliado en PR #23 |
+| `zankouria-profiles` | COMPLETED (snapshot final en PR #23) | Catálogo verificado (254 paquetes), schema, manifiestos, validador central y snapshot combinado de 133 archivos con perfiles/workflows de PRs #24–#28 |
 | `zankouria-calamares` / `zankouria-calamares-config` | COMPLETED experimental | Calamares 3.4.3-1 `provides=('calamares')` y configuración `/etc/calamares`; ruta gráfica experimental |
 | `zankouria-branding` | COMPLETED | Iconos, SDDM y logos; fuente en branding externo |
 | `zankouria-wallpapers` | COMPLETED | 9 imágenes y metadata |
@@ -293,9 +310,9 @@ La comprobación histórica de Gate 1 se hizo sobre los tres repositorios.
 | Snapshot / manifiesto firmado | NOT STARTED | ZK-007/ZK-032 pendientes |
 | ISO BIOS | COMPLETED | 7/7 Passed; BIOS normal/debug en QEMU |
 | ISO UEFI | COMPLETED (validación acotada) | QEMU CD-ROM/USB y ThinkPad T480s físico; otros equipos no probados |
-| Instaladores | PARTIAL | Archinstall 4.5 y Calamares 3.4.3 integrados como rutas experimental/referencia; sin validación end-to-end ni instalación real en QEMU |
-| Primer arranque instalado | NOT STARTED | Sin prueba |
-| Sistema base instalado | NEEDS VALIDATION | Solo live |
+| Instaladores | PARTIAL (experimental) | Archinstall 4.5 (referencia) y Calamares 3.4.3 (experimental) integrados; evidencia QEMU 4/4 BIOS/UEFI del ciclo (instalación/primer arranque/Welcome/CLI); pendientes revisión/aprobación de PRs y release firmada |
+| Primer arranque instalado | VALIDATED en QEMU experimental | 4/4 escenarios BIOS/UEFI del ciclo con SDDM/KDE/Welcome/sentinel/CLI; hardware físico no validado |
+| Sistema base instalado | PARTIAL | Live y sistema instalado en QEMU 4/4 experimental; hardware físico y release de producción pendientes (C-01) |
 | Seguridad de producción | NOT STARTED | Sin claves de producción, SBOM, Secure Boot ni escaneo |
 | Reproducibilidad | NOT STARTED | Sin `makerepropkg` ni build reproducible |
 | Separación de repositorios | PARTIAL | Tres repos publicados; Gates 0-3 aprobados históricamente con evidencia pendiente; ZK-001/ZK-006 PARTIAL; ZK-007 pendiente |
@@ -334,10 +351,10 @@ conserva la estimación base sin recalcular el ponderado global.
 | Subsistema | Progreso | Cálculo |
 |---|---|---|
 | Fundación y rebranding | 75% | Estructura, docs y assets completos; faltan gobernanza, lint y ZK-007 |
-| Base | 50% | Live funcional; sistema instalado sin validar |
+| Base | 65% | Live funcional y sistema instalado validado en QEMU 4/4 experimental; hardware físico y release pendientes |
 | Empaquetado | 55% | 9 paquetes (packages + branding); builder en chroot limpio documentado; sin SBOM ni reproducibilidad |
 | Repositorios | 30% | Repo local firmado con clave dev; sin claves, mirrors ni snapshots de producción |
-| ISO e instalador | 45% | BIOS/UEFI QEMU y T480s físico; hardware distinto no probado; ISO sin firma/reproducibilidad; instalación sin probar |
+| ISO e instalador | 65% | BIOS/UEFI live y T480s físico; QEMU 4/4 experimental del ciclo con Archinstall/Calamares (instalación/primer arranque/Welcome); hardware distinto no probado; ISO sin firma/reproducibilidad; release NO-GO C-01 |
 | KDE y branding | 70% | Tema oscuro y captura QEMU; SDDM, iconos y Global Theme parciales |
 | CLI | 70% | `welcome`, `profile list/show/check/plan/install/installed`, `doctor`, `system info`, `gpu info`, `repo status` y tests; faltan `env`, `gpu detect` y repo de producción |
 | Desarrollo | 15% | Perfil experimental y catálogo en `/usr/share/zankouria/profiles/`; toolchain instalable por la CLI |
@@ -385,14 +402,15 @@ conserva la estimación base sin recalcular el ponderado global.
 
 ## Instaladores
 
-Archinstall 4.5 es la ruta de referencia y debe completar instalación offline en QCOW2 con NIC
-desconectada, primer arranque y validación del sistema. Calamares 3.4.3 está integrado como
-ruta gráfica experimental con `zankouria-calamares` (3.4.3-1, `provides=('calamares')`) y
-`zankouria-calamares-config`; no se declara único ni equivalente hasta la comparación en QEMU.
-Los perfiles v1.0 existen como contrato experimental y catálogo instalado; los perfiles y
-add-ons GPU no se instalan automáticamente. La opción offline del instalador no sustituye la
-prueba con red desconectada y 0.1 no se declara finalizada.
-
+Archinstall 4.5 es la ruta de referencia y Calamares 3.4.3 está integrado como ruta gráfica
+experimental con `zankouria-calamares` (3.4.3-1, `provides=('calamares')`) y
+`zankouria-calamares-config`; ninguno se declara único. La evidencia QEMU experimental del
+ciclo cubre 4/4 escenarios BIOS/UEFI (Archinstall 4.5 y Calamares 3.4.3: instalación, primer
+arranque, SDDM/KDE, Welcome/sentinel y CLI sobre ISO experimental no pública), con matriz de
+diferencias justificadas sin declarar paridad total. Los perfiles v1.0 existen como contrato
+experimental y catálogo instalado; los perfiles y add-ons GPU no se instalan automáticamente.
+No hay validación en hardware físico ni release firmada; release 0.1 **NO-GO por C-01** y 0.1
+no se declara finalizada.
 ## Decisiones y observaciones para el cierre
 
 | Tema | Estado/Decisión |
@@ -402,13 +420,13 @@ prueba con red desconectada y 0.1 no se declara finalizada.
 | Custodia | Raíz OpenPGP offline, dos backups cifrados separados, subclaves certificadas por la raíz, firma de producción fuera de CI (ZK-030/ZK-145) |
 | CI | GitHub Actions hospedado para pruebas y builds; sin claves privadas; no certifica ISO/QEMU/estáticos/hardware; runners propios solo para hardware |
 | UEFI | BIOS y UEFI bloqueantes; Secure Boot fuera de 0.1; QEMU no certifica hardware |
-| Instaladores | Archinstall 4.5 es la ruta de referencia; Calamares 3.4.3 está integrado como ruta gráfica experimental (`zankouria-calamares`/`zankouria-calamares-config`); ninguno es declarado único y 0.1 no está finalizada |
+| Instaladores | Archinstall 4.5 es la ruta de referencia; Calamares 3.4.3 integrado como ruta gráfica experimental (`zankouria-calamares`/`zankouria-calamares-config`); evidencia QEMU experimental 4/4 BIOS/UEFI del ciclo; ninguno declarado único; release 0.1 NO-GO por C-01 y 0.1 no finalizada |
 | Git | Gate 1 eligió rama/SHA por SHA completo, rutas, ramas, tags y ancestro; inventarios históricos 42/43/49/50 reconciliados según aprobación histórica |
 | Transferencia | Historia ya transferida; Gate 2 documentó no-op. Cualquier extracción futura solo en clones temporales y con STOP ante divergencia |
 | SSH | Remotos definitivos `git@github-zankouria:Zankouria-Linux/<repo>.git`; estado observado: push SSH alias en Linux, fetch HTTPS en Linux y clones HTTPS en `deps/`; sin tags de release |
 | Publicación | Fast-forward obligatorio; sin nuevo repo, sin sobrescribir `main`, sin force-push |
 | Gates | Gate 0 verificado; Gate 1/2 aprobados históricamente; Gate 3 aprobado técnicamente con observaciones; criterios formales restaurados en MILESTONES/IMPLEMENTATION_GUIDE/REPOSITORY_POLICY; evidencia pendiente de conservar/verificar |
-| Documentación | Estado actualizado a mains del ciclo `product-maturity-2026-12-17` y paleta canónica Zankou; ZK-004 sigue PARTIAL hasta revisión final de consistencia documental |
+| Documentación | Estado actualizado al ciclo `product-maturity-2026-12-17` y paleta canónica Zankou; test `test_docs_consistency` ampliado a todos los docs Linux en PR #32; residuales M-04 en docs de paquetes ajenas quedan en handoff a owners; ZK-004 sigue PARTIAL |
 | Inventarios | 42/43/49/50 reconciliados según resultado histórico de Gate 1; informe detallado sin versionar; estado de referencia `main` `4af948d2` (2026-12-17) |
 | CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main`; no cubre ISO/QEMU/estáticos/firma/reproducibilidad |
 | Firmas | `release-branding` y `release-packages` conviven en la misma DB; keyring de producción y verificación en CI pendientes (ZK-030/ZK-034); requisito formal de Gate 2 no se transfiere ni se elimina |
@@ -505,14 +523,18 @@ Se conservan como registro de la auditoría previa a la publicación; no son el 
 ## Conclusión
 
 El proyecto tiene una base técnica real y una identidad coherente actualizada a la paleta
-canónica Zankou. La ISO experimental integra KDE Plasma, Archinstall 4.5 (referencia) y
-Calamares 3.4.3 (experimental); la CLI, los perfiles v1.0 y su catálogo están instalados y
-documentados, y el hardening live está cubierto por pruebas estáticas. Los Gates 0-3 cuentan
-con aprobación histórica (Gate 3 técnicamente, con observaciones), pero la evidencia formal
-detallada está pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen
-PARTIAL, y ZK-007 sigue pendiente. El siguiente cuello de botella técnico es cerrar la evidencia
-pendiente de ZK-006/ZK-007, la cadena de firma/repositorio de producción (ZK-030/ZK-031/ZK-032/
-ZK-034), la validación QEMU end-to-end de ambos instaladores (ZK-048/ZK-010/ZK-049) y la
-revisión final de consistencia documental. No se declara 0.1 finalizada ni instalable validada.
-El backlog está en [TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en
-[MILESTONES.md](MILESTONES.md).
+canónica Zankou. En el ciclo `product-maturity-2026-12-17` se abrieron 12 PRs nuevas (#22–#33)
+pendientes de revisión/aprobación, sin fusionar; la evidencia QEMU experimental 4/4 cubre
+instalación y primer arranque BIOS/UEFI con Archinstall 4.5 y Calamares 3.4.3, y las suites
+combinadas (packages 197 unitarias/283 CI; linux 178 CI; snapshot 133 archivos byte a byte)
+quedaron reproducidas por R2. La CLI, los perfiles v1.0, su catálogo y el diagnóstico ampliado
+están en PRs del ciclo; los perfiles y add-ons GPU no se instalan automáticamente.
+
+Gates 0-3 cuentan con aprobación histórica (Gate 3 técnicamente, con observaciones), pero la
+evidencia formal detallada está pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y
+ZK-020 permanecen PARTIAL. R2 final evalúa producto/técnica como **APTO CONDICIONADO**:
+H-06 (High, helper privilegiado) debe corregirse en #22 antes de aprobar, y quedan residuales
+M-04 (docs de paquetes/Calamares ajenas), M-11/L-07/L-14 (licencias/firmware) y la ordenación
+de PRs (#22→#23→#24–#28, pareja #29/#33). El release 0.1 es **NO-GO por C-01** (cadena de
+confianza de producción ausente); no se declara 0.1 finalizada ni instalable validada. El
+backlog está en [TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en [MILESTONES.md](MILESTONES.md).

@@ -97,7 +97,7 @@ El builder resuelve el ejecutable en este orden:
 independiente y lo compara con el pin versionado `config/verify-arch-snapshot.sha256`
 (una línea con 64 hex; ausencia, vacío, placeholder, múltiples líneas o
 discrepancia = fallo cerrado antes de invocar el verificador). El pin actualizado corresponde al SHA-256 verificado del script endurecido
-por Agente 5 en `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`:
+por el equipo de build en `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`:
 `206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`.
 No se usa auto-hash circular ni el JSON del reporte como pin.
 
@@ -256,7 +256,7 @@ inputs antes y después del build; un cambio registra
 
 `scripts/export-offline-bundle.sh` genera el bundle offline autocontenido
 definido por el contrato `zankouria offline snapshot contract v1.0`
-(handoff Agente 4 -> Agente 5, versión 1.1), alineado con el consumidor
+(contrato interno de build, versión 1.1), alineado con el consumidor
 `zankouria-packages/.github/workflows/scripts/clean_chroot_contract.py
 validate-offline-bundle --stage hashes`. No publica, no usa red, no crea claves
 y no declara release (`release_ready=false`, blockers `ZK-030`/`ZK-007`).
@@ -515,10 +515,10 @@ error temprano antes de crear la copia del chroot.
 
 ## Otras limitaciones y estado
 
-- El pin del verificador corresponde al hash endurecido del Agente 5
+- El pin del verificador corresponde al hash endurecido del build
   (`206686d15444bce416463b32263523fdd60d87f74958f64fda5db898ba1f2ee8`, commit `00c98e5d67d50dd1a956cf62aed0a3c66356b46d`); las pruebas cruzadas reales
-  productor→validador Agente 2 y productor→consumidor están en el informe y
-  evidencias del Agente 4.
+  productor→validador y productor→consumidor están en el informe y evidencias
+  del ciclo.
 - No hay build e2e positivo con snapshot D real: las pruebas de contrato usan
   dobles controlados de Docker/verificador/stat y fixtures de snapshot; las
   comprobaciones reales ejecutadas son versiones de toolchain,

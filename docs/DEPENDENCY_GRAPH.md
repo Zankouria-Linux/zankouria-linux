@@ -1,9 +1,12 @@
 # Grafo de dependencias
 
-Estado de referencia verificado el 2026-12-17:
+Estado de referencia verificado el 2026-12-18 (R2 final):
 
 - Los tres repositorios están publicados; `zankouria-linux` `main` `4af948d2` y
   `dependencies.lock` fija packages (`5ea69455`) y branding (`cdc6cde3`).
+- 12 PRs nuevas abiertas del ciclo (#22–#33) pendientes de revisión/aprobación, sin
+  fusionar; evidencia QEMU experimental 4/4 BIOS/UEFI Archinstall 4.5/Calamares 3.4.3;
+  release 0.1 NO-GO por C-01 y 0.1 no finalizada.
 - Gate 0 quedó verificado; Gate 1 y Gate 2 fueron aprobados históricamente; Gate 3 fue aprobado
   técnicamente con observaciones documentadas. La evidencia formal detallada está pendiente de
   conservar/verificar (ver [MILESTONES.md](MILESTONES.md)).
@@ -116,10 +119,12 @@ flowchart LR
     ZK044 -.-> ZK045["ZK-045 unpackfs"]
 ```
 
-El camino de referencia de 0.1 es `archinstall` offline. Calamares es una rama experimental
-fuera de 0.1: no inicia antes de que BIOS y UEFI estén verdes y exista repo firmado, y no
-bloquea la release si `archinstall` pasa. ZK-060 (Global Theme) no depende de ZK-043; los
-perfiles ZK-046 quedan fuera de 0.1.
+El camino de referencia de 0.1 es Archinstall 4.5 offline. Calamares 3.4.3 está integrado
+como ruta gráfica experimental (`zankouria-calamares` + `zankouria-calamares-config`) y su
+paquete/config ya existen; ADR-0017 no se modifica y no se declara release ni equivalencia
+formal total. La evidencia QEMU experimental 4/4 del ciclo cubre ambos instaladores; ZK-060
+(Global Theme) no depende de ZK-043 y los perfiles v1.0 (ZK-046) están integrados como datos
+experimentales, con 0.1 no finalizada.
 
 ## Tabla completa de dependencias formales (93 tareas)
 

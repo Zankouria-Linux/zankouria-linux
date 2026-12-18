@@ -86,7 +86,7 @@ referencia del ciclo es `zankouria-linux` `4af948d2ac3707b22f6fcf77cd6b533b84a6f
 | Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
 | Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura; paleta canónica Zankou sin amarillo/dorado |
 | `zankouria-calamares` + `zankouria-calamares-config` | Calamares 3.4.3-1 (`provides=('calamares')`) y configuración `/etc/calamares`; ruta gráfica experimental integrada en la ISO live |
-| Perfil mkarchiso + KDE + Archinstall 4.5 | ISO experimental construida; BIOS/UEFI QEMU y T480s físico validados (live); instalación real con Archinstall/Calamares pendiente de QEMU end-to-end |
+| Perfil mkarchiso + KDE + Archinstall 4.5 / Calamares 3.4.3 | ISO experimental construida; BIOS/UEFI live QEMU y T480s físico validados; QEMU 4/4 del ciclo (BIOS/UEFI, Archinstall/Calamares, ISO experimental) cubre instalación, primer arranque, SDDM/KDE, Welcome y CLI |
 | ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso` de referencia no publicada; sin firma criptográfica ni reproducibilidad; build experimental (`make build-iso`) |
 
 Comandos:
@@ -171,7 +171,11 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 - Instaladores: Archinstall 4.5 es la ruta de referencia y avanzada; Calamares 3.4.3 está
   integrado como ruta gráfica alternativa experimental con `zankouria-calamares` +
   `zankouria-calamares-config`. Ambos están completos como integración estática/experimental,
-  ninguno es declarado único y la instalación real en QEMU sigue pendiente.
+  ninguno es declarado único; la evidencia QEMU experimental del ciclo es 4/4 (BIOS/UEFI,
+  Archinstall/Calamares, instalación y primer arranque con Welcome/CLI).
+- PRs del ciclo: 12 PRs nuevas abiertas (#22–#31 en packages y #32–#33 en linux) pendientes
+  de revisión/aprobación y sin fusionar; release 0.1 NO-GO por C-01 (sin cadena de confianza
+  de producción). 0.1 no está finalizada.
 - Perfiles: Base FOSS + perfiles opcionales (`development`, `ai-ml`, `data-engineering`,
   `local-llm`, `gaming`) + add-ons GPU separados; la CLI consume el validador central instalado
   y registra estado en `/var/lib/zankouria/profiles/state.json`; la selección pendiente del
@@ -182,10 +186,11 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 - Soporte NVIDIA: arquitectura definida, sin validación física ni integración automática en el
   instalador; el add-on `nvidia-gpu-compute` exige consentimiento explícito.
 
-No se afirma compatibilidad universal de hardware, instalación a disco ni estabilidad. La
-instalación de referencia de 0.1 es `archinstall`; Calamares se integra en la ISO live como
-instalador gráfico alternativo experimental y su instalación real sigue pendiente de validación
-QEMU (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)). No se declara 0.1 finalizada.
+No se afirma compatibilidad universal de hardware ni estabilidad. La instalación de referencia
+de 0.1 es `archinstall`; Calamares se integra en la ISO live como instalador gráfico
+alternativo experimental. La evidencia QEMU experimental del ciclo (4/4 BIOS/UEFI) cubre ambos
+instaladores; no hay validación en hardware físico ni release firmada y el release 0.1 es
+NO-GO por C-01 (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)). No se declara 0.1 finalizada.
 
 ## Roadmap
 

@@ -103,17 +103,20 @@ M2/0.1. Las siguientes decisiones quedan pendientes de medición o revisión má
 
 ## Próximo milestone inmediato
 
-Estado de referencia verificado el 2026-12-17: `zankouria-linux` `4af948d2`, `zankouria-packages`
-`5ea69455` y `zankouria-branding` `cdc6cde3` (fijados en `dependencies.lock`). La ISO
-experimental integra KDE Plasma, Archinstall 4.5 y Calamares 3.4.3 experimental; la CLI
-`zankouria` cubre `welcome`, `profile list/show/check/plan/install/installed`, `doctor`,
+Estado de referencia verificado el 2026-12-18 (R2 final del ciclo): mains sin fusiones
+`zankouria-linux` `4af948d2`, `zankouria-packages` `5ea69455` y `zankouria-branding`
+`cdc6cde3`; 12 PRs nuevas abiertas (#22–#33) pendientes de revisión/aprobación. La ISO
+experimental integra KDE Plasma, Archinstall 4.5 y Calamares 3.4.3 experimental; la evidencia
+QEMU del ciclo es 4/4 (BIOS/UEFI, Archinstall/Calamares, instalación/primer arranque/Welcome).
+La CLI `zankouria` cubre `welcome`, `profile list/show/check/plan/install/installed`, `doctor`,
 `system info`, `gpu info` y `repo status`, y el catálogo/perfiles viven instalados en
 `/usr/share/zankouria/profiles/`. Gates 0-3 siguen aprobados históricamente con evidencia
 formal detallada pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen
-`PARTIAL`. Siguiente bloque: cerrar evidencia formal y contrato de artefactos ZK-007, claves y
-repo de producción ZK-030/ZK-031/ZK-032/ZK-034, instalación offline y primer arranque en QEMU
-con ambos instaladores (ZK-048/ZK-010/ZK-049), y validación física acotada. 0.1 no se declara
-finalizada ni instalable validada; no hay ISO pública firmada/reproducible.
+`PARTIAL`. Siguiente bloque: resolver hallazgos abiertos de R2 (H-06 en #22; residuales
+documentales M-04 y de licencias/firmware), cerrar evidencia formal y contrato de artefactos
+ZK-007, claves y repo de producción ZK-030/ZK-031/ZK-032/ZK-034, y validación física acotada.
+El release 0.1 es NO-GO por C-01; 0.1 no se declara finalizada ni instalable validada; no hay
+ISO pública firmada/reproducible.
 
 ## Referencias
 

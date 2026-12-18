@@ -1,5 +1,13 @@
 # Arquitectura del driver NVIDIA
 
+> **Estado: diseño propuesto, no implementado en `main`.** Los paquetes
+> `zankouria-nvidia-*`, los comandos propuestos `zankouria-nvidia-detect`,
+> `zankouria-nvidia-switch` y `zankouria-nvidia-repair`, los hooks y
+> `/var/lib/zankouria/consent/` descritos aquí son trabajo futuro
+> (ADR-0004/0007/0010/0013/0014). No existen como paquete ni comando en la CLI actual;
+> `zankouria gpu info` y `zankouria doctor` solo detectan GPU/driver por sysfs y no
+> validan el driver propietario ni habilitan NVIDIA automáticamente.
+
 ## Principio
 
 Zankouria no reempaqueta el driver: compone metapaquetes sobre los paquetes oficiales de Arch y
@@ -67,12 +75,16 @@ Nunca se ejecuta una transición destructiva sin confirmación explícita.
 
 ## Instalador (flujo futuro)
 
-1. `zankouria-nvidia-detect` identifica PCI IDs, familia, rama y flavor.
-2. En el trabajo futuro (fuera de 0.1; no integrado en `archinstall` de 0.1 ni en la rama experimental actual), el instalador mostrará recomendación, limitaciones y licencias.
-3. El usuario elige `foss-only` o `nvidia-official`; la elección se registra en
-   `/var/lib/zankouria/consent/`.
-4. Post-install aplica el meta, blacklist, KMS e initramfs.
-5. `zankouria doctor` valida al primer arranque.
+1. En el diseño futuro, `zankouria-nvidia-detect` (propuesto, no implementado)
+   identificará PCI IDs, familia, rama y flavor.
+2. En el trabajo futuro (fuera de 0.1; no integrado en Archinstall 4.5 ni en Calamares
+   experimentales actuales), el instalador mostrará recomendación, limitaciones y licencias.
+3. El usuario elegirá el add-on `nvidia-gpu-compute` con consentimiento explícito
+   (`Mixed`/`Proprietary`); el registro de consentimiento en `/var/lib/zankouria/consent/`
+   es parte del diseño futuro.
+4. En el diseño futuro, post-install aplicará el meta, blacklist, KMS e initramfs.
+5. En el diseño futuro, `zankouria doctor` validará el primer arranque; la CLI actual solo
+   detecta GPU/driver por sysfs.
 
 ## Recuperación
 
