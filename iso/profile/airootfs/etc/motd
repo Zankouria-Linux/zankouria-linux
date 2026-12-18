@@ -4,7 +4,7 @@ Documentación: /usr/share/doc/zankouria (pendiente)
 Diagnóstico:   zankouria doctor
 Repositorios:  zankouria repo status
 
-Esta imagen es FOSS-only: no incluye drivers NVIDIA ni CUDA.
+Esta imagen es FOSS-first con excepción de firmware/microcódigo documentada (ver docs/FOSS_POLICY.md): no incluye drivers NVIDIA propietarios ni CUDA.
 La entrada «install medium» del menú de arranque inicia el entorno live.
 Instalador gráfico: «Install Zankouria» (Calamares) en el menú de aplicaciones.
 Instalador avanzado: «Archinstall (instalador avanzado)» o /usr/local/bin/zankouria-archinstall.

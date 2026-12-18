@@ -70,6 +70,10 @@ rm -f /etc/systemd/system/pacman-init.service \
       /etc/systemd/system/zankouria-dev-key.service \
       /etc/systemd/system/zankouria-dev-key.service.in \
       /etc/systemd/system/multi-user.target.wants/zankouria-dev-key.service
+# Máscaras solo-live de hardening. El destino del instalador gráfico las
+# hereda por unpackfs; finalize-target.sh retira únicamente los symlinks
+# exactos a /dev/null (nunca archivos/symlinks de configuración legítimos) y
+# verifica su ausencia. No retirar estas máscaras del live.
 ln -sfn /dev/null /etc/systemd/system/sshd.service
 ln -sfn /dev/null /etc/systemd/system/sshd.socket
 ln -sfn /dev/null /etc/systemd/system/getty@tty1.service

@@ -68,7 +68,11 @@
     "zankouria-wallpapers",
     "zankouria-kde-theme",
     "plasma-nm",
-    "bluedevil"
+    "bluedevil",
+    "dolphin",
+    "kate",
+    "konsole",
+    "ark"
   ],
   "services": [
     "NetworkManager.service",

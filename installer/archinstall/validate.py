@@ -46,7 +46,7 @@ GFX_DRIVERS = {
     "Nvidia (open-source nouveau driver)",
     "VirtualBox (open-source)",
 }
-FOSS_ONLY_GFX_DRIVERS = {
+FOSS_FIRST_GFX_DRIVERS = {
     "All open-source",
     "AMD / ATI (open-source)",
     "Intel (open-source)",
@@ -142,6 +142,8 @@ ZANKOURIA_BASE_PACKAGES = {
 }
 ZANKOURIA_MINIMAL_PACKAGES = {"zankouria-base", "zankouria-cli", "zankouria-profiles"}
 KDE_APPLET_PACKAGES = {"plasma-nm", "bluedevil"}
+# Apps KDE base presentes en el live/Calamares para equivalencia de escritorio.
+KDE_DESKTOP_PACKAGES = {"dolphin", "kate", "konsole", "ark"}
 ARCH_MIRROR_URLS = {
     "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
     "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
@@ -472,10 +474,10 @@ def _validate_profile(data: object, ctx: str) -> None:
         driver = _expect_str(config["gfx_driver"], f"{ctx}.gfx_driver")
         if driver not in GFX_DRIVERS:
             _fail(f"{ctx}.gfx_driver", f"valor no válido para Archinstall 4.5: {driver}")
-        if driver not in FOSS_ONLY_GFX_DRIVERS:
+        if driver not in FOSS_FIRST_GFX_DRIVERS:
             _fail(
                 f"{ctx}.gfx_driver",
-                "los presets base son FOSS-only; NVIDIA con userspace propietario requiere perfil explícito",
+                "los presets base son FOSS-first con excepciones de firmware/microcódigo documentadas; NVIDIA con userspace propietario requiere perfil explícito",
             )
     if "greeter" in config and config["greeter"] not in GREETERS:
         _fail(f"{ctx}.greeter", f"greeter no válido para Archinstall 4.5: {config['greeter']}")
@@ -711,16 +713,23 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
                 f"{ctx}.packages",
                 f"no listar microcódigo en el preset ({sorted(forbidden_ucode)}); Archinstall 4.5 lo selecciona según CPU",
             )
-        unknown = set(packages) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES)
+        unknown = set(packages) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES)
         if unknown:
             _fail(
                 f"{ctx}.packages",
-                f"la base solo admite paquetes Zankouria verificados y applets KDE; no incluidos: {sorted(unknown)}",
+                f"la base solo admite paquetes Zankouria verificados y apps base KDE; no incluidos: {sorted(unknown)}",
             )
         if "zankouria-keyring" in packages:
             _fail(f"{ctx}.packages", "zankouria-keyring es solo de desarrollo y no debe instalarse")
         if not ZANKOURIA_MINIMAL_PACKAGES <= set(packages):
             _fail(f"{ctx}.packages", "faltan paquetes mínimos obligatorios de la base")
+        profile = config.get("profile_config", {}).get("profile", {})
+        if isinstance(profile, dict) and profile.get("main") == "Desktop":
+            if not (KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES) <= set(packages):
+                _fail(
+                    f"{ctx}.packages",
+                    "preset KDE debe incluir plasma-nm, bluedevil y apps KDE base (dolphin/kate/konsole/ark)",
+                )
     if "pacman_config" in config:
         pacman = _expect_dict(config["pacman_config"], f"{ctx}.pacman_config", {"color", "parallel_downloads"})
         if "color" in pacman:
@@ -844,9 +853,9 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
                 _fail(str(path), "preset KDE debe usar greeter sddm (tema Zankouria)")
             if not ZANKOURIA_BASE_PACKAGES <= set(data.get("packages", [])):
                 _fail(str(path), "preset KDE debe incluir los paquetes Zankouria base, perfiles y branding")
-            if not KDE_APPLET_PACKAGES <= set(data.get("packages", [])):
-                _fail(str(path), "preset KDE debe incluir plasma-nm y bluedevil")
-            if set(data.get("packages", [])) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES):
+            if not (KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES) <= set(data.get("packages", [])):
+                _fail(str(path), "preset KDE debe incluir plasma-nm, bluedevil y apps KDE base (dolphin/kate/konsole/ark)")
+            if set(data.get("packages", [])) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES):
                 _fail(str(path), "preset KDE incluye paquetes no permitidos")
             fonts = app.get("fonts_config", {}).get("fonts", [])
             if "noto-fonts" not in fonts:

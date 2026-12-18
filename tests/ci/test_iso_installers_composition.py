@@ -122,6 +122,17 @@ class LivePackageCompositionTests(unittest.TestCase):
             "polkit-kde-agent",
             "pciutils",
             "usbutils",
+            "mesa",
+            "xf86-video-amdgpu",
+            "xf86-video-ati",
+            "xf86-video-nouveau",
+            "libva-intel-driver",
+            "intel-media-driver",
+            "vpl-gpu-rt",
+            "libvpl",
+            "vulkan-radeon",
+            "vulkan-intel",
+            "vulkan-nouveau",
             "squashfs-tools",
             "rsync",
             "archinstall",
@@ -136,6 +147,26 @@ class LivePackageCompositionTests(unittest.TestCase):
         }
         missing = sorted(required - self.package_set)
         self.assertEqual(missing, [], f"faltan paquetes en ISO: {missing}")
+
+    def test_foss_gpu_stack_matches_archinstall_all_open_source(self) -> None:
+        # Brecha L-05: el destino Calamares hereda el live; el live debe
+        # incluir el stack GPU FOSS que Archinstall "All open-source" instala.
+        expected = {
+            "mesa",
+            "xf86-video-amdgpu",
+            "xf86-video-ati",
+            "xf86-video-nouveau",
+            "libva-intel-driver",
+            "intel-media-driver",
+            "vpl-gpu-rt",
+            "libvpl",
+            "vulkan-radeon",
+            "vulkan-intel",
+            "vulkan-nouveau",
+        }
+        self.assertEqual(sorted(expected - self.package_set), [])
+        for proprietary in ("nvidia", "nvidia-utils", "nvidia-open", "libva-nvidia-driver"):
+            self.assertNotIn(proprietary, self.package_set)
 
     def test_prohibited_packages_profiles_and_dev_keyring_absent(self) -> None:
         prohibited = {
@@ -382,6 +413,22 @@ class NoLegacyNoSecretsTests(unittest.TestCase):
         for script in (BUILD_ISO, INNER_ISO, ROOT / "iso" / "build.sh"):
             text = script.read_text(encoding="utf-8")
             self.assertNotIn("iso/calamares", text, script)
+
+    def test_motd_foss_first_with_firmware_exception_not_foss_only(self) -> None:
+        # Residual L-07: la ISO/Base incluye firmware y microcódigo como
+        # excepción documentada; no debe afirmar que es solo FOSS.
+        motd = (AIROOT / "etc" / "motd").read_text(encoding="utf-8")
+        lowered = motd.lower()
+        forbidden = "foss" + "-only"
+        self.assertNotIn(forbidden, lowered)
+        self.assertNotIn("foss only", lowered)
+        self.assertIn("foss-first", lowered)
+        self.assertIn("firmware", lowered)
+        self.assertIn("microcódigo", motd)
+        self.assertIn("docs/foss_policy.md", lowered)
+        self.assertNotIn("0.1 finalizada", lowered)
+        self.assertIn("no incluye drivers nvidia propietarios", lowered)
+        self.assertIn("ni cuda", lowered)
 
     def test_no_private_keys_or_dev_keyring_in_iso_profile(self) -> None:
         # Concatenación deliberada: evita que el literal completo aparezca en
