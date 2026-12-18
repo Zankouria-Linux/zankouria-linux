@@ -92,7 +92,7 @@ make build-iso
 make test
 ```
 
-`make build-packages` construye los seis paquetes en chroot limpio con devtools
+`make build-packages` construye los nueve paquetes en chroot limpio con devtools
 dentro de un contenedor Arch aislado. El modo `snapshot-experimental` requiere el
 snapshot Arch definido por D (`ZANKOURIA_ARCH_SNAPSHOT_ID`,
 `ZANKOURIA_ARCH_SNAPSHOT_DIR`, `ZANKOURIA_ARCH_SNAPSHOT_LOCK`,
@@ -147,7 +147,7 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 
 - Documentación fundacional: 26 documentos en `docs/` y 18 ADRs (13 aprobadas, 5 pendientes).
 - Gates de separación 0-3 aprobados históricamente, con evidencia formal detallada pendiente de conservar/verificar. `zankouria-linux` tiene `main`=`origin/main`=`7091227`; `zankouria-packages` y `zankouria-branding` están fijados en `dependencies.lock` en `de681ebb` y `c91df2d7` (no en `7091227`). ZK-001 (tags/transporte) y ZK-006 (evidencia formal de Gates) permanecen `PARTIAL`; ZK-007 `PARTIAL`.
-- Paquetes y repositorio local: seis paquetes firmados con clave de desarrollo; sin claves, snapshots ni repo remoto de producción. ZK-020 `PARTIAL`: exploración devtools validada; integración pendiente en `zankouria-linux` con colaboración de `zankouria-packages` y `zankouria-branding`.
+- Paquetes y repositorio local: nueve paquetes firmados con clave de desarrollo; sin claves, snapshots ni repo remoto de producción. ZK-020 `PARTIAL`: exploración devtools validada; integración pendiente en `zankouria-linux` con colaboración de `zankouria-packages` y `zankouria-branding`.
 - ISO de referencia ZK-040: SHA-256 `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI validados en QEMU y T480s probado; sin instalación a disco, firma de ISO ni reproducibilidad demostrada.
 - CI remota: workflow `ci` verde en merge de PR #1, PR #2 y `main` para validación/paquetes; no cubre ISO, QEMU, tests estáticos, hardware, firma ni reproducibilidad.
 - Soporte NVIDIA: arquitectura definida, sin validación física ni integración en el instalador de 0.1.
