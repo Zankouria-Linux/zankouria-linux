@@ -18,4 +18,9 @@ file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/root"]="0:0:750"
   ["/root/customize_airootfs.sh"]="0:0:700"
+  ["/usr/local/bin/zankouria-install-calamares"]="0:0:755"
+  ["/usr/local/bin/zankouria-archinstall"]="0:0:755"
+  ["/usr/local/bin/zankouria-sanitize-installed-pacman"]="0:0:755"
+  ["/etc/skel/Desktop/zankouria-install-calamares.desktop"]="0:0:755"
+  ["/etc/skel/Desktop/zankouria-archinstall.desktop"]="0:0:755"
 )

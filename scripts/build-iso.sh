@@ -68,6 +68,7 @@ OUT_PACKAGES="$ROOT/out/packages"
 DEV_KEY_GPG="$ROOT/out/zankouria-dev-key.gpg"
 DEV_KEY_ENV="$ROOT/out/zankouria-dev-key.env"
 PROFILE_DIR="$ROOT/iso/profile"
+INSTALLER_ASSETS="$ROOT/installer/archinstall"
 INNER_SCRIPT="$ROOT/scripts/iso-build-inner.sh"
 OUT_ISO="$ROOT/out/iso"
 LOG_FILE="$ROOT/out/logs/iso-build.log"
@@ -84,6 +85,8 @@ compgen -G "$OUT_PACKAGES/*.pkg.tar.zst" >/dev/null || \
     die "out/repo/x86_64 debe ser un directorio regular, no un symlink"
 [ -d "$PROFILE_DIR" ] && [ ! -L "$PROFILE_DIR" ] || \
     die "iso/profile debe ser un directorio regular, no un symlink"
+[ -d "$INSTALLER_ASSETS" ] && [ ! -L "$INSTALLER_ASSETS" ] || \
+    die "installer/archinstall debe ser un directorio regular, no un symlink"
 for input in "$DEV_KEY_GPG" "$DEV_KEY_ENV" "$INNER_SCRIPT" "$PROFILE_DIR/profiledef.sh"; do
     [ -f "$input" ] || die "Falta $input"
     [ ! -L "$input" ] || die "Input rechazado por ser symlink: $input"
@@ -170,8 +173,9 @@ trap 'exit 129' HUP
 # en el contenedor (CAP_SYS_ADMIN en Docker rootful puede remontar un bind :ro
 # a rw; un mount :ro sobre el repo no sería frontera de escritura).
 mkdir -p "$STAGE_INPUTS/iso" "$STAGE_INPUTS/out/repo" \
-    "$STAGE_INPUTS/out/packages" "$STAGE_INPUTS/scripts"
+    "$STAGE_INPUTS/out/packages" "$STAGE_INPUTS/scripts" "$STAGE_INPUTS/installer"
 cp -a --reflink=auto -- "$PROFILE_DIR" "$STAGE_INPUTS/iso/profile"
+cp -a --reflink=auto -- "$INSTALLER_ASSETS" "$STAGE_INPUTS/installer/archinstall"
 cp -a --reflink=auto -- "$OUT_REPO/." "$STAGE_INPUTS/out/repo/"
 cp -a --reflink=auto -- "$DEV_KEY_GPG" "$STAGE_INPUTS/out/zankouria-dev-key.gpg"
 cp -a --reflink=auto -- "$INNER_SCRIPT" "$STAGE_INPUTS/scripts/iso-build-inner.sh"

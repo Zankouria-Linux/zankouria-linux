@@ -1,0 +1,30 @@
+#!/bin/sh
+# Lanzador interactivo de Archinstall (alternativa avanzada) en la ISO live.
+# No se ejecuta automáticamente ni usa --silent ni credenciales prefijadas.
+# La regla sudoers live permite exactamente --config <preset uefi|bios>.
+set -eu
+
+ARCHINSTALL=/usr/bin/archinstall
+ASSETS=/usr/share/zankouria/archinstall
+if [ -d /sys/firmware/efi ]; then
+    firmware=uefi
+else
+    firmware=bios
+fi
+PRESET="$ASSETS/presets/zankouria-base-kde-$firmware.json"
+
+[ -f "$PRESET" ] || { echo "Falta el preset de Archinstall: $PRESET" >&2; exit 1; }
+[ -x "$ARCHINSTALL" ] || { echo "archinstall no está instalado." >&2; exit 1; }
+
+echo "Archinstall 4.5 — Zankouria Linux (instalador avanzado)"
+echo "Preset: $PRESET"
+echo "Elige disco y credenciales en la TUI; revisa el resumen antes de confirmar."
+
+if [ "$(id -u)" -eq 0 ]; then
+    exec "$ARCHINSTALL" --config "$PRESET"
+fi
+command -v sudo >/dev/null 2>&1 || {
+    echo "Se necesita sudo para ejecutar Archinstall como root de forma controlada." >&2
+    exit 1
+}
+exec sudo -n "$ARCHINSTALL" --config "$PRESET"

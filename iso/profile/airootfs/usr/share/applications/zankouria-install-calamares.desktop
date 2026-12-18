@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install Zankouria
+Name[es]=Instalar Zankouria
+Comment=Graphical installer for Zankouria Linux (Calamares)
+Comment[es]=Instalador gráfico de Zankouria Linux (Calamares)
+Exec=/usr/local/bin/zankouria-install-calamares
+Icon=zankouria
+Terminal=false
+Categories=System;Settings;
+OnlyShowIn=KDE;
+StartupNotify=true

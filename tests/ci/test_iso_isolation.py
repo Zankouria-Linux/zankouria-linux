@@ -132,6 +132,7 @@ class IsoBuilderFixture(unittest.TestCase):
         self.root = self.base / "repo"
         (self.root / "scripts").mkdir(parents=True)
         (self.root / "iso" / "profile").mkdir(parents=True)
+        (self.root / "installer" / "archinstall").mkdir(parents=True)
         (self.root / "out" / "repo" / "x86_64").mkdir(parents=True)
         (self.root / "out" / "packages").mkdir(parents=True)
         shutil.copy2(BUILD_ISO, self.root / "scripts" / "build-iso.sh")
@@ -139,6 +140,20 @@ class IsoBuilderFixture(unittest.TestCase):
         (self.root / "iso" / "profile" / "profiledef.sh").write_text(
             "iso_name='fixture'\n", encoding="utf-8"
         )
+        installer = self.root / "installer" / "archinstall"
+        (installer / "presets").mkdir(parents=True)
+        (installer / "disk-layouts").mkdir(parents=True)
+        for name in ("README.md", "validate.py", "credentials.example.json"):
+            (installer / name).write_text("fixture\n", encoding="utf-8")
+        for name in (
+            "zankouria-base-kde-uefi.json",
+            "zankouria-base-kde-bios.json",
+            "zankouria-minimal-uefi.json",
+            "zankouria-minimal-bios.json",
+        ):
+            (installer / "presets" / name).write_text("{}\n", encoding="utf-8")
+        for name in ("uefi-gpt-ext4.json", "bios-mbr-ext4.json"):
+            (installer / "disk-layouts" / name).write_text("{}\n", encoding="utf-8")
         (self.root / "out" / "repo" / "x86_64" / "zankouria.db.tar.zst").write_bytes(b"db\n")
         (self.root / "out" / "packages" / "fixture.pkg.tar.zst").write_bytes(b"pkg\n")
         (self.root / "out" / "zankouria-dev-key.gpg").write_bytes(b"dev-key-fixture\n")

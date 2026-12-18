@@ -275,20 +275,32 @@ DEV_KEY_FPR="${ZANKOURIA_DEV_KEY_FPR:-}"
 [[ "$DEV_KEY_FPR" =~ ^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$ ]] || \
     die "ZANKOURIA_DEV_KEY_FPR inválida (se esperan 40 o 64 hex)"
 
-for path in "$ROOT/iso/profile" "$ROOT/out/repo" "$ROOT/out/repo/x86_64" \
+for path in "$ROOT/iso/profile" "$ROOT/installer/archinstall" \
+        "$ROOT/out/repo" "$ROOT/out/repo/x86_64" \
         "$ROOT/out/packages" "$ROOT/out/zankouria-dev-key.gpg" \
         "$ROOT/scripts/iso-build-inner.sh"; do
     [ ! -L "$path" ] || die "Input de staging rechazado por ser symlink: $path"
 done
 [ -d "$ROOT/iso/profile" ] || die "Falta /staging/iso/profile"
 [ -f "$ROOT/iso/profile/profiledef.sh" ] || die "Falta /staging/iso/profile/profiledef.sh"
+[ -d "$ROOT/installer/archinstall" ] || die "Falta /staging/installer/archinstall"
+[ -f "$ROOT/installer/archinstall/README.md" ] || die "Falta README.md en installer/archinstall"
+[ -f "$ROOT/installer/archinstall/validate.py" ] || die "Falta validate.py en installer/archinstall"
+for preset in zankouria-base-kde-uefi.json zankouria-base-kde-bios.json; do
+    [ -f "$ROOT/installer/archinstall/presets/$preset" ] || \
+        die "Falta preset de Archinstall en staging: presets/$preset"
+done
+if find "$ROOT/installer/archinstall" -type l -print -quit | grep -q .; then
+    die "installer/archinstall contiene symlinks; copia fail-closed rechazada"
+fi
 [ -d "$ROOT/out/repo/x86_64" ] || die "Falta /staging/out/repo/x86_64"
 [ -f "$ROOT/out/repo/x86_64/zankouria.db.tar.zst" ] || die "Falta zankouria.db.tar.zst en staging"
 [ -d "$ROOT/out/packages" ] || die "Falta /staging/out/packages"
 compgen -G "$ROOT/out/packages/*.pkg.tar.zst" >/dev/null || die "No hay paquetes en /staging/out/packages"
 [ -f "$ROOT/out/zankouria-dev-key.gpg" ] && [ ! -L "$ROOT/out/zankouria-dev-key.gpg" ] || \
     die "Falta /staging/out/zankouria-dev-key.gpg regular"
-for staged in "$ROOT/iso/profile" "$ROOT/out/repo" "$ROOT/out/packages" \
+for staged in "$ROOT/iso/profile" "$ROOT/installer/archinstall" \
+        "$ROOT/out/repo" "$ROOT/out/packages" \
         "$ROOT/out/zankouria-dev-key.gpg" "$ROOT/scripts/iso-build-inner.sh"; do
     is_readonly_mount "$staged" || die "Input de staging no está montado read-only: $staged"
 done
@@ -315,20 +327,86 @@ echo "== Entradas de arranque Zankouria (placeholders Archiso) =="
 find "$PROFILE/syslinux" "$PROFILE/efiboot/loader/entries" -type f \( -name '*.cfg' -o -name '*.conf' \) \
     -exec sed -i -e 's/Arch Linux/Zankouria Linux/g' {} +
 
+echo "== Assets Archinstall dentro de la ISO =="
+ARCHINSTALL_DEST="$PROFILE/airootfs/usr/share/zankouria/archinstall"
+rm -rf "$ARCHINSTALL_DEST"
+mkdir -p "$(dirname "$ARCHINSTALL_DEST")"
+cp -a "$ROOT/installer/archinstall" "$ARCHINSTALL_DEST"
+if find "$ARCHINSTALL_DEST" -type l -print -quit | grep -q .; then
+    die "La copia de installer/archinstall en la ISO contiene symlinks"
+fi
+for required in README.md validate.py credentials.example.json \
+        presets/zankouria-base-kde-uefi.json presets/zankouria-base-kde-bios.json \
+        presets/zankouria-minimal-uefi.json presets/zankouria-minimal-bios.json \
+        disk-layouts/uefi-gpt-ext4.json disk-layouts/bios-mbr-ext4.json; do
+    [ -f "$ARCHINSTALL_DEST/$required" ] || \
+        die "Falta asset Archinstall en la ISO: $required"
+done
+chmod -R u=rwX,go=rX "$ARCHINSTALL_DEST"
+
 echo "== Repositorio firmado dentro de la ISO (para el sistema live) =="
 mkdir -p "$PROFILE/airootfs/opt/zankouria/repo/x86_64"
-cp -f "$ROOT"/out/repo/x86_64/*.pkg.tar.zst \
-      "$ROOT"/out/repo/x86_64/*.sig \
-      "$ROOT"/out/repo/x86_64/zankouria.db* \
-      "$ROOT"/out/repo/x86_64/zankouria.files* \
-      "$PROFILE/airootfs/opt/zankouria/repo/x86_64/" 2>/dev/null || true
+shopt -s nullglob
+repo_pkgs=()
+for pkg in "$ROOT"/out/repo/x86_64/*.pkg.tar.zst; do
+    [ -f "$pkg" ] || die "Entrada inválida en repo staging: $pkg"
+    case "${pkg##*/}" in
+        zankouria-keyring-*.pkg.tar.zst)
+            echo "Omitido de la ISO (paquete solo dev): ${pkg##*/}" >&2
+            continue
+            ;;
+    esac
+    repo_pkgs+=("$pkg")
+done
+if [ "${#repo_pkgs[@]}" -eq 0 ]; then
+    die "El repositorio firmado de staging no contiene paquetes"
+fi
+for pkg in "${repo_pkgs[@]}"; do
+    [ -f "$pkg.sig" ] || die "Falta firma de paquete en repo staging: ${pkg##*/}.sig"
+done
+[ -f "$ROOT/out/repo/x86_64/zankouria.db.tar.zst.sig" ] || \
+    die "Falta firma de la base de datos del repo staging (zankouria.db.tar.zst.sig)"
+if bsdtar -tf "$ROOT/out/repo/x86_64/zankouria.db.tar.zst" 2>/dev/null | grep -q '^zankouria-keyring-'; then
+    die "La DB del repo staging incluye zankouria-keyring (solo dev); regenera el repo sin keyring dev"
+fi
+for item in "${repo_pkgs[@]}" "${repo_pkgs[@]/%/.sig}" \
+        "$ROOT"/out/repo/x86_64/zankouria.db* "$ROOT"/out/repo/x86_64/zankouria.files*; do
+    case "${item##*/}" in
+        zankouria-keyring-*.pkg.tar.zst.sig) continue ;;
+        zankouria-keyring-*.pkg.tar.zst) continue ;;
+    esac
+    [ -f "$item" ] || die "Entrada inválida en repo staging: $item"
+    if [ -L "$item" ]; then
+        target="$(readlink -f "$item")"
+        case "$target" in
+            "$ROOT/out/repo/x86_64/"*) ;;
+            *) die "Symlink de repo staging apunta fuera del repo: $item -> $target" ;;
+        esac
+    fi
+    cp -f "$item" "$PROFILE/airootfs/opt/zankouria/repo/x86_64/"
+done
+shopt -u nullglob
 
 echo "== Repositorio de build sin firmas (solo para pacstrap) =="
 BUILD_REPO="$PROFILE/airootfs/opt/zankouria/buildrepo/x86_64"
 rm -rf "$PROFILE/airootfs/opt/zankouria/buildrepo"
 mkdir -p "$BUILD_REPO"
-cp -f "$ROOT"/out/packages/*.pkg.tar.zst "$BUILD_REPO/"
-repo-add "$BUILD_REPO/zankouria.db.tar.zst" "$BUILD_REPO"/*.pkg.tar.zst >/dev/null
+shopt -s nullglob
+build_pkgs=()
+for pkg in "$ROOT"/out/packages/*.pkg.tar.zst; do
+    [ -f "$pkg" ] || die "Entrada inválida en out/packages de staging: $pkg"
+    case "${pkg##*/}" in
+        zankouria-keyring-*.pkg.tar.zst)
+            echo "Omitido de buildrepo (paquete solo dev): ${pkg##*/}" >&2
+            continue
+            ;;
+    esac
+    cp -f "$pkg" "$BUILD_REPO/"
+    build_pkgs+=("$BUILD_REPO/${pkg##*/}")
+done
+[ "${#build_pkgs[@]}" -gt 0 ] || die "No hay paquetes para el buildrepo tras excluir keyring dev"
+repo-add "$BUILD_REPO/zankouria.db.tar.zst" "${build_pkgs[@]}" >/dev/null
+shopt -u nullglob
 mkdir -p /opt/zankouria/buildrepo/x86_64
 cp -f "$BUILD_REPO"/* /opt/zankouria/buildrepo/x86_64/
 
@@ -345,10 +423,15 @@ sed "s|@ZANKOURIA_DEV_FPR@|$DEV_KEY_FPR|" \
 chmod 700 "$PROFILE/airootfs/root/customize_airootfs.sh"
 rm -f "$PROFILE/airootfs/root/customize_airootfs.sh.in"
 
-sed "s|@ZANKOURIA_DEV_FPR@|$DEV_KEY_FPR|" \
-    "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service.in" \
-    > "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service"
-rm -f "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service.in"
+# Compatibilidad transitoria: Agente 10 elimina el servicio dev-key y su
+# render; si el perfil aún trae el .in (rama base sin ese commit) se renderiza
+# para que el live antiguo no falle al habilitar la unidad.
+LEGACY_DEV_KEY_UNIT="$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service.in"
+if [ -f "$LEGACY_DEV_KEY_UNIT" ]; then
+    sed "s|@ZANKOURIA_DEV_FPR@|$DEV_KEY_FPR|" "$LEGACY_DEV_KEY_UNIT" \
+        > "$PROFILE/airootfs/etc/systemd/system/zankouria-dev-key.service"
+    rm -f "$LEGACY_DEV_KEY_UNIT"
+fi
 
 echo "== mkarchiso =="
 cd "$BUILD"

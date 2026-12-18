@@ -11,7 +11,7 @@ help:
 	@echo "  make check-deps        Valida dependencies.lock y los checkouts"
 	@echo "  make verify-deps       Exige checkouts presentes, limpios y en el SHA fijado"
 	@echo "  make validate          Valida PKGBUILDs, scripts y pruebas unitarias"
-	@echo "  make build-packages    Construye los seis paquetes en chroot limpio (sin firmar)"
+	@echo "  make build-packages    Construye los nueve paquetes en chroot limpio (sin firmar)"
 	@echo "  make build-package PKG=<nombre>  Construye un solo paquete en chroot limpio"
 	@echo "  make build-repository  Genera el repositorio y firma (requiere clave dev)"
 	@echo "  make build-iso         Construye la ISO en contenedor aislado"

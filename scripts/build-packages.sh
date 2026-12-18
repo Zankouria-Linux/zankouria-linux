@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construye los seis paquetes Zankouria en un chroot limpio con devtools
+# Construye los paquetes Zankouria en un chroot limpio con devtools
 # dentro de un contenedor Arch aislado. El chroot vive en un volumen Docker
 # POSIX, nunca en el workspace NTFS.
 set -euo pipefail
@@ -16,16 +16,32 @@ LOCKED_IMAGE_LOCK="$ROOT/builder-image/builder-image.lock.json"
 LOCKED_IMAGE_VERIFIER="$ROOT/builder-image/verify-image.py"
 IMAGE=""
 CACHE_VOLUME="${ZANKOURIA_PACMAN_CACHE_VOLUME:-zankouria-pacman-cache}"
+# Orden de dependencias: wallpapers -> branding -> kde-theme;
+# profiles -> cli; zankouria-calamares -> zankouria-calamares-config.
 EXPECTED_PACKAGES=(
     zankouria-base
-    zankouria-branding
-    zankouria-cli
-    zankouria-kde-theme
-    zankouria-keyring
     zankouria-wallpapers
+    zankouria-branding
+    zankouria-kde-theme
+    zankouria-profiles
+    zankouria-cli
+    zankouria-keyring
+    zankouria-calamares
+    zankouria-calamares-config
 )
 
 die() { echo "STOP: $*" >&2; exit 1; }
+
+# Lee pkgname estáticamente del PKGBUILD (sin ejecutarlo en el host).
+read_pkgname() {
+    local pkgbuild="$1" line
+    line="$(grep -m1 -E '^[[:space:]]*pkgname[[:space:]]*=' "$pkgbuild" 2>/dev/null || true)"
+    if [[ ! "$line" =~ ^[[:space:]]*pkgname[[:space:]]*=[[:space:]]*[\"']?([a-z0-9][a-z0-9@._+-]*)[\"']?[[:space:]]*(#.*)?$ ]]; then
+        echo "STOP: PKGBUILD sin pkgname estático válido: $pkgbuild" >&2
+        exit 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
 
 usage() {
     cat <<'EOF'
@@ -129,11 +145,12 @@ mapfile -t pkgbuild_dirs < <(find "$PKGS/packages" "$BRANDING/packages/branding"
 
 found=()
 for dir in "${pkgbuild_dirs[@]}"; do
-    found+=("$(basename "$dir")")
+    found+=("$(read_pkgname "$dir/PKGBUILD")")
 done
 mapfile -t found < <(printf '%s\n' "${found[@]}" | sort)
-if [ "${found[*]}" != "${EXPECTED_PACKAGES[*]}" ]; then
-    die "Conjunto de PKGBUILDs inesperado: ${found[*]} (esperado: ${EXPECTED_PACKAGES[*]})"
+mapfile -t expected_sorted < <(printf '%s\n' "${EXPECTED_PACKAGES[@]}" | sort)
+if [ "${found[*]}" != "${expected_sorted[*]}" ]; then
+    die "Conjunto de PKGBUILDs inesperado: ${found[*]} (esperado: ${expected_sorted[*]})"
 fi
 
 if [ -n "$ONLY_PACKAGE" ]; then
