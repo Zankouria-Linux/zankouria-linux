@@ -2015,7 +2015,7 @@ class BuilderImageOperationalLockTests(unittest.TestCase):
             self.assertNotIn("--network host", self.h.docker_text)
             self.assertNotIn("NON-REPRODUCIBLE/experimental", result.stdout + result.stderr)
 
-    def test_rolling_explicit_remains_nonrelease_and_skips_locked_verification(self):
+    def test_rolling_explicit_uses_locked_image_and_remains_nonrelease(self):
         result = self.h.run(
             use_snapshot=False,
             extra={
@@ -2026,17 +2026,49 @@ class BuilderImageOperationalLockTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.h.assert_docker_started(result, "rolling explícito")
+        lock = self.h.builder_lock
+        image_id = lock["build_result"]["image_id"]
+        tag = lock["image"]["tag"]
         inner_lines = [
             line
             for line in self.h.docker_text.splitlines()
             if line.startswith("ARGV: run ") and "zankouria-build-packages-inner.sh" in line
         ]
         self.assertEqual(len(inner_lines), 1)
-        self.assertIn("archlinux:latest", inner_lines[0])
+        self.assertIn(image_id, inner_lines[0])
+        self.assertNotIn("archlinux:latest", inner_lines[0])
         build_dir = self.h.root / "out" / "builds" / "bi-rolling-explicit-NON-REPRODUCIBLE-experimental-rolling"
-        self.assertFalse((build_dir / "logs" / "builder-image-verification.log").exists())
+        verify_log = (build_dir / "logs" / "builder-image-verification.log").read_text(encoding="utf-8")
+        self.assertIn('"mode": "locked-local-image"', verify_log)
+        self.assertIn(image_id, verify_log)
+        manifest = json.loads((build_dir / "build-inputs.host.json").read_text(encoding="utf-8"))
+        builder_image = manifest["external_inputs"]["builder_image"]
+        self.assertEqual(builder_image["ref"], tag)
+        self.assertEqual(builder_image["digest"], image_id)
         preamble = (build_dir / "logs" / "orchestrator-preamble.log").read_text(encoding="utf-8")
         self.assertIn("NON-REPRODUCIBLE/experimental", preamble)
+
+    def test_rolling_mode_rejects_unlocked_override_and_missing_locked_image(self):
+        result = self.h.run(
+            use_snapshot=False,
+            extra={
+                "ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL": "1",
+                "ZANKOURIA_BUILDER_IMAGE": "archlinux:latest",
+            },
+        )
+        self._negative(result, "no se permite sustituirla", "override rolling archlinux:latest")
+        with self.subTest("missing locked image does not fall back"):
+            self.h.close()
+            self.h = Harness()
+            result = self.h.run(
+                use_snapshot=False,
+                extra={
+                    "ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL": "1",
+                    "FAKE_DOCKER_IMAGE_FAIL": "1",
+                },
+            )
+            self._negative(result, "no está presente localmente", "rolling sin imagen fijada")
+            self.assertNotIn("NON-REPRODUCIBLE/experimental", result.stdout + result.stderr)
 
 
 class BuilderImageOciArchiveTests(unittest.TestCase):
