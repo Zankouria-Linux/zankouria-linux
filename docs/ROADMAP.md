@@ -103,20 +103,24 @@ M2/0.1. Las siguientes decisiones quedan pendientes de medición o revisión má
 
 ## Próximo milestone inmediato
 
-Estado de referencia verificado el 2026-12-18 (R2 final del ciclo): mains sin fusiones
-`zankouria-linux` `4af948d2`, `zankouria-packages` `5ea69455` y `zankouria-branding`
-`cdc6cde3`; 12 PRs nuevas abiertas (#22–#33) pendientes de revisión/aprobación. La ISO
-experimental integra KDE Plasma, Archinstall 4.5 y Calamares 3.4.3 experimental; la evidencia
-QEMU del ciclo es 4/4 (BIOS/UEFI, Archinstall/Calamares, instalación/primer arranque/Welcome).
-La CLI `zankouria` cubre `welcome`, `profile list/show/check/plan/install/installed`, `doctor`,
+Estado de referencia verificado el 2026-12-29 (post-fusión): mains `zankouria-linux`
+`14f822a6`, `zankouria-packages` `deec668d` y `zankouria-branding` `cdc6cde3`; PRs #22–#33
+fusionadas (0 abiertas). `dependencies.lock` en linux main aún fija packages `5ea69455`
+(H-01 abierta; resync propuesto en rama local no fusionada). La ISO histórica experimental
+`0c1f2724…` integra KDE Plasma, Archinstall 4.5 y Calamares 3.4.3 experimental; la evidencia
+QEMU experimental 4/4 (BIOS/UEFI, Archinstall/Calamares, instalación/primer arranque/Welcome)
+pertenece al ciclo previo sobre una ISO experimental no pública. En el ciclo post-fusión no se
+generó ISO nueva (build bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU (BLOCKED). La
+CLI `zankouria` cubre `welcome`, `profile list/show/check/plan/install/installed`, `doctor`,
 `system info`, `gpu info` y `repo status`, y el catálogo/perfiles viven instalados en
 `/usr/share/zankouria/profiles/`. Gates 0-3 siguen aprobados históricamente con evidencia
 formal detallada pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen
-`PARTIAL`. Siguiente bloque: resolver hallazgos abiertos de R2 (H-06 en #22; residuales
-documentales M-04 y de licencias/firmware), cerrar evidencia formal y contrato de artefactos
-ZK-007, claves y repo de producción ZK-030/ZK-031/ZK-032/ZK-034, y validación física acotada.
-El release 0.1 es NO-GO por C-01; 0.1 no se declara finalizada ni instalable validada; no hay
-ISO pública firmada/reproducible.
+`PARTIAL`. Siguiente bloque: publicar el resync del lock (H-01), resolver INC-04-01..04 para
+desbloquear build/QEMU post-fusión, cerrar residuales M-04 en docs fuera de esta
+reconciliación y de licencias/firmware M-11/L-14, cerrar evidencia formal y contrato de
+artefactos ZK-007, claves y repo de producción ZK-030/ZK-031/ZK-032/ZK-034, y validación
+funcional en hardware físico. El release 0.1 es NO-GO por C-01; 0.1 no se declara finalizada
+ni instalable validada; no hay ISO pública firmada/reproducible.
 
 ## Referencias
 

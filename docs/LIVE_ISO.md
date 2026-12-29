@@ -13,9 +13,12 @@ solo se ejecutan tras abrir su launcher de forma explícita. Ambos están
 orientados a producir la misma instalación Base Zankouria (KDE Plasma, SDDM,
 NetworkManager/plasma-nm, Bluetooth, firmware/microcódigo según hardware,
 `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, branding y tema). La
-evidencia QEMU experimental del ciclo cubre 4/4 escenarios BIOS/UEFI con ambos
-instaladores (instalación, primer arranque, SDDM/KDE, Welcome y CLI); la matriz
-documenta diferencias justificadas sin declarar paridad total. Los perfiles
+evidencia QEMU experimental 4/4 del ciclo previo (BIOS/UEFI con ambos instaladores:
+instalación, primer arranque, SDDM/KDE, Welcome y CLI) corresponde a una ISO
+experimental no pública, no a una validación post-fusión; la matriz documenta
+diferencias justificadas sin declarar paridad total. En el ciclo post-fusión no se
+generó ISO nueva (build bloqueado fail-closed INC-04-01..04) y la validación QEMU
+post-fusión no se ejecutó (BLOCKED). Los perfiles
 especializados (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU)
 no se instalan en la base; se consultan y planifican después en el sistema
 instalado con `zankouria profile list/show/check/plan/install/installed` (alias
@@ -23,10 +26,14 @@ temporal `zankouria profile apply <id>`). `zankouria welcome` muestra la
 bienvenida de primer inicio.
 
 Estado: integración completa y validada estáticamente, con evidencia QEMU
-experimental 4/4 del ciclo (ISO no pública, no release). No es una ISO de
-producción, no se firma como release ni declara reproducibilidad; 0.1 no está
-finalizada y el release 0.1 es NO-GO por C-01. La política de seguridad live
-está en [LIVE_SECURITY.md](LIVE_SECURITY.md).
+experimental 4/4 del ciclo previo sobre una ISO no pública, no release. La ISO
+histórica conservada en `out/iso/zankouria-linux-0.1.0-x86_64.iso` (SHA-256
+`0c1f2724…`) es experimental y sirve como rollback histórico; no es una ISO
+post-fusión. En el ciclo post-fusión no se generó ISO nueva (build bloqueado
+fail-closed INC-04-01..04) y la validación QEMU post-fusión no se ejecutó
+(BLOCKED). No es una ISO de producción, no se firma como release ni declara
+reproducibilidad; 0.1 no está finalizada y el release 0.1 es NO-GO por C-01.
+La política de seguridad live está en [LIVE_SECURITY.md](LIVE_SECURITY.md).
 
 ## 1. Menú y launchers
 
@@ -169,5 +176,7 @@ Comprueban lista de paquetes, ausencia de perfiles completos y secretos,
 launchers sin autostart, ruta de presets Archinstall en build y AI rootfs,
 ausencia de la ruta Calamares legada, política de firmas y el saneo del
 `pacman.conf` instalado. La validación real de arranque/instalación en QEMU
-(BIOS/UEFI) corresponde a la fase end-to-end; no se declara instalación
-validada solo por estas pruebas estáticas.
+(BIOS/UEFI) corresponde a la fase end-to-end; la evidencia QEMU 4/4 existente es
+del ciclo previo sobre ISO experimental no pública, y la validación QEMU
+post-fusión no se ejecutó (BLOCKED por ausencia de ISO nueva, INC-04-01..04). No
+se declara instalación validada solo por estas pruebas estáticas.
