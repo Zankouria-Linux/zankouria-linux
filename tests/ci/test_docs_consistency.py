@@ -7,10 +7,15 @@ Auditan TODOS los documentos de producto de `README.md` y `docs/*.md`:
 - ausencia de la ruta Calamares legada `iso/calamares`, de comandos obsoletos
   (`zankouria apply` sin `profile`) y de comandos/paquetes inexistentes que no
   estén explícitamente marcados como propuesta/futuro o negados;
-- comandos, rutas, paquetes e instaladores reales de los mains/ciclo;
+- comandos, rutas, paquetes e instaladores reales de los mains post-fusión;
 - ausencia de etiquetas internas de ciclo/agentes y de afirmaciones obsoletas
-  (0.1 finalizada, "no hay PRs abiertas", instalación "sin probar", FOSS-only
-  incorrecto).
+  (0.1 finalizada, "12 PRs abiertas"/"ninguna fusionada", mains `4af948d2`,
+  QEMU post-fusión presentado como ejecutado, FOSS-only incorrecto);
+- estado real post-fusión: mains `14f822a6`/`deec668d`/`cdc6cde3`, PRs #22–#33
+  MERGED y 0 abiertas, `dependencies.lock` de `main` aún en packages
+  `5ea69455` (H-01 abierta, resync solo propuesto), ISO histórica `0c1f2724…`
+  como rollback experimental, build post-fusión bloqueado fail-closed
+  (INC-04-01..04) y QEMU post-fusión BLOCKED.
 
 Los documentos formales/históricos (`DECISIONS.md`, `MILESTONES.md`,
 `TASK_BACKLOG.md`) y las secciones marcadas como registro histórico se excluyen
@@ -365,10 +370,18 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
     def test_no_stale_state_claims_in_active_docs(self) -> None:
         stale = (
             re.compile(r"no hay\s+PRs?\s+abiertas", re.IGNORECASE),
+            re.compile(r"12 PRs nuevas abiertas", re.IGNORECASE),
+            re.compile(r"12 PRs abiertas del ciclo", re.IGNORECASE),
+            re.compile(r"ninguna fusionada", re.IGNORECASE),
+            re.compile(r"pendientes de revisi[oó]n/aprobaci[oó]n", re.IGNORECASE),
+            re.compile(r"\b4af948d2\b"),
             re.compile(r"instalaci[oó]n\s+sin\s+probar", re.IGNORECASE),
             re.compile(r"la\s+instalaci[oó]n\s+a\s+disco\s+no\s+se\s+prob[oó]", re.IGNORECASE),
             re.compile(r"QEMU\s+end-to-end\s+pendiente", re.IGNORECASE),
             re.compile(r"la\s+instalaci[oó]n\s+real\s+en\s+QEMU\s+sigue\s+pendiente", re.IGNORECASE),
+            re.compile(r"QEMU\s+4/4\s+del\s+ciclo\b", re.IGNORECASE),
+            re.compile(r"QEMU\s+post-fusi[oó]n\s+(?:validado|completado|PASS)\b", re.IGNORECASE),
+            re.compile(r"H-06\s*\(High", re.IGNORECASE),
         )
         for path, text in active_texts().items():
             lines = text.splitlines()
@@ -380,25 +393,100 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
     def test_project_status_reflects_cycle_state(self) -> None:
         text = strip_historical_sections(read(DOCS / "PROJECT_STATUS.md"))
         for needle in (
-            "12 PRs nuevas abiertas",
-            "QEMU 4/4",
+            "14f822a61aa301d198d58f95066ddbd00c6fd7c2",
+            "deec668d19775bfd3280bd5792daf405415279e2",
+            "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+            "MERGED",
+            "0 PRs abiertas",
+            "H-01",
+            "INC-04-01",
+            "BLOCKED",
+            "0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122",
             "NO-GO por C-01",
             "0.1 no está finalizada",
-            "ninguna fusionada",
         ):
             self.assertIn(needle, text, needle)
         for forbidden in (
+            "12 PRs nuevas abiertas",
+            "ninguna fusionada",
             "No hay PRs abiertas",
+            "4af948d2",
             "instalación sin probar",
             "la instalación\na disco no se probó",
         ):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertRegex(text, r"Archinstall 4\.5")
         self.assertRegex(text, r"Calamares 3\.4\.3")
+        self.assertRegex(text, r"rollback")
+        self.assertRegex(text, r"no se gener[oó] ISO nueva")
+
+    def test_dependencies_lock_and_main_state_match_docs(self) -> None:
+        lock = read(ROOT / "dependencies.lock")
+        self.assertIn(
+            "ZANKOURIA_PACKAGES_SHA=5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785", lock
+        )
+        self.assertIn(
+            "ZANKOURIA_BRANDING_SHA=cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6", lock
+        )
+        # El lock de main sigue desactualizado (H-01); los docs no deben afirmar
+        # que el resync ya está en main ni inventar un SHA fijado nuevo.
+        self.assertNotIn("ZANKOURIA_PACKAGES_SHA=deec668d", lock)
+        for name in (
+            "README.md",
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/ROADMAP.md",
+            "docs/DEPENDENCY_GRAPH.md",
+            "docs/CLEAN_CHROOT_BUILD.md",
+            "docs/DEPENDENCIES_LOCK_SEMANTICS.md",
+        ):
+            text = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
+            self.assertIn("H-01", text, name)
+            self.assertIn("5ea69455", text, name)
+        for name in (
+            "README.md",
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/DEPENDENCY_GRAPH.md",
+        ):
+            text = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
+            self.assertIn("deec668d", text, name)
+            self.assertIn("14f822a6", text, name)
+
+    def test_post_merge_iso_and_qemu_state_is_honest(self) -> None:
+        for name in (
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/LIVE_ISO.md",
+            "docs/INSTALLATION.md",
+            "docs/ARCHINSTALL.md",
+            "docs/CLEAN_CHROOT_BUILD.md",
+            "docs/DEPENDENCY_GRAPH.md",
+            "docs/ROADMAP.md",
+        ):
+            text = strip_historical_sections(read(DOCS / Path(name).name))
+            lower = text.lower()
+            self.assertIn("inc-04-01", lower, name)
+            self.assertTrue(
+                "blocked" in lower or "no se generó iso nueva" in lower or "no se genero iso nueva" in lower,
+                f"{name}: no declara el bloqueo/no ISO post-fusión",
+            )
+            self.assertTrue(
+                "ciclo previo" in lower or "no es una validación post-fusión" in lower or "no a una validación post-fusión" in lower,
+                f"{name}: no distingue evidencia QEMU previa de validación post-fusión",
+            )
+        for name in ("docs/PROJECT_STATUS.md", "docs/LIVE_ISO.md"):
+            text = read(DOCS / Path(name).name)
+            self.assertIn("0c1f2724", text, name)
+            self.assertRegex(text, r"experimental|rollback", name)
 
     def test_no_agent_cycle_labels_in_active_product_docs(self) -> None:
         agent = re.compile(r"\bAgentes?\s+\d+\b")
         evidence = re.compile(r"agent-\d+-evidence")
+        external = re.compile(r"\.local/share/zankouria|informe de Agent\b")
         for path, text in active_texts().items():
             for line in text.splitlines():
                 self.assertIsNone(
@@ -408,6 +496,10 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
                 self.assertIsNone(
                     evidence.search(line),
                     f"{path.name}: referencia a evidencia externa no instalada: {line}",
+                )
+                self.assertIsNone(
+                    external.search(line),
+                    f"{path.name}: referencia externa/ruta local no instalada: {line}",
                 )
 
 
