@@ -50,7 +50,7 @@ class Harness:
         self._tmp = tempfile.TemporaryDirectory(prefix="zk03-", dir=TMP_BASE)
         self.root = Path(self._tmp.name)
         (self.root / "scripts").mkdir()
-        (self.root / "config").mkdir()
+        shutil.copytree(ROOT / "config", self.root / "config")
         (self.root / "tools" / "zk032").mkdir(parents=True)
         (self.root / "out").mkdir()
         for name in (
