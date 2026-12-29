@@ -55,6 +55,15 @@ class UpstreamPgpKeyContractTest(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_source_cache_is_staged_and_still_verified_by_makepkg(self):
+        self.assertIn("ZANKOURIA_SOURCE_CACHE", self.host)
+        self.assertIn("sources/upstream-cache", self.host)
+        self.assertIn("SOURCE_CACHE", self.host)
+        self.assertIn("sources/upstream-cache/", (SCRIPTS / "build-inputs.py").read_text(encoding="utf-8"))
+        self.assertIn('"$SRC_STAGE/upstream-cache"', self.inner)
+        self.assertIn("SRCDEST", self.inner)
+        self.assertNotIn("--skipinteg", self.host)
+
     @unittest.skipUnless(shutil.which("gpg"), "gpg no disponible")
     def test_key_contains_expected_primary_and_signing_subkey(self):
         with tempfile.TemporaryDirectory(prefix="gpg-key-") as home:

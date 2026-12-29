@@ -140,6 +140,7 @@ def validate_rel_path(value: str, label: str) -> str:
 SOURCE_PREFIXES = (
     "sources/zankouria-packages/",
     "sources/zankouria-branding/",
+    "sources/upstream-cache/",
 )
 CONFIG_KINDS = {
     "config/dependencies.lock": "dependencies_lock",

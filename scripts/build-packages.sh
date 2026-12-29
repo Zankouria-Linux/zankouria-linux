@@ -19,6 +19,7 @@ LOCKED_IMAGE_LOCK="$ROOT/builder-image/builder-image.lock.json"
 LOCKED_IMAGE_VERIFIER="$ROOT/builder-image/verify-image.py"
 IMAGE=""
 CACHE_VOLUME="${ZANKOURIA_PACMAN_CACHE_VOLUME:-zankouria-pacman-cache}"
+SOURCE_CACHE="${ZANKOURIA_SOURCE_CACHE:-}"
 # Orden de dependencias: wallpapers -> branding -> kde-theme;
 # profiles -> cli; zankouria-calamares -> zankouria-calamares-config.
 EXPECTED_PACKAGES=(
@@ -85,6 +86,11 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_PACKAGES_DIR           Checkout fijado de zankouria-packages
   ZANKOURIA_BRANDING_DIR           Checkout fijado de zankouria-branding
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
+  ZANKOURIA_SOURCE_CACHE           Opcional en snapshot-experimental: directorio
+                                   con fuentes upstream pre-descargadas (archivos
+                                   regulares sin symlinks) que se estagean como
+                                   inputs y se copian a SRCDEST; makepkg sigue
+                                   verificando sha256sums y firmas PGP pinneadas
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
   ZANKOURIA_BUILDER_IMAGE          En snapshot-experimental: opcional, solo puede
@@ -948,6 +954,25 @@ PY
         ;;
 esac
 
+if [ -n "$SOURCE_CACHE" ]; then
+    [ "$MODE" = "snapshot-experimental" ] || \
+        die "ZANKOURIA_SOURCE_CACHE solo se admite en snapshot-experimental"
+    [ -d "$SOURCE_CACHE" ] && [ ! -L "$SOURCE_CACHE" ] || \
+        die "ZANKOURIA_SOURCE_CACHE debe ser un directorio regular no symlink: $SOURCE_CACHE"
+    SOURCE_CACHE="$(cd "$SOURCE_CACHE" && pwd -P)"
+    check_posix_fs "$SOURCE_CACHE" "La caché de fuentes upstream"
+    mapfile -t source_cache_files < <(find "$SOURCE_CACHE" -mindepth 1 -maxdepth 1 | sort)
+    [ "${#source_cache_files[@]}" -gt 0 ] || \
+        die "ZANKOURIA_SOURCE_CACHE está vacío: $SOURCE_CACHE"
+    for source_cache_file in "${source_cache_files[@]}"; do
+        rel="${source_cache_file#"$SOURCE_CACHE"/}"
+        [ -f "$source_cache_file" ] && [ ! -L "$source_cache_file" ] && [ -s "$source_cache_file" ] || \
+            die "Entrada inválida en ZANKOURIA_SOURCE_CACHE (solo archivos regulares no vacíos): $rel"
+        [[ "$rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || \
+            die "Nombre de fuente no permitido en ZANKOURIA_SOURCE_CACHE: $rel"
+    done
+fi
+
 # Fail-closed: sin verificador y pin versionado no se admite snapshot experimental.
 VERIFY_BIN=""
 VERIFIER_PIN="$ROOT/config/verify-arch-snapshot.sha256"
@@ -1130,6 +1155,13 @@ git -C "$PKGS" archive --format=tar HEAD | \
     tar -xf - -C "$INPUTS_DIR/sources/zankouria-packages"
 git -C "$BRANDING" archive --format=tar HEAD | \
     tar -xf - -C "$INPUTS_DIR/sources/zankouria-branding"
+if [ -n "$SOURCE_CACHE" ]; then
+    mkdir -p "$INPUTS_DIR/sources/upstream-cache"
+    for source_cache_file in "${source_cache_files[@]}"; do
+        install -m 0644 -- "$source_cache_file" \
+            "$INPUTS_DIR/sources/upstream-cache/$(basename "$source_cache_file")"
+    done
+fi
 install -m 0644 "$ROOT/dependencies.lock" "$INPUTS_DIR/config/dependencies.lock"
 if [ -f "$DEV_KEY" ]; then
     keyring_pkg_dir="$INPUTS_DIR/sources/zankouria-packages/packages/keyring/zankouria-keyring"
