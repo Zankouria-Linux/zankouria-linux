@@ -133,15 +133,16 @@ requiere la imagen builder local fijada por
 `sha256:18ac9b4b33f0adc50eea65e5463bcad46bc09974e45208cae28afeb4433340f1`,
 definición `dd11b883…`, plataforma `linux/amd64` y 219 paquetes/toolchain
 verificados por `builder-image/verify-image.py --locked-local-image`; la
-`archlinux:latest` stock no trae `python3` y ya no es default ni fallback
-silencioso). Opcionalmente `ZANKOURIA_BUILDER_OCI_ARCHIVE` verifica el archivo
+`archlinux:latest` stock no trae `python3` y no se usa como default ni
+fallback en ningún modo experimental). Opcionalmente `ZANKOURIA_BUILDER_OCI_ARCHIVE` verifica el archivo
 OCI local (SHA-256/manifiesto/config/layers) contra el lock; la imagen es local
 y no se publica en registry. Los modos
 `release-candidate` y `production-release` fallan cerrado mientras no exista la
 cadena de confianza aprobada (ZK-030/ZK-007); `release_ready=false` nunca
 autoriza producción. La prueba explícita
-`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` sigue disponible y se marca como
-NON-REPRODUCIBLE/experimental. `make test-build-contract` ejecuta las pruebas de
+`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` sigue disponible, exige la misma
+imagen builder fijada por lock/digest (nunca `archlinux:latest`) y se marca como
+NON-REPRODUCIBLE/experimental por sus repos rolling. `make test-build-contract` ejecuta las pruebas de
 contrato del builder con dobles controlados (no es un build real de snapshot).
 Para generar un bundle offline de snapshot consumible por
 `zankouria-packages` (`validate-offline-bundle --stage hashes`) se usa

@@ -25,7 +25,7 @@ respectivamente, con aviso; no habilitan ningún camino release.
 
 | Modo | Requisitos | Resultado |
 |---|---|---|
-| `rolling-experimental` | `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`; sin variables de snapshot ni `ZANKOURIA_TRUST_DOMAIN`; imagen local indicada o `archlinux:latest` explícita; usa red y caché compartida de prueba | Clasificación `NON-REPRODUCIBLE/experimental`; marcador `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; keyring rolling de la imagen; nunca release ni reproducible |
+| `rolling-experimental` | `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`; sin variables de snapshot ni `ZANKOURIA_TRUST_DOMAIN`; imagen builder fijada por `builder-image/builder-image.lock.json` verificada (ID/config/layers/plataforma/toolchain) sin fallback; usa red y caché compartida de prueba | Clasificación `NON-REPRODUCIBLE/experimental`; marcador `NON-REPRODUCIBLE-EXPERIMENTAL.txt`; keyring de la imagen fijada; nunca release ni reproducible |
 | `snapshot-experimental` | Variables canónicas de snapshot; dominio `zankouria-test` o `zankouria-production`; lock/manifiesto/checksums/DBs/keyring/pacman.conf válidos; `verify-arch-snapshot` con contrato experimental v1, pin versionado y fresco; imagen builder fijada por `builder-image/builder-image.lock.json` verificada (ID/config/layers/plataforma/toolchain) sin fallback; inputs exactos | Clasificación `snapshot-experimental`; `--network none`; sin caché compartida; snapshot/config/lock/inputs `:ro`; reporte experimental `release_ready=false`; no es release |
 | `release-candidate` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza release |
 | `production-release` | Falla cerrado **antes** de verificar snapshot o invocar Docker | Cadena de confianza de producción no aprobada (ZK-030, ZK-007); `release_ready=false` no autoriza producción |
@@ -41,7 +41,8 @@ Reglas explícitas:
 - `rolling-experimental` conserva de forma explícita y documentada `--network
   host` y el volumen `zankouria-pacman-cache`; es una excepción de prueba
   técnica `NON-REPRODUCIBLE/experimental`, nunca un camino release. Sus
-  dependencias, repos y keyring son rolling, no fijados por snapshot.
+  dependencias y repos son rolling/red, no fijados por snapshot; la imagen
+  builder (y su keyring) sigue fijada y verificada por el lock.
 - `release-candidate` y `production-release` (y el alias `release-production`)
   fallan cerrado con mensaje explícito que menciona ZK-030 y ZK-007. Ningún
   `release_ready=false` ni reporte experimental puede autorizar producción.
@@ -54,7 +55,7 @@ Reglas explícitas:
   `/sys/fs/cgroup` en lectura/escritura dentro del cgroup namespace privado
   (lo hace el inner y falla cerrado si no puede). El contenedor root sigue en
   la TCB del builder y no se presenta como frontera de seguridad de release.
-- **Imagen builder versionada obligatoria en `snapshot-experimental`:**
+- **Imagen builder versionada obligatoria en modos experimentales:**
   `build-packages.sh` consume `builder-image/builder-image.lock.json` y ejecuta
   `builder-image/verify-image.py --locked-local-image` antes de crear el build.
   Se exige la imagen local fijada
@@ -75,9 +76,10 @@ Reglas explícitas:
   `ZANKOURIA_BUILDER_OCI_ARCHIVE` verifica ese archivo OCI (SHA-256 del tar,
   `oci-layout`, `index.json`, manifiesto/config/layers, plataforma y
   `manifest.json` híbrido). `rolling-experimental` solo se selecciona
-  explícitamente con `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` y queda marcado
-  `NON-REPRODUCIBLE/experimental`; nunca se autoselecciona si falta la imagen
-  fijada. La imagen incluye `python3`; el inner conserva su preflight
+  explícitamente con `ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1`, exige la misma
+  imagen fijada por lock/verificación y queda marcado
+  `NON-REPRODUCIBLE/experimental`; nunca se autoselecciona ni usa
+  `archlinux:latest` como default/fallback si falta la imagen fijada. La imagen incluye `python3`; el inner conserva su preflight
   `command -v python3`. Solo se aceptan las URLs de `zankouria-packages` y
   `zankouria-branding` fijadas en `dependencies.lock`; clave dev, lock,
   `pacman.conf` y verificador deben ser archivos regulares (no symlinks). El
@@ -532,9 +534,9 @@ error temprano antes de crear la copia del chroot.
   host recomprueba lock, manifiesto, checksums, `pacman.conf`, keyring y
   reporte, pero no rehashea cada paquete del snapshot en host (mitigado por
   montaje `:ro` y validación inner).
-- **Límite de la imagen fijada:** en `snapshot-experimental` ya no se usa
-  `archlinux:latest` como default ni como fallback; el build exige la imagen
-  local `zankouria-builder:2026-12-16-v1` con ID
+- **Límite de la imagen fijada:** ni en `snapshot-experimental` ni en
+  `rolling-experimental` se usa `archlinux:latest` como default o fallback; el
+  build exige la imagen local `zankouria-builder:2026-12-16-v1` con ID
   `sha256:18ac9b4b…` y lock/verificación válidos. Es una imagen experimental
   local (no publicada en registry); el digest de imagen es inmutable para la
   composición construida, pero no equivale a reproducibilidad byte a byte del
@@ -546,12 +548,12 @@ error temprano antes de crear la copia del chroot.
   host. Se mantiene la receta y se documenta la diferencia; no se declara
   release ni reproducibilidad binaria de la imagen.
 - La imagen builder incluye `python3` desde el arranque; la imagen stock
-  `archlinux:latest` (`18430017fe50`) no lo trae y no se usa en
-  `snapshot-experimental`. `rolling-experimental` explícito puede usar
-  `archlinux:latest` o `ZANKOURIA_BUILDER_IMAGE` como prueba no-release, pero
-  el inner conserva el preflight `command -v python3` y un build rolling con la
-  imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
-  un build e2e de snapshot D en este carril.
+  `archlinux:latest` (ID histórico `18430017fe50`; el tag local actual tampoco
+  lo trae) no se usa en ningún modo experimental. Tanto `snapshot-experimental`
+  como `rolling-experimental` exigen el lock/verificación de imagen; el inner
+  conserva el preflight `command -v python3` como defensa en profundidad. En
+  rolling los repos Arch siguen siendo rolling/red y el resultado se clasifica
+  `NON-REPRODUCIBLE/experimental`. No se ha ejecutado un build e2e de snapshot D en este carril.
 - Estado actual (2026-12-17): `dependencies.lock` fija packages
   `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` y branding
   `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; el conjunto esperado incluye
