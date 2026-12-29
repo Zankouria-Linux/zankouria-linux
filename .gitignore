@@ -20,6 +20,8 @@ repositories/keys/*
 !repositories/keys/.gitkeep
 *.gpg
 *.asc
+# Claves públicas upstream versionadas (no son material privado)
+!config/upstream-keys/*.asc
 
 # Python
 __pycache__/
