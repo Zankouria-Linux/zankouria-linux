@@ -53,6 +53,7 @@ EXPECTED_PACKAGES=(
     zankouria-keyring
     zankouria-calamares
     zankouria-calamares-config
+    hardware-probe
 )
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -1277,6 +1278,9 @@ required_paths_for() {
         zankouria-calamares-config)
             printf '%s\n' etc/calamares/settings.conf
             ;;
+        hardware-probe)
+            printf '%s\n' usr/bin/hardware-probe
+            ;;
         *)
             return 1
             ;;
@@ -1609,9 +1613,10 @@ for path in sorted((stage / "logs").rglob("*")):
         })
 
 complete_set = sorted(p["name"] for p in packages) == sorted([
-    "zankouria-calamares", "zankouria-base", "zankouria-branding",
-    "zankouria-calamares-config", "zankouria-cli", "zankouria-kde-theme",
-    "zankouria-keyring", "zankouria-profiles", "zankouria-wallpapers",
+    "hardware-probe", "zankouria-calamares", "zankouria-base",
+    "zankouria-branding", "zankouria-calamares-config", "zankouria-cli",
+    "zankouria-kde-theme", "zankouria-keyring", "zankouria-profiles",
+    "zankouria-wallpapers",
 ])
 
 snapshot_id = os.environ.get("ARCH_SNAPSHOT_ID", "")
