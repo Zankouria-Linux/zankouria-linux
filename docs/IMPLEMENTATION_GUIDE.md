@@ -9,9 +9,12 @@ son prueba de funcionamiento. Si no se puede ejecutar la prueba, la tarea queda
 ## Orden recomendado
 
 Estado actual (2026-12-29, post-fusión): mains linux `14f822a6` / packages `deec668d` /
-branding `cdc6cde3`; PRs #22–#33 fusionadas (0 abiertas); `dependencies.lock` en linux main
-aún fija packages `5ea69455` (H-01 abierta; resync propuesto en rama local no fusionada);
-evidencia QEMU experimental 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) del ciclo previo
+branding `cdc6cde3`; PRs #22–#33 fusionadas (0 abiertas); `dependencies.lock` (H-01): baseline
+de `main` con packages `5ea69455` (H-01 abierta) y resync `deec668d` en `next/lock-resync`
+(H-01 resuelta en esa rama, pendiente de publicar/fusionar). Si el árbol actual ya contiene
+`deec668d…` en `dependencies.lock`, el resync está aplicado en ese árbol y `5ea69455…` es solo
+el baseline previo de `main`; evidencia QEMU
+experimental 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) del ciclo previo
 sobre ISO experimental no pública; en el ciclo post-fusión no se generó ISO nueva (build
 bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU (BLOCKED); release 0.1 NO-GO por C-01
 (sin cadena de confianza de producción). ZK-040 COMPLETED; ZK-150 COMPLETED para el workflow

@@ -4,8 +4,11 @@ Estado de referencia verificado el 2026-12-29 (post-fusión):
 
 - Los tres repositorios están publicados; `zankouria-linux` `main` `14f822a6`,
   `zankouria-packages` `main` `deec668d` y `zankouria-branding` `main` `cdc6cde3`, con CI de
-  `main` en verde. `dependencies.lock` en linux main fija packages (`5ea69455`, desactualizado:
-  H-01 abierta; resync propuesto en rama local no fusionada) y branding (`cdc6cde3`).
+  `main` en verde. `dependencies.lock` (H-01): baseline de `main` con packages `5ea69455`
+  (desactualizado; H-01 abierta) y branding `cdc6cde3`; la rama `next/lock-resync` fija
+  `deec668d…` (H-01 resuelta en esa rama, pendiente de publicar/fusionar). Si el árbol actual ya
+  contiene `deec668d…` en `dependencies.lock`, el resync está aplicado en ese árbol y
+  `5ea69455…` es solo el baseline previo de `main`.
 - PRs #22–#33 fusionadas (0 abiertas); evidencia QEMU experimental 4/4 BIOS/UEFI
   Archinstall 4.5/Calamares 3.4.3 del ciclo previo sobre ISO experimental no pública; en el
   ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed INC-04-01..04) ni se

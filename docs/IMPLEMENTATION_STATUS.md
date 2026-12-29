@@ -7,10 +7,13 @@ Actualizado: 2026-12-29 (reconciliación documental post-fusión).
   `main` `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; CI hosted de `main` en verde.
 - **PRs del ciclo fusionadas:** #22–#31 en packages y #32–#33 en linux (12/12 **MERGED**;
   autoría `Garnica1999`, fusionadas por `Zankouria-Linux`), **0 PRs abiertas**. **0.1 no está
-  finalizada** y **release 0.1 NO-GO por C-01**. `dependencies.lock` en linux `main` sigue
-  fijando packages `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta); el resync a
-  `deec668d…` está propuesto en una rama local no fusionada. Los registros de PR #1/#2 y de la
-  base `7091227` se conservan etiquetados como históricos al final del documento.
+  finalizada** y **release 0.1 NO-GO por C-01**. `dependencies.lock` (H-01): el baseline de
+  `main` fija packages `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta); la rama de
+  resync `next/lock-resync` fija packages `deec668d…` (H-01 resuelta en esa rama, pendiente de
+  publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+  resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Los
+  registros de PR #1/#2 y de la base `7091227` se conservan etiquetados como históricos al final
+  del documento.
 - Instaladores: Archinstall 4.5 (ruta de referencia) y Calamares 3.4.3 experimental
   (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y `zankouria-calamares-config`),
   ambos integrados en la ISO experimental; la evidencia QEMU experimental del ciclo previo es
@@ -46,8 +49,10 @@ de evidencia/PR históricas se mantienen como registro.
 | Capturas | `docs/screenshots/`; `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
 
 Los paquetes base y de marca se construyen desde `deps/zankouria-packages` y
-`deps/zankouria-branding`, fijados por `dependencies.lock` de `main` (packages aún en
-`5ea69455…`: H-01 abierta; branding `cdc6cde3…`). Las ISO antiguas `8e3f80f6...` y
+`deps/zankouria-branding`, fijados por `dependencies.lock`: baseline de `main` con packages
+`5ea69455…` (H-01 abierta) y branding `cdc6cde3…`; con el resync `next/lock-resync` aplicado,
+packages es `deec668d…` (H-01 resuelta en esa rama/árbol y `5ea69455…` es solo el baseline
+previo). Las ISO antiguas `8e3f80f6...` y
 `1407d25b...` se conservan como evidencia histórica y no son la referencia de las pruebas
 nuevas de ZK-040. Los logs y artefactos temporales de construcción/pruebas fueron eliminados
 en la limpieza posterior al merge; no se afirma que sigan disponibles.
@@ -104,9 +109,10 @@ COMPLETED para el workflow actual y `ZK-152` sigue NOT STARTED.
 ### Estado local actual
 
 - Estado de referencia (2026-12-29): `zankouria-linux` `14f822a6`, `zankouria-packages`
-  `deec668d` y `zankouria-branding` `cdc6cde3`; el `dependencies.lock` de linux `main` aún fija
-  packages `5ea69455` (H-01 abierta; resync propuesto en rama local no fusionada) y branding
-  `cdc6cde3`.
+  `deec668d` y `zankouria-branding` `cdc6cde3`; `dependencies.lock` (H-01): baseline `main`
+  con packages `5ea69455` (H-01 abierta) y branding `cdc6cde3`; resync `next/lock-resync` con
+  packages `deec668d` (H-01 resuelta en esa rama o aplicada si el árbol actual ya contiene
+  `deec668d…`).
 - Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`;
   el registro de `7091227`/`de681ebb`/`c91df2d7` pertenece a hitos históricos.
 - Gates 0-3 aprobados históricamente, con evidencia formal pendiente de conservar/verificar:
@@ -225,11 +231,12 @@ formal.
 ## Bloqueadores de 0.1
 
 0. **Release 0.1 NO-GO por C-01**: cadena de confianza de producción ausente (keyring dev
-   `SKIP`, sin claves/firma/repo de producción, builder `release_ready=false`). **H-01** abierta
-   (`dependencies.lock` fija packages `5ea69455…`; resync propuesto en rama local no fusionada),
-   **INC-04-01..04** bloquean fail-closed el build ISO/packages post-fusión (sin ISO nueva ni
-   QEMU post-fusión), y quedan residuales M-04 (docs de perfiles/license-audit/CLI/snapshot) y
-   M-11/L-14 en seguimiento.
+   `SKIP`, sin claves/firma/repo de producción, builder `release_ready=false`). **H-01**:
+   baseline de `main` con packages `5ea69455…` (abierta) y resync `deec668d…` en la rama
+   `next/lock-resync` o aplicado si el árbol actual ya contiene `deec668d…`; **INC-04-01..04**
+   bloquean fail-closed el build ISO/packages post-fusión (sin ISO nueva ni QEMU post-fusión), y
+   quedan residuales M-04 (docs de perfiles/license-audit/CLI/snapshot) y M-11/L-14 en
+   seguimiento.
 1. Cierre de evidencia formal de ZK-006 y tags/transporte de ZK-001.
 2. Contrato de artefactos y manifiesto firmado ZK-007.
 3. Integración versionada de ZK-020 en chroot limpio (Linux + colaboración packages/branding) y
@@ -270,8 +277,9 @@ formal.
 
 R2 final del ciclo previo (2026-12-18) evaluó producto/técnica como APTO CONDICIONADO y
 release 0.1 NO-GO por C-01. Las PRs #22–#33 están fusionadas en `main` (0 abiertas). Pasos
-inmediatos: (1) publicar el resync de `dependencies.lock` a packages `deec668d…` (H-01) y
-mantenerlo revisado; (2) resolver INC-04-01..04 para desbloquear el build de paquetes/ISO
+inmediatos: (1) publicar/fusionar el resync de `dependencies.lock` a packages `deec668d…`
+(H-01) si el árbol aún está en el baseline `5ea69455…`, y mantenerlo revisado; (2) resolver
+INC-04-01..04 para desbloquear el build de paquetes/ISO
 post-fusión y poder ejecutar QEMU post-fusión; (3) cerrar residuales M-04 en docs de
 perfiles/license-audit/CLI/snapshot; (4) resolver residuales de licencias/firmware M-11/L-14 y
 formalizar el gate SBOM experimental; (5) cerrar evidencia formal de ZK-001/ZK-006/ZK-007,

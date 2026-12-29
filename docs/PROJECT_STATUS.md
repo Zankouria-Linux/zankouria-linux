@@ -12,10 +12,12 @@ Estado de referencia verificado:
 - **PRs del ciclo fusionadas:** #22–#31 en packages y #32–#33 en linux (12/12 **MERGED**;
   autoría `Garnica1999`, fusionadas por `Zankouria-Linux`); **0 PRs abiertas**. La PR #31
   antigua de linux sigue cerrada sin merge y no se reabre.
-- `dependencies.lock` en linux `main` fija packages
-  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (desactualizado frente a `deec668d…`: **H-01
-  abierta**) y branding `cdc6cde3…` (coincide). Existe una rama local del ciclo con el resync
-  propuesto a `deec668d…`, aún no fusionada en `main`.
+- `dependencies.lock` (H-01): baseline de `main` con packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (**H-01 abierta**) y branding `cdc6cde3…`
+  (coincide); la rama de resync `next/lock-resync` fija packages `deec668d…` (H-01 resuelta en
+  esa rama, pendiente de publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en
+  `dependencies.lock`, el resync está aplicado en ese árbol y `5ea69455…` es solo el baseline
+  previo de `main`.
 - **0.1 no está finalizada**, **release 0.1 NO-GO por C-01** (cadena de confianza de
   producción ausente) y **M-04 residual en seguimiento** (esta reconciliación actualiza los
   docs de producto; quedan residuales en docs de perfiles/license-audit/CLI y en el snapshot
@@ -32,9 +34,12 @@ instalable validada ni una release pública: UEFI está validado en QEMU (CD-ROM
 ThinkPad T480s probado (USB directa y Ventoy); otro hardware físico no está probado.
 
 Las 12 PRs del ciclo (#22–#33) se fusionaron en `main` (packages #22–#31, linux #32–#33) con
-0 abiertas; el CI hosted de `main` está en verde. `dependencies.lock` sigue fijando packages
-`5ea69455…` frente a packages main `deec668d…` (H-01 abierta; el resync está propuesto en una
-rama local no fusionada). La evidencia QEMU experimental **4/4** (BIOS/UEFI con Archinstall
+0 abiertas; el CI hosted de `main` está en verde. `dependencies.lock` (H-01): baseline de
+`main` en packages `5ea69455…` frente a packages main `deec668d…`, con resync propuesto en la
+rama `next/lock-resync` (`deec668d…`; H-01 resuelta en esa rama, pendiente de
+publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. La
+evidencia QEMU experimental **4/4** (BIOS/UEFI con Archinstall
 4.5 y Calamares 3.4.3: instalación, primer arranque, SDDM/KDE, Welcome y CLI) pertenece al
 ciclo previo sobre una ISO experimental no pública, no a una validación post-fusión. En el
 ciclo post-fusión no se generó ISO nueva: el build oficial queda bloqueado fail-closed antes
@@ -60,7 +65,7 @@ ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
 
 | Indicador | Valor (2026-12-29) |
 |---|---|
-| Mains de referencia | linux `14f822a6`; packages `deec668d`; branding `cdc6cde3` (lock en main aún fija packages `5ea69455`: H-01 abierta) |
+| Mains de referencia | linux `14f822a6`; packages `deec668d`; branding `cdc6cde3` (lock H-01: baseline main `5ea69455` abierto; resync `deec668d` en rama `next/lock-resync`, o aplicado si el árbol ya lo contiene) |
 | PRs del ciclo | 12 fusionadas: #22–#31 packages y #32–#33 linux (autoras `Garnica1999`, fusionadas por `Zankouria-Linux`); 0 abiertas |
 | Paquetes propios | 9 del build: `zankouria-base`, `zankouria-keyring`, `zankouria-cli`, `zankouria-profiles`, `zankouria-calamares`, `zankouria-calamares-config` (packages) + `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` (branding); packages main añade tooling experimental `license-audit` y `hardware-probe` (PRs #30/#31 fusionadas) |
 | Instaladores | Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental; evidencia QEMU 4/4 BIOS/UEFI del ciclo previo en ISO experimental no pública; QEMU post-fusión BLOCKED; release NO-GO por C-01 |
@@ -76,7 +81,7 @@ ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
 | CI hosted | `make test` cubre unitarias y contratos hosted-safe (builder, snapshot, estáticos ISO, ZK-032 y `tests/ci`); no construye ISO, no QEMU, no firma |
 | Separación de repositorios | Gates 0-3 aprobados históricamente con evidencia pendiente; ZK-001/ZK-006/ZK-007/ZK-020 PARTIAL |
 | Release 0.1 | **NO-GO por C-01** (cadena de confianza de producción ausente: keyring dev `SKIP`, sin claves/firma/repo de producción); 0.1 no finalizada |
-| Bloqueos/riesgos abiertos | C-01 (release NO-GO); H-01 (lock desactualizado; resync propuesto no fusionado); INC-04-01..04 (build ISO post-fusión bloqueado; sin ISO nueva); M-04 residual en docs fuera de esta reconciliación (perfiles/license-audit/CLI/snapshot); M-11/L-14 licencias/firmware/SBOM en seguimiento; hardware físico no validado funcionalmente |
+| Bloqueos/riesgos abiertos | C-01 (release NO-GO); H-01 (baseline main con `5ea69455`; resync `deec668d` en rama `next/lock-resync` pendiente de publicar/fusionar, o aplicado si el árbol ya lo contiene); INC-04-01..04 (build ISO post-fusión bloqueado; sin ISO nueva); M-04 residual en docs fuera de esta reconciliación (perfiles/license-audit/CLI/snapshot); M-11/L-14 licencias/firmware/SBOM en seguimiento; hardware físico no validado funcionalmente |
 
 ## Evidencia ejecutada
 
@@ -113,8 +118,9 @@ ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`; M0 no está cerrado.
   y limpieza L-04. Evaluación R2: producto/técnica APTO CONDICIONADO, release 0.1 NO APTO por
   C-01.
 - Verificación post-fusión (2026-12-29): las 12 PRs #22–#33 están MERGED (0 abiertas) y los
-  CI de `main` están en verde; `dependencies.lock` sigue fijando packages `5ea69455…` frente
-  a main `deec668d…` (H-01); el build ISO/packages post-fusión queda bloqueado fail-closed
+  CI de `main` están en verde; `dependencies.lock` (H-01) parte del baseline `5ea69455…` en
+  `main` y la rama `next/lock-resync` fija `deec668d…` (H-01 resuelta en esa rama o aplicada si
+  el árbol actual ya contiene `deec668d…`); el build ISO/packages post-fusión queda bloqueado fail-closed
   antes de Docker por INC-04-01 (y INC-04-02..04) y no se generó ISO nueva ni se ejecutó QEMU
   post-fusión (BLOCKED); ISO histórica `0c1f2724…` intacta como rollback.
 
@@ -167,7 +173,7 @@ packages y branding consumidos por Linux.
 | Repositorio | Responsabilidad | Estado observado |
 |---|---|---|
 | `zankouria-linux` | Orquestación de construcción/chroot/ISO, `Makefile`, `scripts/build-packages.sh`, `scripts/iso-build-inner.sh`, arranque, release, docs de arquitectura, pruebas de sistema, CI de integración | Repo actual; `main` `14f822a61aa301d198d58f95066ddbd00c6fd7c2` (post-fusión #32/#33), CI verde; push por SSH alias `github-zankouria`, fetch HTTPS |
-| `zankouria-packages` | PKGBUILDs, fuentes, metadatos y dependencias de paquetes, tests, claves, repo binario, snapshots, SBOM, CI de paquetes | Publicado; `main` `deec668d19775bfd3280bd5792daf405415279e2` (post-fusión #22–#31), CI verde; el lock de linux aún fija `5ea69455…` (H-01) |
+| `zankouria-packages` | PKGBUILDs, fuentes, metadatos y dependencias de paquetes, tests, claves, repo binario, snapshots, SBOM, CI de paquetes | Publicado; `main` `deec668d19775bfd3280bd5792daf405415279e2` (post-fusión #22–#31), CI verde; lock H-01: baseline main `5ea69455…`, resync `deec668d…` en rama o aplicado si el árbol lo contiene |
 | `zankouria-branding` | Activos originales, tema KDE, wallpapers, SDDM, PKGBUILDs de marca, documentación visual y validación de marca | Publicado; `main` `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`, CI verde; coincide con el lock |
 
 `ZK-020` tiene orquestación primaria en `zankouria-linux` (scripts/build-packages.sh,
@@ -218,9 +224,12 @@ tres repositorios.
 ### Workspace canónico
 
 - Ruta: workspace local del propietario (ruta del equipo omitida); `git rev-parse --show-toplevel` coincide con la raíz del repositorio.
-- Clones fijos actuales según `dependencies.lock` de `main`: `deps/zankouria-packages`
-  (`5ea69455`, pin desactualizado H-01) y `deps/zankouria-branding` (`cdc6cde3`); los registros
-  de `de681ebb`/`c91df2d7` en las secciones siguientes son hitos históricos.
+- Clones fijos: con el baseline de `main`, `dependencies.lock` fija
+  `deps/zankouria-packages` (`5ea69455`, pin desactualizado H-01) y `deps/zankouria-branding`
+  (`cdc6cde3`); con el resync `next/lock-resync` aplicado, packages pasa a `deec668d`. Si el
+  árbol actual ya contiene `deec668d…` en `dependencies.lock`, ese es el pin vigente y
+  `5ea69455…` es solo el baseline previo. Los registros de `de681ebb`/`c91df2d7` en las
+  secciones siguientes son hitos históricos.
 - Identidad Git: configurada por el propietario (nombre y correos omitidos por privacidad); la
   configuración local usaba una identidad noreply de GitHub para la cuenta de autoría.
 - Autoría: `Garnica1999` (ID público `19987006`) es autor de commits; la publicación puede
@@ -454,7 +463,7 @@ release firmada; release 0.1 **NO-GO por C-01** y 0.1 no se declara finalizada.
 | SSH | Remotos definitivos `git@github-zankouria:Zankouria-Linux/<repo>.git`; estado observado: push SSH alias en Linux, fetch HTTPS en Linux y clones HTTPS en `deps/`; sin tags de release |
 | Publicación | Fast-forward obligatorio; sin nuevo repo, sin sobrescribir `main`, sin force-push |
 | Gates | Gate 0 verificado; Gate 1/2 aprobados históricamente; Gate 3 aprobado técnicamente con observaciones; criterios formales restaurados en MILESTONES/IMPLEMENTATION_GUIDE/REPOSITORY_POLICY; evidencia pendiente de conservar/verificar |
-| Documentación | Docs de producto reconciliados con el estado post-fusión (2026-12-29): PRs #22–#33 MERGED, 0 abiertas, mains post-fusión, H-01 y build/QEMU bloqueados; paleta canónica Zankou; test `test_docs_consistency` valida el estado post-fusión; residuales M-04 en docs de perfiles/license-audit/CLI/snapshot quedan en seguimiento; ZK-004 sigue PARTIAL |
+| Documentación | Docs de producto reconciliados con el estado post-fusión (2026-12-29): PRs #22–#33 MERGED, 0 abiertas, mains post-fusión, H-01 condicional según el lock presente (baseline `5ea69455` o resync `deec668d`), build/QEMU bloqueados y política FOSS Base con excepción M-11 (firmware/microcódigo); paleta canónica Zankou; test `test_docs_consistency` valida el estado real; residuales M-04 en docs de perfiles/license-audit/CLI/snapshot quedan en seguimiento; ZK-004 sigue PARTIAL |
 | Inventarios | 42/43/49/50 reconciliados según resultado histórico de Gate 1; informe detallado sin versionar; estado de referencia `main` `14f822a6` (2026-12-29) |
 | CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main` (incluidos los mains post-fusión); no cubre ISO/QEMU/estáticos/firma/reproducibilidad |
 | Firmas | `release-branding` y `release-packages` conviven en la misma DB; keyring de producción y verificación en CI pendientes (ZK-030/ZK-034); requisito formal de Gate 2 no se transfiere ni se elimina |
@@ -563,9 +572,11 @@ validación QEMU post-fusión no se ejecutó (BLOCKED).
 
 Gates 0-3 cuentan con aprobación histórica (Gate 3 técnicamente, con observaciones), pero la
 evidencia formal detallada está pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y
-ZK-020 permanecen PARTIAL. Quedan abiertos C-01 (release 0.1 **NO-GO**), H-01 (lock
-desactualizado: packages `5ea69455…` vs main `deec668d…`; resync propuesto en rama local no
-fusionada), INC-04-01..04 (build ISO post-fusión bloqueado), M-04 residual en docs de
-perfiles/license-audit/CLI/snapshot, M-11/L-14 (licencias/firmware/SBOM) y la validación
-funcional en hardware físico. No se declara 0.1 finalizada ni instalable validada. El backlog
-está en [TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en [MILESTONES.md](MILESTONES.md).
+ZK-020 permanecen PARTIAL. Quedan abiertos C-01 (release 0.1 **NO-GO**), H-01 (baseline de
+`main` con packages `5ea69455…` frente a main `deec668d…`; resync `deec668d…` en la rama
+`next/lock-resync` pendiente de publicar/fusionar, o aplicado si el árbol actual ya contiene
+`deec668d…` en `dependencies.lock`), INC-04-01..04 (build ISO post-fusión bloqueado), M-04
+residual en docs de perfiles/license-audit/CLI/snapshot, M-11/L-14 (licencias/firmware/SBOM) y
+la validación funcional en hardware físico. No se declara 0.1 finalizada ni instalable
+validada. El backlog está en [TASK_BACKLOG.md](TASK_BACKLOG.md) y los hitos en
+[MILESTONES.md](MILESTONES.md).

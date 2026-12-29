@@ -71,11 +71,12 @@ El código vive en tres repositorios públicos:
 | [zankouria-packages](https://github.com/Zankouria-Linux/zankouria-packages) | PKGBUILDs propios, CLI, perfiles, configuración Calamares y pruebas |
 | [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) | Identidad visual, tema KDE, wallpapers, branding de SDDM/Calamares |
 
-`dependencies.lock` fija el commit exacto de packages (`5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`)
-y branding (`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`) que consume el build. El pin de
-packages está desactualizado respecto de `zankouria-packages` `main`
-(`deec668d19775bfd3280bd5792daf405415279e2`): es la deriva **H-01**, abierta; existe una rama
-local del ciclo con el resync propuesto a `deec668d…`, aún no fusionada en `main`. Estado de
+`dependencies.lock` (H-01): el baseline de `main` fija packages
+`5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta) y branding
+`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; la rama de resync `next/lock-resync` fija packages
+`deec668d19775bfd3280bd5792daf405415279e2` (H-01 resuelta en esa rama, pendiente de
+publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Estado de
 referencia verificado (2026-12-29): `zankouria-linux` `main`
 `14f822a61aa301d198d58f95066ddbd00c6fd7c2`, packages `main`
 `deec668d19775bfd3280bd5792daf405415279e2`, branding `main`
@@ -108,7 +109,7 @@ make build-iso
 make test
 ```
 
-En el estado post-fusión, `make build-iso`/`make build-packages` quedan bloqueados
+En el estado post-fusión (con el resync de lock aplicado o pendiente de integrar), `make build-iso`/`make build-packages` quedan bloqueados
 fail-closed antes de Docker por INC-04-01: `zankouria-packages` main incorpora el PKGBUILD
 `hardware-probe` (PR #31) y el conjunto esperado en linux main todavía enumera los 9 paquetes
 previos; `make test-build-contract` falla por la misma causa. No se debilitó ningún gate para
@@ -177,9 +178,11 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
   `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; CI hosted de `main` en verde en los tres
   repositorios. Gates de separación 0-3 aprobados históricamente, con evidencia formal
   pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`.
-- `dependencies.lock` en linux `main` sigue fijando packages `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`
-  y branding `cdc6cde3…`: deriva **H-01 abierta**. El resync a packages `deec668d…` está
-  propuesto en una rama local del ciclo, no fusionada en `main`.
+- `dependencies.lock` (H-01): baseline de `main` con packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta) y branding `cdc6cde3…`; la rama
+  de resync `next/lock-resync` fija packages `deec668d…` (H-01 resuelta en esa rama, pendiente
+  de publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+  resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`.
 - Paquetes y repositorio local: nueve paquetes del build (seis de `zankouria-packages`
   —base, keyring, CLI, perfiles, Calamares y configuración Calamares— y tres de
   `zankouria-branding`) firmados con clave de desarrollo; `zankouria-packages` main añade

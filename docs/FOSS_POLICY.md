@@ -67,9 +67,17 @@ El contrato operativo de perfiles v1.0 (`zankouria-packages/profiles/README.md`,
 `profiles/docs/CATALOG.md`) materializa la política en datos verificados:
 
 - **Base** (`profiles/base/profile.yaml`, `default_enabled: true`): sistema mínimo
-  FOSS; no incluye `Mixed`/`Proprietary`/`Unknown` ni drivers GPU. La capa de
-  instalación/escritorio añade KDE Plasma, branding, red/Bluetooth y firmware como
-  partners de hardware explícitos.
+  FOSS sin drivers GPU ni stacks especializados. En el baseline de `main` (catálogo de
+  254 paquetes) el manifiesto declara 9 paquetes FOSS y no incluye
+  `Mixed`/`Proprietary`/`Unknown` en el manifiesto; el firmware queda como dependencia
+  de `zankouria-base` documentado como excepción de firmware. La ampliación M-11
+  (catálogo de 260 paquetes) incorpora al manifiesto Base `linux-firmware` como
+  `Mixed` `required` (dependencia real de `zankouria-base`, excepción de firmware no
+  FOSS) y `intel-ucode`/`amd-ucode` como `Proprietary` opcionales condicionados por CPU
+  (máximo uno en hardware físico, ninguno en invitados virtualizados). No hay otros
+  `Mixed`/`Proprietary`/`Unknown` en Base y la excepción se declara en el inventario y
+  en la composición real, nunca como FOSS. La capa de instalación/escritorio añade KDE
+  Plasma, branding, red/Bluetooth y firmware como partners de hardware explícitos.
 - **Perfiles de dominio opcionales** (`development`, `ai-ml`, `data-engineering`,
   `local-llm`, `gaming`; todos `default_enabled: false`): usan solo paquetes del
   catálogo verificado; si incluyen `Mixed`/`Proprietary` lo declaran en
@@ -98,9 +106,13 @@ No existe instalación que instale componentes propietarios en silencio.
 modificable. Zankouria los consume del upstream de Arch y los declara como **excepción de
 firmware** en el inventario: no son FOSS, no se presentan como tales y su ausencia se documenta
 como causa de hardware no funcional. La instalación Base de escritorio los incluye (vía
-`zankouria-base` y la ruta de instalador) para que WiFi, Bluetooth y GPU funcionen; el perfil
-Base ligero no los declara como paquetes FOSS y cualquier add-on/entorno que los requiera debe
-mostrar la excepción. No se instalan drivers GPU propietarios automáticamente.
+`zankouria-base` y la ruta de instalador) para que WiFi, Bluetooth y GPU funcionen. En la
+ampliación M-11, `linux-firmware` (`Mixed`) se declara en el manifiesto y catálogo Base como
+`required` con la excepción documentada, y `intel-ucode`/`amd-ucode` (`Proprietary`) son
+opcionales condicionados por CPU: como máximo uno en hardware físico y ninguno en invitados
+virtualizados. El perfil Base ligero de `main` no los declara como paquetes FOSS y cualquier
+add-on/entorno que los requiera debe mostrar la excepción; la Base nunca se presenta como
+FOSS-only. No se instalan drivers GPU propietarios automáticamente.
 
 ## Modelos y datasets
 
