@@ -552,11 +552,23 @@ error temprano antes de crear la copia del chroot.
   el inner conserva el preflight `command -v python3` y un build rolling con la
   imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
   un build e2e de snapshot D en este carril.
-- Estado actual (2026-12-17): `dependencies.lock` fija packages
-  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` y branding
-  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; el conjunto esperado incluye
-  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base,
-  CLI, perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
+- Estado actual (2026-12-29): `dependencies.lock` (H-01): baseline de `main` con packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (desactualizado frente a packages main
+  `deec668d19775bfd3280bd5792daf405415279e2`; H-01 abierta) y branding
+  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; la rama `next/lock-resync` fija packages
+  `deec668d…` (H-01 resuelta en esa rama, pendiente de publicar/fusionar). Si el árbol actual ya
+  contiene `deec668d…` en `dependencies.lock`, el resync está aplicado en ese árbol y
+  `5ea69455…` es solo el baseline previo de `main`. El conjunto esperado incluye
+  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base, CLI,
+  perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
+- Bloqueo post-fusión (2026-12-29): `make build-packages` y `make build-iso` fallan cerrado
+  antes de Docker por INC-04-01 (packages main incorpora `hardware-probe` y el conjunto
+  esperado de linux main aún enumera los 9 paquetes previos). INC-04-02 (snapshot local sin
+  dependencias de Calamares), INC-04-03 (clave PGP upstream de Calamares ausente del keyring
+  fijado) e INC-04-04 (rolling con imagen stock sin `python3`) afectan también al flujo. No se
+  debilitó ningún gate para forzar el build; no se generó ISO nueva. La evidencia QEMU 4/4
+  existente pertenece al ciclo previo sobre una ISO experimental no pública, no es una
+  validación post-fusión, y la validación QEMU post-fusión no se ejecutó (BLOCKED).
 - La clave dev `out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`) es
   material de desarrollo (`development-public-key-not-for-release`); no se
   copian claves privadas ni se firman paquetes.

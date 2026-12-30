@@ -65,4 +65,7 @@ La tabla completa de tokens y ratios se mantiene en la fuente única
 | Cobertura porcentual | No medida localmente; CI ejecuta `make test-coverage` |
 | HiDPI y multimonitor | No probado |
 
-No se declara el tema como verificado hasta ejecutar la ISO y capturar la sesión.
+La evidencia visual del tema corresponde a la ISO histórica experimental y a la sesión live
+validada en QEMU/T480s; SDDM sin captura, HiDPI/multimonitor no probados y el ciclo post-fusión
+no generó ISO nueva ni ejecutó QEMU (BLOCKED). No se declara verificación completa del tema en
+otro hardware.

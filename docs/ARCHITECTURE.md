@@ -116,7 +116,7 @@ sequenceDiagram
 | `zankouria-cli` | `welcome`, `profile list/show/check/plan/install/installed`, `doctor`, `system info`, `gpu info`, `repo status` | Implementado en packages; alias temporal `profile apply`; faltan `env` y `gpu detect` |
 | `zankouria-profiles` | Catálogo verificado, manifiestos, schema y validador/resolutor central en `/usr/share/zankouria/profiles/` | Implementado en packages |
 | `zankouria-nvidia-detect` | Detección por PCI ID y DB versionada | Planificado; no existe paquete/CLI en main. La detección actual es `zankouria gpu info`/`zankouria doctor` por sysfs |
-| `zankouria-inventory` | Manifiesto de licencias | Planificado; no existe en main (tooling experimental `license-audit` en PR #30 del ciclo) |
+| `zankouria-inventory` | Manifiesto de licencias | Planificado; no existe en main. Packages main incluye el tooling experimental `license-audit` (PR #30 fusionada) y `hardware-probe` (PR #31 fusionada), sin gate de release activo |
 | `zankouria-nvidia-repair` | Recuperación de driver y arranque | Planificado; no existe en main |
 | `zankouria-calamares` | Calamares 3.4.3 upstream (`provides=('calamares')`) + branding/configuración Zankouria | Paquete `3.4.3-1` y `zankouria-calamares-config`; ruta gráfica experimental integrada |
 

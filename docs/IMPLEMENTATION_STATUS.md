@@ -1,19 +1,26 @@
 # Estado de implementación
 
-Actualizado: 2026-12-18 (estado de referencia verificado en R2 final del ciclo y documentación de producto).
+Actualizado: 2026-12-29 (reconciliación documental post-fusión).
 
-- Estado de referencia: `zankouria-linux` `main` `4af948d2ac3707b22f6fcf77cd6b533b84a6f559`;
-  `zankouria-packages` `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`; `zankouria-branding`
-  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`, fijados en `dependencies.lock`.
-- **12 PRs nuevas abiertas del ciclo** (#22–#31 en packages, #32–#33 en linux), autoras
-  `Garnica1999`, pendientes de revisión/aprobación y **ninguna fusionada**; **0.1 no está
-  finalizada** y **release 0.1 NO-GO por C-01**. Los registros de PR #1/#2 y de la base
-  `7091227` se conservan etiquetados como históricos al final del documento.
+- Estado de referencia: `zankouria-linux` `main` `14f822a61aa301d198d58f95066ddbd00c6fd7c2`;
+  `zankouria-packages` `main` `deec668d19775bfd3280bd5792daf405415279e2`; `zankouria-branding`
+  `main` `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; CI hosted de `main` en verde.
+- **PRs del ciclo fusionadas:** #22–#31 en packages y #32–#33 en linux (12/12 **MERGED**;
+  autoría `Garnica1999`, fusionadas por `Zankouria-Linux`), **0 PRs abiertas**. **0.1 no está
+  finalizada** y **release 0.1 NO-GO por C-01**. `dependencies.lock` (H-01): el baseline de
+  `main` fija packages `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta); la rama de
+  resync `next/lock-resync` fija packages `deec668d…` (H-01 resuelta en esa rama, pendiente de
+  publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+  resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Los
+  registros de PR #1/#2 y de la base `7091227` se conservan etiquetados como históricos al final
+  del documento.
 - Instaladores: Archinstall 4.5 (ruta de referencia) y Calamares 3.4.3 experimental
   (`zankouria-calamares` 3.4.3-1 `provides=('calamares')` y `zankouria-calamares-config`),
-  ambos integrados en la ISO experimental; la evidencia QEMU experimental del ciclo es 4/4
-  BIOS/UEFI (instalación, primer arranque, SDDM/KDE, Welcome/sentinel y CLI). Ninguno se
-  declara único ni release de producción; hardware físico y C-01 pendientes.
+  ambos integrados en la ISO experimental; la evidencia QEMU experimental del ciclo previo es
+  4/4 BIOS/UEFI (instalación, primer arranque, SDDM/KDE, Welcome/sentinel y CLI) sobre una ISO
+  experimental no pública. En el ciclo post-fusión no se generó ISO nueva (build bloqueado
+  fail-closed por INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED).
+  Ninguno se declara único ni release de producción; hardware físico y C-01 pendientes.
 - Perfiles: contrato v1.0 y catálogo verificado (254 paquetes) instalados en
   `/usr/share/zankouria/profiles/`; Base + 5 perfiles opcionales + 3 add-ons GPU; CLI con
   `welcome` y `profile list/show/check/plan/install/installed` (alias temporal `profile apply`);
@@ -31,18 +38,21 @@ de evidencia/PR históricas se mantienen como registro.
 
 | Artefacto | Valor |
 |---|---|
-| ISO | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB; conservada localmente; no publicada) |
+| ISO histórica experimental (rollback) | `out/iso/zankouria-linux-0.1.0-x86_64.iso` (1,3 GB; conservada localmente; no publicada) |
 | SHA-256 | `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122` |
 | UUID Archiso | `2026-12-14-20-10-28-00` |
 | Commit de referencia de construcción | `e3d06472601ccbe6f137d732809233c63dd74667` (correcciones y validación integradas después por PR #2, `7091227`) |
 | Archiso | `92-1` |
-| Paquetes (ISO histórica ZK-040) | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`; el estado actual añade `zankouria-profiles`, `zankouria-calamares` y `zankouria-calamares-config` y las PRs del ciclo añaden tooling experimental de licencias/SBOM y hardware-probe (requiere reconstruir la ISO experimental para incluir los paquetes actuales) |
-| ISO experimental del ciclo | Evidencia QEMU 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) sobre ISO experimental local no pública ni firmada; no es release de producción |
+| Paquetes (ISO histórica ZK-040) | `zankouria-base`, `zankouria-cli`, `zankouria-keyring`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`; el estado actual añade `zankouria-profiles`, `zankouria-calamares` y `zankouria-calamares-config`, y packages main incorpora tooling experimental `license-audit` y `hardware-probe` (PRs #30/#31 fusionadas). Requiere reconstruir la ISO para incluir los paquetes actuales; en el ciclo post-fusión el build quedó bloqueado fail-closed por INC-04-01..04 y **no se generó ISO nueva**. |
+| ISO experimental del ciclo previo | Evidencia QEMU 4/4 BIOS/UEFI (Archinstall 4.5/Calamares 3.4.3) sobre ISO experimental local no pública ni firmada; no es release de producción ni validación post-fusión. QEMU post-fusión: **NO EJECUTADO (BLOCKED)** por ausencia de ISO nueva. |
 | Repositorio | `out/repo/x86_64/zankouria.db.tar.zst`, firmado con clave dev |
 | Capturas | `docs/screenshots/`; `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
 
 Los paquetes base y de marca se construyen desde `deps/zankouria-packages` y
-`deps/zankouria-branding`, fijados por `dependencies.lock`. Las ISO antiguas `8e3f80f6...` y
+`deps/zankouria-branding`, fijados por `dependencies.lock`: baseline de `main` con packages
+`5ea69455…` (H-01 abierta) y branding `cdc6cde3…`; con el resync `next/lock-resync` aplicado,
+packages es `deec668d…` (H-01 resuelta en esa rama/árbol y `5ea69455…` es solo el baseline
+previo). Las ISO antiguas `8e3f80f6...` y
 `1407d25b...` se conservan como evidencia histórica y no son la referencia de las pruebas
 nuevas de ZK-040. Los logs y artefactos temporales de construcción/pruebas fueron eliminados
 en la limpieza posterior al merge; no se afirma que sigan disponibles.
@@ -57,12 +67,12 @@ en la limpieza posterior al merge; no se afirma que sigan disponibles.
 | BIOS QEMU 7/7 | Passed antes de la separación | `out/logs/boot-test-bios.md` |
 | BIOS/UEFI QEMU ISO corregida | Passed (normal, serial-debug, CD-ROM y USB; live con SDDM/KWin) | Resultado documentado; logs temporales eliminados en la limpieza; captura PNG versionada |
 | ThinkPad T480s HW-001 | VALIDATED físico (USB directa y Ventoy; initramfs y KDE Plasma con tema Zankouria) | Validación del propietario, 2026-12-14; ISO `0c1f2724...`; aplica solo a la unidad probada |
-| Instalación a disco | QEMU 4/4 experimental (BIOS/UEFI Archinstall 4.5/Calamares 3.4.3) | Evidencia QEMU del ciclo (informe Agent 9); hardware físico y release de producción no validados |
-| Primer arranque instalado | QEMU 4/4 experimental (SDDM/KDE/Welcome/sentinel/CLI) | Evidencia QEMU del ciclo con estado 9 disponibles/1 instalado y sentinel 0 B re-mostrando Welcome; hardware físico no validado |
+| Instalación a disco | QEMU 4/4 experimental del ciclo previo (BIOS/UEFI Archinstall 4.5/Calamares 3.4.3) | Evidencia QEMU del ciclo previo sobre ISO experimental no pública; QEMU post-fusión BLOCKED (sin ISO nueva, INC-04-01..04); hardware físico y release de producción no validados |
+| Primer arranque instalado | QEMU 4/4 experimental del ciclo previo (SDDM/KDE/Welcome/sentinel/CLI) | Evidencia QEMU del ciclo previo con estado 9 disponibles/1 instalado y sentinel 0 B re-mostrando Welcome; QEMU post-fusión no ejecutado; hardware físico no validado |
 | Tema oscuro en apps Qt | Passed | `docs/screenshots/` |
-| SDDM | Arranque validado en QEMU 4/4 experimental | Captura del tema SDDM sigue pendiente; sin hardware físico validado |
+| SDDM | Arranque validado en QEMU 4/4 experimental del ciclo previo | Captura del tema SDDM sigue pendiente; QEMU post-fusión BLOCKED; sin hardware físico validado |
 | KDE Plasma en QEMU | Passed; captura del escritorio principal | `docs/assets/screenshots/zk040-qemu-kde-desktop.png` |
-| CI remota | Ejecutada y verde en merge PR #1, PR #2 y `main` (histórico) | Runs `49343980322`, `49406146301`, `49406186640`, `49463806331`; el CI hosted actual ejecuta `make check-deps deps`, `validate`, `test` (incluye contratos hosted-safe y estáticos ISO) y `test-coverage`, sin builds/QEMU/firma |
+| CI remota | Ejecutada y verde en merge PR #1, PR #2, `main` (histórico) y `main` post-fusión (2026-12-18) | Runs históricos `49343980322`, `49406146301`, `49406186640`, `49463806331`; CI de `main` post-fusión en verde en linux/packages/branding; el CI hosted ejecuta `make check-deps deps`, `validate`, `test` (incluye contratos hosted-safe y estáticos ISO) y `test-coverage`, sin builds/QEMU/firma |
 | Pruebas estáticas ISO | 10 casos en `make test-static`/`make test`; requieren perfil releng de archiso y `SOURCE_DATE_EPOCH=1797279028` + `ZANKOURIA_ISO=out/iso/zankouria-linux-0.1.0-x86_64.iso` para las 3 que inspeccionan ISO (sin variables: 7 OK + 3 omitidos) | `tests/static/test_iso_boot_entries.py` |
 | Reproducibilidad | Not Tested | Sin `makerepropkg` ni build reproducible; ZK-023/ZK-041 pendientes |
 
@@ -98,8 +108,11 @@ COMPLETED para el workflow actual y `ZK-152` sigue NOT STARTED.
 
 ### Estado local actual
 
-- Estado de referencia (2026-12-17): `zankouria-linux` `4af948d2`, `zankouria-packages`
-  `5ea69455` y `zankouria-branding` `cdc6cde3`, fijados en `dependencies.lock`.
+- Estado de referencia (2026-12-29): `zankouria-linux` `14f822a6`, `zankouria-packages`
+  `deec668d` y `zankouria-branding` `cdc6cde3`; `dependencies.lock` (H-01): baseline `main`
+  con packages `5ea69455` (H-01 abierta) y branding `cdc6cde3`; resync `next/lock-resync` con
+  packages `deec668d` (H-01 resuelta en esa rama o aplicada si el árbol actual ya contiene
+  `deec668d…`).
 - Tres repositorios publicados: `zankouria-linux`, `zankouria-packages` y `zankouria-branding`;
   el registro de `7091227`/`de681ebb`/`c91df2d7` pertenece a hitos históricos.
 - Gates 0-3 aprobados históricamente, con evidencia formal pendiente de conservar/verificar:
@@ -141,10 +154,10 @@ formal.
 | Hito | Estado |
 |---|---|
 | M0 Fundación | PARTIAL: Gates 0-3 aprobados históricamente con evidencia pendiente; ZK-001/ZK-006/ZK-007 PARTIAL; faltan tareas de fundación, cierre formal del propietario y evidencia de Gates |
-| M1 Base instalable | PARTIAL: tareas base parciales y live funcional; instalación y primer arranque validados en QEMU 4/4 experimental (BIOS/UEFI Archinstall/Calamares) sin hardware físico ni release firmada |
+| M1 Base instalable | PARTIAL: tareas base parciales y live funcional; instalación y primer arranque validados en QEMU 4/4 experimental del ciclo previo (BIOS/UEFI Archinstall/Calamares) sin hardware físico ni release firmada; QEMU post-fusión BLOCKED |
 | M2 Repos y firmas | PARTIAL: repo local con clave dev; ZK-020 explorado en chroot sin integración versionada (orquestación Linux + colaboración packages/branding); claves, snapshots y verificación de producción pendientes |
 | M3 ISO pública | PARTIAL: ZK-040 completado y HW-001 validado en el T480s probado; publicación, firma de ISO y reproducibilidad pendientes; ZK-049 trasladado a M4 |
-| M4 Instalador y escritorio | PARTIAL: Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental integrados; perfiles v1.0, workflows y catálogo en PRs del ciclo; evidencia QEMU experimental 4/4 BIOS/UEFI con Welcome/CLI; pendientes hardware físico, revisión/aprobación de 12 PRs y release firmada; 0.1 no finalizada |
+| M4 Instalador y escritorio | PARTIAL: Archinstall 4.5 (referencia) y Calamares 3.4.3 experimental integrados; perfiles v1.0, workflows y catálogo de las PRs #22–#33 ya fusionadas; evidencia QEMU experimental 4/4 BIOS/UEFI del ciclo previo con Welcome/CLI; ciclo post-fusión sin ISO nueva ni QEMU (BLOCKED); pendientes hardware físico y release firmada; 0.1 no finalizada |
 | M5 Developer | NOT STARTED |
 | M6 AI/ML CPU | NOT STARTED |
 | M7 GPU AMD/Intel | NOT STARTED |
@@ -218,9 +231,12 @@ formal.
 ## Bloqueadores de 0.1
 
 0. **Release 0.1 NO-GO por C-01**: cadena de confianza de producción ausente (keyring dev
-   `SKIP`, sin claves/firma/repo de producción, builder `release_ready=false`). H-06 (High,
-   seguridad del helper privilegiado en PR #22) debe corregirse antes de aprobar; M-04
-   residual en docs de paquetes/Calamares ajenas y M-11/L-07/L-14 quedan en seguimiento.
+   `SKIP`, sin claves/firma/repo de producción, builder `release_ready=false`). **H-01**:
+   baseline de `main` con packages `5ea69455…` (abierta) y resync `deec668d…` en la rama
+   `next/lock-resync` o aplicado si el árbol actual ya contiene `deec668d…`; **INC-04-01..04**
+   bloquean fail-closed el build ISO/packages post-fusión (sin ISO nueva ni QEMU post-fusión), y
+   quedan residuales M-04 (docs de perfiles/license-audit/CLI/snapshot) y M-11/L-14 en
+   seguimiento.
 1. Cierre de evidencia formal de ZK-006 y tags/transporte de ZK-001.
 2. Contrato de artefactos y manifiesto firmado ZK-007.
 3. Integración versionada de ZK-020 en chroot limpio (Linux + colaboración packages/branding) y
@@ -236,8 +252,9 @@ formal.
 
 - Calamares 3.4.3 (ZK-043/ZK-044/ZK-045) está integrado como ruta gráfica experimental con
   `zankouria-calamares` 3.4.3-1 y `zankouria-calamares-config`; ADR-0017 no se modifica. La
-  evidencia QEMU experimental 4/4 del ciclo cubre ambos instaladores; no se declara paridad
-  formal total sin revisión de su matriz.
+  evidencia QEMU experimental 4/4 del ciclo previo cubre ambos instaladores sobre ISO no
+  pública; el ciclo post-fusión no generó ISO nueva ni ejecutó QEMU (BLOCKED); no se declara
+  paridad formal total sin revisión de su matriz.
 - Perfiles v1.0 (ZK-046) existen como contrato experimental y catálogo verificado instalado en
   `/usr/share/zankouria/profiles/` (Base, Development, AI/ML, Data Engineering, Local LLM,
   Gaming y add-ons GPU); no se instalan por defecto ni se declara 0.1 finalizada.
@@ -258,15 +275,18 @@ formal.
 
 ## Próximo trabajo
 
-R2 final del ciclo (2026-12-18) evaluó producto/técnica como APTO CONDICIONADO y release 0.1
-NO-GO por C-01. Pasos inmediatos: (1) corregir H-06 en PR #22 y re-auditar; (2) completar
-correcciones documentales M-04 en PR #32/#24 y en docs de owners (Calamares/perfiles/paquetes);
-(3) aprobar/fusionar en orden #22→#23→#24–#28 y pareja #29/#33 con CI verde; (4) resolver
-residuales de licencias/firmware M-11/L-07/L-14 y tooling SBOM experimental; (5) cerrar
-evidencia formal de ZK-001/ZK-006/ZK-007, cadena de producción ZK-030/ZK-031/ZK-032/ZK-034,
-reproducibilidad ZK-023/ZK-041 y validación en hardware físico. M0 solo se cierra tras
-ZK-006/ZK-007, las tareas de fundación restantes y la aprobación del propietario. No se
-declara 0.1 finalizada ni se publica ISO de producción.
+R2 final del ciclo previo (2026-12-18) evaluó producto/técnica como APTO CONDICIONADO y
+release 0.1 NO-GO por C-01. Las PRs #22–#33 están fusionadas en `main` (0 abiertas). Pasos
+inmediatos: (1) publicar/fusionar el resync de `dependencies.lock` a packages `deec668d…`
+(H-01) si el árbol aún está en el baseline `5ea69455…`, y mantenerlo revisado; (2) resolver
+INC-04-01..04 para desbloquear el build de paquetes/ISO
+post-fusión y poder ejecutar QEMU post-fusión; (3) cerrar residuales M-04 en docs de
+perfiles/license-audit/CLI/snapshot; (4) resolver residuales de licencias/firmware M-11/L-14 y
+formalizar el gate SBOM experimental; (5) cerrar evidencia formal de ZK-001/ZK-006/ZK-007,
+cadena de producción ZK-030/ZK-031/ZK-032/ZK-034, reproducibilidad ZK-023/ZK-041 y validación
+funcional en hardware físico. M0 solo se cierra tras ZK-006/ZK-007, las tareas de fundación
+restantes y la aprobación del propietario. No se declara 0.1 finalizada ni se publica ISO de
+producción.
 
 ## Registro histórico (base `7091227`)
 
