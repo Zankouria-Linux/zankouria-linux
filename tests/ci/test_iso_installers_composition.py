@@ -145,9 +145,56 @@ class LivePackageCompositionTests(unittest.TestCase):
             "zankouria-branding",
             "zankouria-wallpapers",
             "zankouria-kde-theme",
+            "firefox",
         }
         missing = sorted(required - self.package_set)
         self.assertEqual(missing, [], f"faltan paquetes en ISO: {missing}")
+
+    def test_firefox_and_default_browser_associations_in_live(self) -> None:
+        self.assertIn("firefox", self.package_set)
+        mimeapps_expected = {
+            "text/html": "firefox.desktop",
+            "application/xhtml+xml": "firefox.desktop",
+            "x-scheme-handler/http": "firefox.desktop",
+            "x-scheme-handler/https": "firefox.desktop",
+        }
+        paths = (
+            AIROOT / "etc" / "xdg" / "mimeapps.list",
+            AIROOT / "etc" / "skel" / ".config" / "mimeapps.list",
+        )
+        for path in paths:
+            self.assertTrue(path.is_file(), path)
+            self.assertFalse(path.is_symlink(), path)
+            section = None
+            defaults: dict[str, str] = {}
+            for raw in path.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    section = line[1:-1]
+                    continue
+                if section == "Default Applications" and "=" in line:
+                    key, value = line.split("=", 1)
+                    defaults[key.strip()] = value.strip()
+            for entry, desktop in mimeapps_expected.items():
+                self.assertEqual(defaults.get(entry), desktop, f"{path}: {entry}")
+        kdeglobals = AIROOT / "etc" / "xdg" / "kdeglobals"
+        self.assertTrue(kdeglobals.is_file(), kdeglobals)
+        self.assertFalse(kdeglobals.is_symlink(), kdeglobals)
+        active = [
+            line.strip()
+            for line in kdeglobals.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertIn("BrowserApplication=firefox.desktop", active)
+        customize = (AIROOT / "root" / "customize_airootfs.sh.in").read_text(encoding="utf-8")
+        for line in customize.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            self.assertNotRegex(stripped, r"\brm\b.*(?:firefox|mimeapps\.list|kdeglobals)")
+            self.assertNotRegex(stripped, r"\bfirefox\b")
 
     def test_foss_gpu_stack_matches_archinstall_all_open_source(self) -> None:
         # Brecha L-05: el destino Calamares hereda el live; el live debe
@@ -352,6 +399,15 @@ class LauncherCompositionTests(unittest.TestCase):
 
 
 class ArchinstallAssetsIntegrationTests(unittest.TestCase):
+    def test_presets_install_firefox_for_both_installers(self) -> None:
+        import json
+
+        for path in sorted((ARCHINSTALL_REPO / "presets").glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertIn("firefox", data["packages"], path.name)
+            self.assertIn("BrowserApplication=firefox.desktop", data["custom_commands"][0], path.name)
+            self.assertIn("mimeapps.list", data["custom_commands"][0], path.name)
+
     def test_repo_assets_complete_without_symlinks(self) -> None:
         required = (
             "README.md",

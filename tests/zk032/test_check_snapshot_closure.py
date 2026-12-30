@@ -27,6 +27,7 @@ FIXED_ROOTS = (
     "python",
     "archlinux-keyring",
 )
+REQUIRED_RUNTIME_ROOTS = ("firefox",)
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -190,7 +191,7 @@ class Fixture:
 
 
 def base_records() -> dict[str, dict]:
-    names = list(FIXED_ROOTS) + ["kpmcore", "smartmontools", "ninja", "provider-a", "leaf"]
+    names = list(FIXED_ROOTS) + list(REQUIRED_RUNTIME_ROOTS) + ["gtk3", "kpmcore", "smartmontools", "ninja", "provider-a", "leaf"]
     records = {}
     for name in names:
         repo = "core" if name == "archlinux-keyring" else "extra"
@@ -202,6 +203,8 @@ def base_records() -> dict[str, dict]:
         if name == "provider-a":
             depends = ["leaf"]
             provides = ["virtual-dep=1"]
+        if name == "firefox":
+            depends = ["gtk3"]
         pkg = f"pkg:{name}".encode()
         sig = f"sig:{name}".encode()
         rec = make_record(name, repo=repo, depends=depends, provides=provides, pkg=pkg, sig=sig)
@@ -256,7 +259,32 @@ class SnapshotClosureTest(unittest.TestCase):
         self.assertIn("smartmontools", fx.manifest_names)
         self.assertIn("provider-a", fx.manifest_names)
         self.assertIn("leaf", fx.manifest_names)
+        self.assertIn("firefox", fx.manifest_names)
+        self.assertIn("gtk3", fx.manifest_names)
+        self.assertEqual(report["required_runtime_roots"], ["firefox"])
         self.assertNotIn("zankouria-calamares", fx.manifest_names)
+
+    def test_negative_missing_firefox_from_manifest_and_closure(self):
+        fx = self.fixture()
+        fx.manifest_names.discard("firefox")
+        fx.write_snapshot()
+        rc, report, err = fx.run()
+        self.assertEqual(rc, 1, err)
+        self.assertFalse(report["ok"])
+        self.assertIn("firefox", report["missing_from_snapshot"])
+        self.assertIn("STOP:", err)
+
+    def test_negative_firefox_package_absent_from_db(self):
+        records = base_records()
+        del records["firefox"]
+        fx = Fixture(self.base / "no-firefox", records)
+        rc, report, err = fx.run()
+        self.assertEqual(rc, 1, err)
+        self.assertFalse(report["ok"])
+        self.assertIn(
+            {"dependency": "firefox", "required_by": "<root>"},
+            report["unresolved_dependencies"],
+        )
 
     def test_virtual_dependency_prefers_provider_already_in_closure(self):
         records = base_records()

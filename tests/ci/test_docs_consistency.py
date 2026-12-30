@@ -620,6 +620,9 @@ class ProductFactsDocsTests(unittest.TestCase):
         for needle in (
             "254 paquetes",
             "260 paquetes",
+            "261 paquetes",
+            "firefox",
+            "MPL-2.0",
             "linux-firmware",
             "Mixed",
             "required",
@@ -654,9 +657,27 @@ class ProductFactsDocsTests(unittest.TestCase):
         classes = {p["name"]: p.get("license_class") for p in catalog.get("packages", [])}
         by_name = {p["name"]: p for p in packages}
         catalog_count = len(catalog.get("packages", []))
-        if "linux-firmware" in by_name:
-            # Árbol M-11 combinado (260 paquetes): Base declara firmware Mixed
-            # required y microcódigos Proprietary opcionales condicionados.
+        if "firefox" in by_name:
+            # Árbol M-11 + Firefox (261 paquetes): Base declara firmware Mixed
+            # required, microcódigos Proprietary opcionales y firefox FOSS required.
+            self.assertEqual(catalog_count, 261)
+            self.assertEqual(by_name["linux-firmware"].get("license_class"), "Mixed")
+            self.assertEqual(by_name["linux-firmware"].get("role"), "required")
+            self.assertEqual(classes.get("linux-firmware"), "Mixed")
+            self.assertEqual(by_name["firefox"].get("license_class"), "FOSS")
+            self.assertEqual(by_name["firefox"].get("role"), "required")
+            self.assertEqual(classes.get("firefox"), "FOSS")
+            for ucode in ("intel-ucode", "amd-ucode"):
+                self.assertIn(ucode, by_name, ucode)
+                self.assertEqual(by_name[ucode].get("license_class"), "Proprietary")
+                self.assertEqual(by_name[ucode].get("role"), "optional")
+                self.assertEqual(classes.get(ucode), "Proprietary")
+            self.assertIn("260 paquetes", policy)
+            self.assertIn("261 paquetes", policy)
+            self.assertRegex(policy, r"linux-firmware.*Mixed.*required")
+            self.assertRegex(policy, r"intel-ucode.*amd-ucode|amd-ucode.*intel-ucode")
+        elif "linux-firmware" in by_name:
+            # Árbol M-11 (260 paquetes, lock previo al alta de Firefox).
             self.assertEqual(catalog_count, 260)
             self.assertEqual(by_name["linux-firmware"].get("license_class"), "Mixed")
             self.assertEqual(by_name["linux-firmware"].get("role"), "required")
@@ -667,6 +688,7 @@ class ProductFactsDocsTests(unittest.TestCase):
                 self.assertEqual(by_name[ucode].get("role"), "optional")
                 self.assertEqual(classes.get(ucode), "Proprietary")
             self.assertIn("260 paquetes", policy)
+            self.assertIn("261 paquetes", policy)
             self.assertRegex(policy, r"linux-firmware.*Mixed.*required")
             self.assertRegex(policy, r"intel-ucode.*amd-ucode|amd-ucode.*intel-ucode")
         else:
