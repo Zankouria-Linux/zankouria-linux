@@ -554,17 +554,6 @@ error temprano antes de crear la copia del chroot.
   conserva el preflight `command -v python3` como defensa en profundidad. En
   rolling los repos Arch siguen siendo rolling/red y el resultado se clasifica
   `NON-REPRODUCIBLE/experimental`. No se ha ejecutado un build e2e de snapshot D en este carril.
-- Estado actual (2026-12-17): `dependencies.lock` fija packages
-  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` y branding
-  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; el conjunto esperado incluye
-  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base,
-  CLI, perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
-  `archlinux:latest` (`18430017fe50`) no lo trae y no se usa en
-  `snapshot-experimental`. `rolling-experimental` explícito puede usar
-  `archlinux:latest` o `ZANKOURIA_BUILDER_IMAGE` como prueba no-release, pero
-  el inner conserva el preflight `command -v python3` y un build rolling con la
-  imagen stock falla cerrado si intenta usarla sin python3. No se ha ejecutado
-  un build e2e de snapshot D en este carril.
 - Estado actual (2026-12-29): `dependencies.lock` (H-01): baseline de `main` con packages
   `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (desactualizado frente a packages main
   `deec668d19775bfd3280bd5792daf405415279e2`; H-01 abierta) y branding
