@@ -28,6 +28,7 @@ EXPECTED_PACKAGES=(
     zankouria-keyring
     zankouria-calamares
     zankouria-calamares-config
+    hardware-probe
 )
 
 die() { echo "STOP: $*" >&2; exit 1; }
