@@ -125,12 +125,11 @@ El preset fija:
 - `network_config.type = "nm"`: NetworkManager + `wpa_supplicant` (+
   `network-manager-applet` en escritorio); el preset añade `plasma-nm`. Sin
   `iwd` ni doble backend.
-- `mirror_config.custom_servers`: mirrors oficiales Arch
-  (`https://geo.mirror.pkgbuild.com/$repo/os/$arch` y
-  `https://fastly.mirror.pkgbuild.com/$repo/os/$arch`) para que Archinstall
-  escriba un `/etc/pacman.d/mirrorlist` activo en live y destino; sin
-  `mirror_config` el paquete `pacman-mirrorlist` deja todos los `Server`
-  comentados y el sistema instalado no podría sincronizar repos oficiales.
+- `mirror_config`: no se declara; el paquete `pacman-mirrorlist` ya instala
+  `/etc/pacman.d/mirrorlist` con los `Server` oficiales activos en live y
+  destino. Añadir `custom_servers` hace que Archinstall 4.5 anteponga
+  servidores duplicados (fastly/geo) y rompe la validación estricta de
+  `zankouria repo status`.
 - `app_config`: PipeWire, Bluetooth habilitado (`bluez`/`bluez-utils`) y
   fuentes Noto/DejaVu (en KDE); el preset añade `bluedevil`.
 - `services`: `NetworkManager.service` y `bluetooth.service` (enable en el
@@ -269,7 +268,9 @@ La ISO live usa un repo local `[zankouria]` con `file:///opt/zankouria/repo/$arc
 para instalar los paquetes Zankouria durante `pacstrap`. Ese repo y su clave
 dev **no** deben quedar configurados en el sistema instalado. El script
 post-install retira la sección `[zankouria]` de `/etc/pacman.conf` del destino,
-exige `[options]`/`[core]`/`[extra]` con `Include = /etc/pacman.d/mirrorlist`,
+deduplica `Server` idénticos en `/etc/pacman.d/mirrorlist` (conservando orden y
+primera aparición, sin tocar servidores distintos), exige
+`[options]`/`[core]`/`[extra]` con `Include = /etc/pacman.d/mirrorlist`,
 mirrorlist válido y `SigLevel` estricto (sin `TrustAll`/`Never`/firmas
 debilitadas), rechaza claves dev/`zankouria-keyring` y deja
 `/etc/zankouria/repo-status.txt`.

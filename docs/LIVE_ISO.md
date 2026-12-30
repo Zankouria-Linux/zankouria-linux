@@ -109,10 +109,12 @@ perfiles especializados.
   `zankouria-profiles` y `kdialog` como dependencias e instala el autostart de
   Welcome y `/etc/xdg/plasma-welcomerc`.
 
-El paquete `pacman-mirrorlist` instala `/etc/pacman.d/mirrorlist` y el hook de
-archiso descomenta los `Server = https://` activos; tanto Archinstall como
-Calamares validan un mirrorlist con servidor HTTPS activo antes de finalizar
-el sistema instalado, junto con `SigLevel = Required` y firmas de DB/paquetes.
+El paquete `pacman-mirrorlist` instala `/etc/pacman.d/mirrorlist` con los
+`Server = https://` oficiales activos (fastly, geo y el resto de mirrors);
+tanto Archinstall como Calamares validan un mirrorlist con servidor HTTPS
+activo antes de finalizar el sistema instalado, junto con `SigLevel = Required`
+y firmas de DB/paquetes. Los presets Archinstall no reinyectan
+`custom_servers` y el post-install deduplica `Server` idénticos como defensa.
 
 `kdialog` (repo oficial `extra`, 26.12.0-1, LGPL-2.0-or-later) se incluye de
 forma explícita en la ISO: provee la UI gráfica de Zankouria Welcome en el

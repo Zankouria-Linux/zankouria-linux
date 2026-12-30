@@ -9,7 +9,7 @@ la configuración (fail-closed). No ejecuta pacman, systemctl, red ni perfiles.
 
 Rutas que escribe/valida en el sistema destino:
 - `/etc/pacman.conf` (saneado, sin la sección [zankouria] file:// del live)
-- `/etc/pacman.d/mirrorlist` (validación de repos oficiales)
+- `/etc/pacman.d/mirrorlist` (deduplicación determinista de `Server` idénticos y validación de repos oficiales)
 - `/etc/zankouria/profile-selection.json` (selección pendiente vacía v1.0)
 - `/etc/zankouria/perfiles-pendientes.txt` (aviso legado informativo)
 - `/etc/zankouria/repo-status.txt` (política de repositorio hasta ZK-030)
@@ -181,13 +181,51 @@ def sanitize_pacman_conf(text: str) -> tuple[str, bool]:
     return cleaned, found_live
 
 
-def validate_target_state(root: Path) -> None:
+def deduplicate_mirrorlist_servers(text: str) -> tuple[str, int]:
+    """Elimina líneas Server activas idénticas conservando orden y primera aparición."""
+    seen: set[str] = set()
+    out: list[str] = []
+    removed = 0
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        suffix = line[len(body):]
+        match = SERVER_RE.match(body)
+        if match:
+            server = match.group(1)
+            if server in seen:
+                removed += 1
+                continue
+            seen.add(server)
+        out.append(body + suffix)
+    return "".join(out), removed
+
+
+def prepare_mirrorlist(root: Path) -> tuple[Path, str, int]:
     mirrorlist = root / "etc/pacman.d/mirrorlist"
     if mirrorlist.is_symlink():
         raise ConfigError("MIRRORLIST_SYMLINK", "el mirrorlist destino es un symlink; no se sanea")
     if not mirrorlist.is_file():
         raise ConfigError("MIRRORLIST_MISSING", "falta /etc/pacman.d/mirrorlist en el destino")
-    mirror_lines = mirrorlist.read_text(encoding="utf-8").splitlines()
+    try:
+        original = mirrorlist.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ConfigError("MIRRORLIST_ENCODING", f"el mirrorlist destino no es UTF-8 válido: {exc}") from exc
+    cleaned, removed = deduplicate_mirrorlist_servers(original)
+    return mirrorlist, cleaned, removed
+
+
+def validate_target_state(root: Path, mirrorlist_text: str | None = None) -> None:
+    mirrorlist = root / "etc/pacman.d/mirrorlist"
+    if mirrorlist.is_symlink():
+        raise ConfigError("MIRRORLIST_SYMLINK", "el mirrorlist destino es un symlink; no se sanea")
+    if not mirrorlist.is_file():
+        raise ConfigError("MIRRORLIST_MISSING", "falta /etc/pacman.d/mirrorlist en el destino")
+    if mirrorlist_text is None:
+        try:
+            mirrorlist_text = mirrorlist.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            raise ConfigError("MIRRORLIST_ENCODING", f"el mirrorlist destino no es UTF-8 válido: {exc}") from exc
+    mirror_lines = mirrorlist_text.splitlines()
     servers = [match.group(0) for line in _active_lines(mirror_lines) if (match := MIRROR_SERVER_RE.match(line))]
     if not servers:
         raise ConfigError("MIRRORLIST_EMPTY", "el mirrorlist destino no tiene Server http(s) activos")
@@ -262,17 +300,26 @@ def apply(root: Path, now: str | None = None) -> dict:
         raise ConfigError("PACMAN_CONF_MISSING", "falta /etc/pacman.conf en el destino")
     original = pacman_conf.read_text(encoding="utf-8")
     cleaned, found_live = sanitize_pacman_conf(original)
-    validate_target_state(root)
+    mirrorlist, mirrorlist_text, removed_duplicates = prepare_mirrorlist(root)
+    validate_target_state(root, mirrorlist_text=mirrorlist_text)
 
     changed = cleaned != original
     if changed:
         _atomic_write(pacman_conf, cleaned, mode=stat.S_IMODE(pacman_conf.stat().st_mode))
+    if removed_duplicates:
+        _atomic_write(mirrorlist, mirrorlist_text, mode=stat.S_IMODE(mirrorlist.stat().st_mode))
     state_dir = root / "etc/zankouria"
     selection = build_selection(now or utc_now())
     _atomic_write(state_dir / "profile-selection.json", json.dumps(selection, indent=2, ensure_ascii=False) + "\n")
     _atomic_write(state_dir / "perfiles-pendientes.txt", NOTICE_LEGACY)
     _atomic_write(state_dir / "repo-status.txt", REPO_STATUS)
-    return {"removed_live_repo": found_live, "changed": changed, "selection": selection}
+    return {
+        "removed_live_repo": found_live,
+        "changed": changed,
+        "mirrorlist_changed": bool(removed_duplicates),
+        "mirrorlist_duplicates_removed": removed_duplicates,
+        "selection": selection,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -290,6 +337,13 @@ def main(argv: list[str] | None = None) -> int:
         "OK: pacman destino saneado"
         + (" (sección [zankouria] live eliminada)" if result["removed_live_repo"] else " (sin cambios)")
     )
+    if result["mirrorlist_duplicates_removed"]:
+        print(
+            "OK: mirrorlist destino deduplicado "
+            f"({result['mirrorlist_duplicates_removed']} duplicado(s) idéntico(s) eliminado(s))"
+        )
+    else:
+        print("OK: mirrorlist destino sin duplicados idénticos")
     print("OK: selección pendiente vacía y avisos escritos en /etc/zankouria/")
     return 0
 

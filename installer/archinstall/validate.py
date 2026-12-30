@@ -827,19 +827,11 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
                 _fail(str(path), f"cadena prohibida en el preset: {forbidden!r}")
         if set(data.get("services", [])) != REQUIRED_SERVICES:
             _fail(str(path), "la base debe habilitar exactamente NetworkManager.service y bluetooth.service")
-        mirror = data.get("mirror_config")
-        if not isinstance(mirror, dict) or not mirror.get("custom_servers"):
+        if "mirror_config" in data:
             _fail(
                 str(path),
-                "la base debe declarar mirror_config.custom_servers oficiales para dejar mirrorlist válido en el destino",
+                "la base no debe declarar mirror_config/custom_servers: pacman-mirrorlist ya aporta Server activos y Archinstall 4.5 antepone custom_servers duplicándolos",
             )
-        if mirror.get("mirror_regions") or mirror.get("optional_repositories") or mirror.get("custom_repositories"):
-            _fail(str(path), "mirror_config base solo admite custom_servers oficiales Arch")
-        urls = [server.get("url") for server in mirror.get("custom_servers", [])]
-        if not urls or any(url not in ARCH_MIRROR_URLS for url in urls):
-            _fail(str(path), f"mirror_config.custom_servers solo admite mirrors oficiales Arch: {sorted(ARCH_MIRROR_URLS)}")
-        if len(set(urls)) != len(urls):
-            _fail(str(path), "mirror_config.custom_servers duplicados")
         app = data.get("app_config", {})
         if app.get("audio_config", {}).get("audio") != "pipewire":
             _fail(str(path), "la base debe usar PipeWire")

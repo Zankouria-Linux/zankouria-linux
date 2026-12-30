@@ -67,12 +67,12 @@ Claves usadas por los presets, parseadas con `ArchConfig.from_config`:
   `Limine`, `Refind`; `uki`, `removable`, `plymouth` opcional.
 - `network_config`: `type` ∈ `iso`, `nm`, `nm_iwd`, `iwd`, `manual`; el base
   Zankouria usa solo `nm`.
-- `mirror_config`: `custom_servers` (lista `{url}`) con mirrors oficiales Arch
-  https; los presets fijan `geo.mirror.pkgbuild.com` y
-  `fastly.mirror.pkgbuild.com` para que `set_mirrors()` escriba un mirrorlist
-  activo en live y destino. Sin `mirror_config`, el `pacman-mirrorlist` del
-  destino queda con todos los `Server` comentados (hecho verificado en el
-  paquete Arch `pacman-mirrorlist 20260610-1`).
+- `mirror_config`: los presets **no** lo declaran. El paquete Arch
+  `pacman-mirrorlist 20260610-1` instala `/etc/pacman.d/mirrorlist` con
+  servidores oficiales activos (fastly, geo, etc.) en live y destino. Si se
+  declara `mirror_config.custom_servers`, Archinstall 4.5 (`set_mirrors()`)
+  antepone esos `Server` al mirrorlist existente y genera duplicados; por eso
+  la base lo omite y el validador lo rechaza en presets versionados.
 - `app_config`: `audio_config.audio` (`pipewire`), `bluetooth_config.enabled`,
   `fonts_config.fonts`; también existen `power_management_config`,
   `print_service_config`, `firewall_config`.
@@ -186,15 +186,15 @@ Hecho verificado en Archinstall 4.5: `PacmanConfig.persist()` copia el
 ruta no existe tras reiniciar. Sin corrección, el sistema instalado quedaría
 con un repo roto y una `SigLevel` de live.
 
-Además, el paquete Arch `pacman-mirrorlist 20260610-1` trae todos sus `Server`
-comentados; Archinstall 4.5 solo llama a `set_mirrors(..., on_target=True)` si
-el preset declara `mirror_config`. Por eso los presets fijan
-`mirror_config.custom_servers` con los mirrors oficiales https
-`https://geo.mirror.pkgbuild.com/$repo/os/$arch` y
-`https://fastly.mirror.pkgbuild.com/$repo/os/$arch`: `set_mirrors()` escribe
-ese mirrorlist activo en live y en destino antes de instalar. El validador
-rechaza `mirror_regions`, `optional_repositories` (multilib/testing) y
-`custom_repositories` en la base.
+El paquete Arch `pacman-mirrorlist 20260610-1` instala
+`/etc/pacman.d/mirrorlist` con los `Server` oficiales ya activos (fastly, geo
+y el resto de mirrors); no están todos comentados. Archinstall 4.5 solo llama a
+`set_mirrors()` si el preset declara `mirror_config`; con `custom_servers`,
+`set_mirrors()` antepone `## Custom Servers` al mirrorlist vivo y al del
+destino, duplicando los servidores ya presentes (fastly/geo). Por eso la base
+no declara `mirror_config` y el validador rechaza `mirror_config` (incluidos
+`custom_servers`, `mirror_regions`, `optional_repositories` y
+`custom_repositories`) en los presets versionados.
 
 El script `post-install/apply-system-config.py` (embebido en `custom_commands`,
 misma semántica que `/usr/local/bin/zankouria-sanitize-installed-pacman` de la
@@ -204,9 +204,13 @@ ISO live) se ejecuta dentro del chroot destino:
    `file:///opt/zankouria/repo/$arch` del live y elimina la sección completa.
    Si detecta un `[zankouria]` remoto o con otro servidor, **falla cerrado** y
    no escribe nada.
-2. Rechaza secciones activas distintas de `[options]`, `[core]`, `[extra]`
-   (p. ej. `testing`/`multilib` dejados por error), exige `[core]`/`[extra]`
-   con `Include = /etc/pacman.d/mirrorlist`, mirrorlist destino con
+2. Deduplica de forma determinista `/etc/pacman.d/mirrorlist` (conserva el
+   orden y la primera aparición de cada `Server` idéntico; no elimina
+   servidores distintos ni comentarios; rechaza symlink, no regular o no UTF-8;
+   no escribe nada si la validación posterior falla). Después rechaza
+   secciones activas distintas de `[options]`, `[core]`, `[extra]` (p. ej.
+   `testing`/`multilib` dejados por error), exige `[core]`/`[extra]` con
+   `Include = /etc/pacman.d/mirrorlist`, mirrorlist destino con
    `Server = http(s)://` activo y `[options]` con `SigLevel` que contenga
    `Required` y solo tokens permitidos (sin `TrustAll`/`Never`/valores
    debilitados).
@@ -216,10 +220,12 @@ ISO live) se ejecuta dentro del chroot destino:
 4. Verifica que `zankouria-base`, `zankouria-cli` y `zankouria-profiles`
    estén instalados en `/var/lib/pacman/local` (los paquetes instalados desde
    el repo local live permanecen instalados en el destino).
-5. Escribe atómicamente `pacman.conf` solo si cambió (idempotente) y deja
-   `/etc/zankouria/repo-status.txt` indicando que no hay repo Zankouria de
-   producción configurado (ZK-030/ZK-031) y que solo debe añadirse uno firmado
-   oficial cuando exista. No se inventan URLs, claves ni `[zankouria]` remoto.
+5. Escribe atómicamente `pacman.conf` y `mirrorlist` solo si cambiaron
+   (idempotente; el mirrorlist solo cambia si eliminó duplicados idénticos) y
+   deja `/etc/zankouria/repo-status.txt` indicando que no hay repo Zankouria
+   de producción configurado (ZK-030/ZK-031) y que solo debe añadirse uno
+   firmado oficial cuando exista. No se inventan URLs, claves ni `[zankouria]`
+   remoto.
 6. Hasta que exista repo productivo, la instalación usa el repo local firmado
    de la ISO durante `pacstrap` y el sistema instalado usa solo los repos
    oficiales Arch (`core`/`extra` con mirrorlist). Los perfiles posteriores se
@@ -294,7 +300,8 @@ JSON versionados y el script post-install (sin invocar `archinstall`, `pacman`,
   `iwd`; sin perfiles especializados ni drivers GPU propietarios; sin
   microcódigo fijo;
 - `custom_commands` exactamente el script `post-install/apply-system-config.py`
-  versionado; sin `disk_config`/credenciales/secretos, sin `TrustAll`,
+  versionado; sin `disk_config`/credenciales/secretos, sin `mirror_config`
+  (evita duplicar `Server` del mirrorlist activo), sin `TrustAll`,
   `--skipinteg`, `[multilib]`/`testing` en la base;
 - plantillas de disco: `manual_partitioning`, `/dev/CHANGE_ME`, `wipe: true`,
   UUIDs, alineación 1 MiB, sin solapamientos, raíz ext4, ESP FAT32 en UEFI con
@@ -313,8 +320,12 @@ hosted-safe; se ejecutan con `make test-ci` y `make test`):
 - pruebas del script post-install ejecutado sobre raíces temporales: retirada
   de `[zankouria] file://`, preservación de `[options]/[core]/[extra]` y
   `SigLevel`, idempotencia, JSON `profile-selection.json` válido, avisos,
-  fallo cerrado sin modificar el archivo ante `[zankouria]` remoto, repo
-  inesperado, mirrorlist ausente/local, `SigLevel` debilitado, clave dev o
+  deduplicación determinista del mirrorlist duplicado observado en QEMU
+  (conserva el orden y la primera aparición; los `Server` distintos
+  permanecen) y validación con el evaluador real de `zankouria-cli` cuando
+  `deps/zankouria-packages` está disponible, fallo cerrado sin modificar el
+  archivo ante `[zankouria]` remoto, repo inesperado, mirrorlist
+  ausente/local/symlink, `SigLevel` debilitado, clave dev o
   `zankouria-keyring` instalado, paquetes Zankouria ausentes;
 - regresivos de presets: selección KDE/mínimo, UEFI/BIOS, ausencia de
   secretos, `path` Python, comandos peligrosos, disk_config en preset,
