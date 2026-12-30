@@ -12,6 +12,9 @@ PKGS="${ZANKOURIA_PACKAGES_DIR:-$ROOT/deps/zankouria-packages}"
 BRANDING="${ZANKOURIA_BRANDING_DIR:-$ROOT/deps/zankouria-branding}"
 ONLY_PACKAGE="${ZANKOURIA_ONLY_PACKAGE:-}"
 DEV_KEY="${ZANKOURIA_DEV_KEY_FILE:-$ROOT/out/zankouria-dev-key.gpg}"
+UPSTREAM_PGP_KEY="$ROOT/config/upstream-keys/7FEA3DA6169C77D6.asc"
+UPSTREAM_PGP_KEY_SHA256="bfb80be9209582d07ede75dcae05f192d21b5e52539d7131d373fcd849c1264a"
+UPSTREAM_PGP_KEY_CONTAINER="/usr/local/share/zankouria/upstream-keys/7FEA3DA6169C77D6.asc"
 LOCKED_IMAGE_LOCK="$ROOT/builder-image/builder-image.lock.json"
 LOCKED_IMAGE_VERIFIER="$ROOT/builder-image/verify-image.py"
 IMAGE=""
@@ -172,6 +175,11 @@ if [ -e "$DEV_KEY" ]; then
         die "ZANKOURIA_DEV_KEY_FILE debe ser un archivo regular no vacío (no symlink): $DEV_KEY"
     DEV_KEY_SHA="$(sha256sum "$DEV_KEY" | awk '{print $1}')"
 fi
+
+[ -f "$UPSTREAM_PGP_KEY" ] && [ ! -L "$UPSTREAM_PGP_KEY" ] && [ -s "$UPSTREAM_PGP_KEY" ] || \
+    die "Falta clave PGP upstream regular, no vacía y no symlink: $UPSTREAM_PGP_KEY"
+[ "$(sha256sum "$UPSTREAM_PGP_KEY" | awk '{print $1}')" = "$UPSTREAM_PGP_KEY_SHA256" ] || \
+    die "SHA-256 de clave PGP upstream no coincide con el pin versionado: $UPSTREAM_PGP_KEY"
 
 # Modo de build y variables de snapshot Arch (interfaz canónica D/A).
 SNAPSHOT_ID="${ZANKOURIA_ARCH_SNAPSHOT_ID:-${ZANKOURIA_SNAPSHOT_ID:-}}"
@@ -1450,6 +1458,7 @@ docker_args+=(
     -v "$ROOT/scripts/build-packages-inner.sh:/usr/local/bin/zankouria-build-packages-inner.sh:ro"
     -v "$ROOT/scripts/build-inputs.py:/usr/local/bin/zankouria-build-inputs.py:ro"
     -v "$ROOT/scripts/check-effective-pacman.py:/usr/local/bin/zankouria-check-effective-pacman.py:ro"
+    -v "$UPSTREAM_PGP_KEY:$UPSTREAM_PGP_KEY_CONTAINER:ro"
     -e "BUILD_ID=$BUILD_ID"
     -e "BUILDER_IMAGE=$BUILDER_IMAGE_REF"
     -e "BUILDER_IMAGE_DIGEST=$BUILDER_IMAGE_DIGEST"
