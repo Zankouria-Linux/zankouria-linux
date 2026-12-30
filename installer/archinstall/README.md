@@ -65,13 +65,16 @@ El instalador solo deja `/etc/zankouria/profile-selection.json` con
   `bluetooth_config.enabled = true` instala `bluez`/`bluez-utils` y el preset
   añade `bluedevil`. `services` habilita exactamente `NetworkManager.service`
   y `bluetooth.service`.
-- **Repositorio destino**: Archinstall copia el `/etc/pacman.conf` live al
-  destino. El post-install retira la sección `[zankouria]` `file://` del live,
-  exige `[options]`/`[core]`/`[extra]` con mirrorlist válido y `SigLevel`
-  estricto, rechaza repos no permitidos/claves dev y deja
-  `/etc/zankouria/repo-status.txt`. Los paquetes Zankouria instalados desde el
-  repo local live permanecen instalados; no se inventa URL de repo producción
-  (ZK-030 pendiente).
+- **Repositorio y mirrorlist destino**: los presets no declaran
+  `mirror_config` (el paquete `pacman-mirrorlist` ya deja servidores oficiales
+  activos y `custom_servers` los duplicaría). Archinstall copia el
+  `/etc/pacman.conf` live al destino. El post-install retira la sección
+  `[zankouria]` `file://` del live, deduplica `Server` idénticos en
+  `/etc/pacman.d/mirrorlist` preservando orden y primera aparición, exige
+  `[options]`/`[core]`/`[extra]` con mirrorlist válido y `SigLevel` estricto,
+  rechaza repos no permitidos/claves dev y deja `/etc/zankouria/repo-status.txt`.
+  Los paquetes Zankouria instalados desde el repo local live permanecen
+  instalados; no se inventa URL de repo producción (ZK-030 pendiente).
 - **Selección pendiente**: JSON canónico `/etc/zankouria/profile-selection.json`
   del contrato v1.0 de Agente 1/8; nunca instala perfiles automáticamente.
 

@@ -90,6 +90,27 @@ MIRRORLIST = """\
 Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 """
 
+# Mirrorlist real observado en destinos Archinstall BIOS/UEFI: custom_servers
+# del preset antepuestos al mirrorlist activo de pacman-mirrorlist.
+OBSERVED_DUPLICATE_MIRRORLIST = """\
+## Custom Servers
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+
+##
+## Arch Linux repository mirrorlist
+## Generated on 2026-06-10
+##
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://ftpmirror.infania.net/mirror/archlinux/$repo/os/$arch
+Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
+"""
+CLI_REPO_PATH = (
+    ROOT / "deps" / "zankouria-packages" / "packages" / "tools"
+    / "zankouria-cli" / "zankourialib" / "repo.py"
+)
+
 REQUIRED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles")
 
 
@@ -216,15 +237,7 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             self.assertNotIn("users", data, path.name)
             self.assertNotIn("root_enc_password", data, path.name)
             self.assertNotIn("additional-repositories", data, path.name)
-            self.assertEqual(
-                data["mirror_config"],
-                {
-                    "custom_servers": [
-                        {"url": "https://geo.mirror.pkgbuild.com/$repo/os/$arch"},
-                        {"url": "https://fastly.mirror.pkgbuild.com/$repo/os/$arch"},
-                    ]
-                },
-            )
+            self.assertNotIn("mirror_config", data, path.name)
             self.assertEqual(data["version"], "4.5")
             self.assertEqual(data["script"], "guided")
             self.assertEqual(data["hostname"], "zankouria")
@@ -621,22 +634,14 @@ class ArchinstallNegativeTests(unittest.TestCase):
             with self.assertRaises(V.ValidationError):
                 V.validate_preset(bad)
         bad = copy.deepcopy(self.kde)
-        bad["mirror_config"]["custom_repositories"] = [
-            {"name": "zankouria", "url": "https://example.invalid/$repo/os/$arch",
-             "sign_check": "Required", "sign_option": "TrustedOnly"}
-        ]
+        bad["mirror_config"] = {
+            "custom_repositories": [
+                {"name": "zankouria", "url": "https://example.invalid/$repo/os/$arch",
+                 "sign_check": "Required", "sign_option": "TrustedOnly"}
+            ]
+        }
         with self.assertRaises(V.ValidationError):
             V.validate_preset(bad)
-        bad = copy.deepcopy(self.kde)
-        del bad["mirror_config"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "presets").mkdir()
-            (root / "layouts").mkdir()
-            shutil.copy(LAYOUTS / "uefi-gpt-ext4.json", root / "layouts/uefi-gpt-ext4.json")
-            (root / "presets/zankouria-base-kde-uefi.json").write_text(json.dumps(bad), encoding="utf-8")
-            with self.assertRaises(V.ValidationError):
-                V.validate_repository(root / "presets", root / "layouts", CREDS)
 
     def test_custom_commands_must_be_canonical_script(self) -> None:
         bad = copy.deepcopy(self.kde)
@@ -862,24 +867,93 @@ class PostInstallScriptTests(unittest.TestCase):
             self.assertIn("repositorio firmado oficial", repo_status)
             self.assertIn("No se usan claves dev", repo_status)
 
-    def test_preset_mirror_config_produces_valid_target_mirrorlist(self) -> None:
-        data = read_json(PRESETS / "zankouria-base-kde-uefi.json")
-        urls = [entry["url"] for entry in data["mirror_config"]["custom_servers"]]
-        self.assertEqual(
-            urls,
-            [
-                "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
-                "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
-            ],
-        )
-        # set_mirrors() de Archinstall 4.5 escribe custom_servers_config():
-        # "## Custom Servers\nServer = <url>\nServer = <url>".
-        mirrorlist = "## Custom Servers\n" + "".join(f"Server = {url}\n" for url in urls)
+    def test_presets_do_not_inject_mirror_config_that_duplicates_live_mirrorlist(self) -> None:
+        for path in sorted(PRESETS.glob("*.json")):
+            data = read_json(path)
+            self.assertNotIn("mirror_config", data, path.name)
+            self.assertNotIn("custom_servers", json.dumps(data), path.name)
+        bad = copy.deepcopy(read_json(PRESETS / "zankouria-base-kde-uefi.json"))
+        bad["mirror_config"] = {
+            "custom_servers": [{"url": "https://geo.mirror.pkgbuild.com/$repo/os/$arch"}]
+        }
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_target_root(Path(tmp), pacman_conf=CLEAN_PACMAN_CONF, mirrorlist=mirrorlist)
+            root = Path(tmp)
+            presets = root / "presets"
+            layouts = root / "layouts"
+            presets.mkdir()
+            layouts.mkdir()
+            shutil.copy(LAYOUTS / "uefi-gpt-ext4.json", layouts / "uefi-gpt-ext4.json")
+            (presets / "zankouria-base-kde-uefi.json").write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaises(V.ValidationError):
+                V.validate_repository(presets, layouts, CREDS)
+
+    def test_post_install_deduplicates_observed_archinstall_mirrorlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(
+                Path(tmp), pacman_conf=CLEAN_PACMAN_CONF, mirrorlist=OBSERVED_DUPLICATE_MIRRORLIST
+            )
+            result = run_post_install(root, self.script, "--created-at", "2026-12-30T00:00:00Z")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("mirrorlist destino deduplicado (2 duplicado(s) idéntico(s) eliminado(s))", result.stdout)
+            cleaned = (root / "etc/pacman.d/mirrorlist").read_text(encoding="utf-8")
+            active = [line.strip() for line in cleaned.splitlines() if line.strip().startswith("Server = ")]
+            self.assertEqual(
+                active,
+                [
+                    "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+                    "Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
+                    "Server = https://ftpmirror.infania.net/mirror/archlinux/$repo/os/$arch",
+                    "Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch",
+                ],
+            )
+            self.assertIn("## Custom Servers", cleaned)
+            self.assertIn("## Arch Linux repository mirrorlist", cleaned)
+            self.assertNotIn("file://", cleaned)
+            second = run_post_install(root, self.script, "--created-at", "2026-12-30T00:00:00Z")
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertNotIn("deduplicado", second.stdout)
+            self.assertEqual((root / "etc/pacman.d/mirrorlist").read_text(encoding="utf-8"), cleaned)
+
+    @unittest.skipUnless(CLI_REPO_PATH.is_file(), "deps/zankouria-packages no disponible")
+    def test_deduped_mirrorlist_passes_real_cli_repo_evaluator(self) -> None:
+        spec = importlib.util.spec_from_file_location("zankouria_cli_repo_validation", CLI_REPO_PATH)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            def eval_target(target_root: Path) -> dict:
+                configured = CLEAN_PACMAN_CONF.replace(
+                    "Include = /etc/pacman.d/mirrorlist",
+                    f"Include = {target_root}/etc/pacman.d/mirrorlist",
+                )
+                eval_conf = target_root / "eval-pacman.conf"
+                eval_conf.write_text(configured, encoding="utf-8")
+                return module.evaluate_pacman_conf(eval_conf)
+            duplicated = make_target_root(
+                Path(tmp) / "dup",
+                pacman_conf=CLEAN_PACMAN_CONF,
+                mirrorlist=OBSERVED_DUPLICATE_MIRRORLIST,
+            )
+            bad = eval_target(duplicated)
+            self.assertTrue(bad["duplicates"])
+            self.assertTrue(any("Server duplicado" in error for error in bad["errors"]))
+            root = make_target_root(
+                Path(tmp) / "fixed",
+                pacman_conf=CLEAN_PACMAN_CONF,
+                mirrorlist=OBSERVED_DUPLICATE_MIRRORLIST,
+            )
             result = run_post_install(root, self.script)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue((root / "etc/zankouria/profile-selection.json").is_file())
+            evaluated = eval_target(root)
+            self.assertTrue(evaluated["present"])
+            self.assertEqual(evaluated["errors"], [])
+            self.assertEqual(evaluated["duplicates"], [])
+            self.assertEqual(evaluated["contradictions"], [])
+            self.assertTrue(evaluated["repos"])
+            for repo in evaluated["repos"]:
+                self.assertTrue(repo.secure, repo.insecure_reasons)
+                self.assertEqual(len(repo.servers), len(set(repo.servers)))
 
     def test_apply_is_idempotent_and_deterministic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -977,10 +1051,25 @@ class PostInstallScriptTests(unittest.TestCase):
             ("# vacío\n", "MIRRORLIST_EMPTY"),
             ("Server = file:///opt/zankouria/mirror\n", "MIRRORLIST_EMPTY"),
             ("Server = https://mirror.example/$repo\nServer = file:///local\n", "MIRRORLIST_LOCAL"),
+            (
+                "Server = https://mirror.example/$repo\nServer = https://mirror.example/$repo\nServer = file:///local\n",
+                "MIRRORLIST_LOCAL",
+            ),
         ):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_target_root(Path(tmp), mirrorlist=mirror)
                 self.assert_fails_closed(root, code)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp), pacman_conf=CLEAN_PACMAN_CONF)
+            real = Path(tmp) / "real-mirrorlist"
+            real.write_text(MIRRORLIST, encoding="utf-8")
+            (root / "etc/pacman.d/mirrorlist").unlink()
+            (root / "etc/pacman.d/mirrorlist").symlink_to(real)
+            result = run_post_install(root, self.script)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ERROR[MIRRORLIST_SYMLINK]", result.stderr)
+            self.assertEqual(real.read_text(encoding="utf-8"), MIRRORLIST)
+            self.assertFalse((root / "etc/zankouria/profile-selection.json").exists())
 
     def test_dev_key_and_keyring_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1031,15 +1120,7 @@ class RealArchinstallSchemaTests(unittest.TestCase):
             self.assertEqual(cfg.packages[:3], ["zankouria-base", "zankouria-cli", "zankouria-profiles"])
             self.assertEqual(cfg.services, ["NetworkManager.service", "bluetooth.service"])
             self.assertEqual(cfg.network_config.type.value, "nm")
-            self.assertEqual(
-                [server.url for server in cfg.mirror_config.custom_servers],
-                [
-                    "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
-                    "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
-                ],
-            )
-            self.assertEqual(cfg.mirror_config.optional_repositories, [])
-            self.assertEqual(cfg.mirror_config.custom_repositories, [])
+            self.assertIsNone(cfg.mirror_config)
             self.assertTrue(cfg.app_config.bluetooth_config.enabled)
             self.assertEqual(cfg.app_config.audio_config.audio.value, "pipewire")
             self.assertEqual(len(cfg.custom_commands), 1)
