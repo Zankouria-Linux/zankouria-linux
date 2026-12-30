@@ -1105,6 +1105,15 @@ python3 "$BUILD_INPUTS_TOOL" verify-tree \
     --manifest "$BUILD_INPUTS_MANIFEST" \
     --prefix "sources/zankouria-branding" \
     --dir "$SRC_STAGE/zankouria-branding"
+if [ -d "$INPUTS_DIR/sources/upstream-cache" ]; then
+    [ ! -L "$INPUTS_DIR/sources/upstream-cache" ] || \
+        die "sources/upstream-cache no puede ser symlink"
+    cp -a "$INPUTS_DIR/sources/upstream-cache" "$SRC_STAGE/upstream-cache"
+    python3 "$BUILD_INPUTS_TOOL" verify-tree \
+        --manifest "$BUILD_INPUTS_MANIFEST" \
+        --prefix "sources/upstream-cache" \
+        --dir "$SRC_STAGE/upstream-cache"
+fi
 chown -R "$HOST_UID:$HOST_GID" "$SRC_STAGE"
 chmod -R a+rX "$SRC_STAGE"
 
@@ -1221,6 +1230,13 @@ for name in "${build_names[@]}"; do
     mkdir -p "$pkg_out/pkg" "$pkg_out/log" "$pkg_out/srcpkg" "$pkg_out/src" \
         "$pkg_out/verify-build" "$pkg_out/verify-log"
     chown -R "$BUILDER_UID:$BUILDER_GID" "$pkg_out"
+    if [ -d "$SRC_STAGE/upstream-cache" ]; then
+        mapfile -t upstream_cache_files < <(find "$SRC_STAGE/upstream-cache" -mindepth 1 -maxdepth 1 -type f | sort)
+        for upstream_cache_file in "${upstream_cache_files[@]}"; do
+            install -m 0644 -o "$BUILDER_UID" -g "$BUILDER_GID" \
+                -- "$upstream_cache_file" "$pkg_out/src/$(basename "$upstream_cache_file")"
+        done
+    fi
 
     echo "== Verificación de fuentes con makepkg --verifysource (usuario builder no root): $name =="
     set +e
