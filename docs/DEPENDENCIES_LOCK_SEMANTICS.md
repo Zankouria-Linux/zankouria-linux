@@ -1,5 +1,18 @@
 # Semántica y gobierno de `dependencies.lock`
 
+> **Actualización post-fusión 2026-12-30 (prevalece sobre el corte 2026-12-29
+> conservado debajo como registro).** `zankouria-linux` `main`
+> `e81a1204c10a0c500b4505d226d17034164ff97f` integra las PRs #34–#40 fusionadas;
+> `zankouria-packages` `main` `167c087b5b4d6f2676de90c86ac2d8d962c4ed51` integra
+> #32–#35 y `zankouria-branding` `main`
+> `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; 0 PRs abiertas.
+> `dependencies.lock` fija packages
+> `167c087b5b4d6f2676de90c86ac2d8d962c4ed51` y branding
+> `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6` (H-01 resuelta); el resync
+> post-fusión a `167c087b…` está aplicado en este árbol, y `5ea69455…`/`deec668d…`
+> son baselines previos documentados en el corte inferior. **0.1 no está
+> finalizada**; C-01 sigue **NO-GO** (sin cadena de confianza de producción).
+
 Estado: propuesta documental alineada con el contrato vigente; no modifica
 `dependencies.lock`, `scripts/`, workflows ni `Makefile`, y no declara release
 ni reproducibilidad. Los ejemplos ejecutables viven en

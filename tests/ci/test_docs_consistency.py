@@ -11,12 +11,12 @@ Auditan TODOS los documentos de producto de `README.md` y `docs/*.md`:
 - ausencia de etiquetas internas de ciclo/agentes y de afirmaciones obsoletas
   (0.1 finalizada, "12 PRs abiertas"/"ninguna fusionada", mains `4af948d2`,
   QEMU post-fusión presentado como ejecutado, FOSS-only incorrecto);
-- estado real post-fusión: mains `14f822a6`/`deec668d`/`cdc6cde3`, PRs #22–#33
-  MERGED y 0 abiertas; `dependencies.lock` condicional: baseline `5ea69455`
-  (H-01 abierta) o resync `deec668d` (H-01 resuelta en la rama/árbol), validado
-  contra el lock real; política FOSS Base con excepción M-11 de firmware y
-  microcódigos; ISO histórica `0c1f2724…` como rollback experimental, build
-  post-fusión bloqueado fail-closed (INC-04-01..04) y QEMU post-fusión BLOCKED.
+- estado real post-fusión: mains `e81a1204`/`167c087b`/`cdc6cde3`, PRs #34–#40
+  y #32–#35 MERGED y 0 abiertas; `dependencies.lock` fija packages `167c087b`
+  (H-01 resuelta) y el corte 2026-12-29 (`14f822a6`/`deec668d`, baseline
+  `5ea69455`/H-01 abierta) se conserva como registro histórico; política FOSS
+  Base con excepción M-11 de firmware y microcódigos; ISO histórica `0c1f2724…`
+  como rollback experimental.
 
 Los documentos formales/históricos (`DECISIONS.md`, `MILESTONES.md`,
 `TASK_BACKLOG.md`) y las secciones marcadas como registro histórico se excluyen
@@ -430,15 +430,8 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
         self.assertIsNotNone(branding_pin)
         pin = packages_pin.group(1)
         self.assertEqual(branding_pin.group(1), "cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6")
-        # La rama de docs debe ser válida sobre main (lock 5ea69455, H-01 abierta)
-        # y sobre el árbol combinado con next/lock-resync (lock deec668d).
-        self.assertIn(
-            pin,
-            {
-                "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
-                "deec668d19775bfd3280bd5792daf405415279e2",
-            },
-        )
+        # Resync post-fusión #34-#40: el lock del árbol fija packages main 167c087b.
+        self.assertEqual(pin, "167c087b5b4d6f2676de90c86ac2d8d962c4ed51")
         canonical_conditional = (
             "Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el resync "
             "está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`"
