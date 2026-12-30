@@ -103,9 +103,10 @@ Si falta la imagen, cambia el ID/config/layers/plataforma/definición/lock,
 falla la verificación de toolchain o se intenta sustituir por otro tag (por
 ejemplo `archlinux:latest`), el build se detiene explícitamente. No hay
 fallback automático a rolling: `rolling-experimental` solo se usa con
-`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` (o modo explícito equivalente), usa
-la imagen local indicada o `archlinux:latest` y se marca
-`NON-REPRODUCIBLE/experimental`, nunca release.
+`ZANKOURIA_ALLOW_ROLLING_EXPERIMENTAL=1` (o modo explícito equivalente),
+exige la misma imagen fijada por lock/digest (nunca `archlinux:latest` ni otra
+imagen no fijada) y se marca `NON-REPRODUCIBLE/experimental` por sus repos
+rolling, nunca release.
 
 **Digest inmutable vs reproducibilidad byte a byte:** el ID
 `sha256:18ac9b4b...` identifica la imagen construida y fijada; fija la

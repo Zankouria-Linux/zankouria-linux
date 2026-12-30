@@ -88,13 +88,14 @@ Variables relevantes (interfaz canónica D/A; todas obligatorias en modo snapsho
   ZANKOURIA_DEV_KEY_FILE           Clave pública dev para zankouria-keyring
   ZANKOURIA_ONLY_PACKAGE           Construye solo un paquete (no publica)
   ZANKOURIA_BUILD_ID               Identificador de build
-  ZANKOURIA_BUILDER_IMAGE          En snapshot-experimental: opcional, solo puede
-                                   ser el tag o image_id fijados en
+  ZANKOURIA_BUILDER_IMAGE          En rolling-experimental y snapshot-experimental:
+                                   opcional, solo puede ser el tag o image_id
+                                   fijados en
                                    builder-image/builder-image.lock.json (no
-                                   sustituye la imagen verificada). En
-                                   rolling-experimental explícito: imagen local
-                                   (defecto archlinux:latest, NON-REPRODUCIBLE)
-  ZANKOURIA_BUILDER_OCI_ARCHIVE    Opcional en snapshot-experimental: ruta del
+                                   sustituye la imagen verificada; la imagen
+                                   fijada es obligatoria en ambos modos y no hay
+                                   default/fallback a una imagen móvil)
+  ZANKOURIA_BUILDER_OCI_ARCHIVE    Opcional en modos experimentales: ruta del
                                    archivo OCI/docker-save local a verificar
                                    contra SHA-256/manifiesto/config/layers del lock
   SOURCE_DATE_EPOCH                Epoch reproducible (defecto: commits fijados)
@@ -1005,39 +1006,33 @@ fi
 command -v docker >/dev/null 2>&1 || die "Docker no está instalado"
 docker info >/dev/null 2>&1 || die "Docker no está disponible para el usuario actual"
 
-# La imagen builder se selecciona antes de crear el build y nunca por fallback
-# silencioso a archlinux:latest. En snapshot-experimental se exige el lock y se
-# verifica la imagen real (ID/config/layers/plataforma/toolchain); el modo
-# rolling solo puede elegirse explícitamente.
+# La imagen builder se selecciona antes de crear el build y nunca por default
+# ni fallback a una imagen móvil (p. ej. una stock sin python3). Tanto
+# snapshot-experimental como rolling-experimental exigen el lock versionado y
+# verifican la imagen real (ID/config/layers/plataforma/toolchain); en rolling
+# el pin cubre la imagen y los repos Arch rolling solo motivan la
+# clasificación NON-REPRODUCIBLE/experimental.
 IMAGE_VERIFY_OUT=""
 BUILDER_IMAGE_REF=""
 BUILDER_IMAGE_DIGEST=""
 BUILDER_IMAGE_LOCK_SHA256=""
-if [ "$MODE" = "rolling-experimental" ]; then
-    IMAGE="${ZANKOURIA_BUILDER_IMAGE:-archlinux:latest}"
-    # Precondición: no se permite pull implícito de la imagen rolling explícita.
-    docker image inspect "$IMAGE" >/dev/null 2>&1 || \
-        die "La imagen builder no está presente localmente: $IMAGE (rolling-experimental explícito; se rechaza pull implícito; cárgala antes del build)"
-    BUILDER_IMAGE_REF="$IMAGE"
-    BUILDER_IMAGE_DIGEST="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" 2>/dev/null | head -n1 || true)"
-else
-    [ -f "$LOCKED_IMAGE_LOCK" ] && [ ! -L "$LOCKED_IMAGE_LOCK" ] || \
-        die "Falta el lock versionado de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_LOCK"
-    [ -f "$LOCKED_IMAGE_VERIFIER" ] && [ ! -L "$LOCKED_IMAGE_VERIFIER" ] || \
-        die "Falta el verificador de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_VERIFIER"
-    BUILDER_IMAGE_LOCK_SHA256="$(sha256sum "$LOCKED_IMAGE_LOCK" | awk '{print $1}')"
-    locked_verify_args=(--locked-local-image)
-    if [ -n "${ZANKOURIA_BUILDER_IMAGE:-}" ]; then
-        locked_verify_args+=(--image-ref "$ZANKOURIA_BUILDER_IMAGE")
-    fi
-    if [ -n "${ZANKOURIA_BUILDER_OCI_ARCHIVE:-}" ]; then
-        locked_verify_args+=(--oci-archive "$ZANKOURIA_BUILDER_OCI_ARCHIVE")
-    fi
-    if ! IMAGE_VERIFY_OUT="$(python3 "$LOCKED_IMAGE_VERIFIER" "${locked_verify_args[@]}" 2>&1)"; then
-        printf '%s\n' "$IMAGE_VERIFY_OUT" >&2
-        die "La imagen builder fijada por el lock no supera la verificación; se rechaza el build (sin fallback silencioso a rolling/archlinux:latest)"
-    fi
-    if ! locked_meta="$(python3 - "$LOCKED_IMAGE_LOCK" <<'PY'
+[ -f "$LOCKED_IMAGE_LOCK" ] && [ ! -L "$LOCKED_IMAGE_LOCK" ] || \
+    die "Falta el lock versionado de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_LOCK"
+[ -f "$LOCKED_IMAGE_VERIFIER" ] && [ ! -L "$LOCKED_IMAGE_VERIFIER" ] || \
+    die "Falta el verificador de la imagen builder (archivo regular no symlink): $LOCKED_IMAGE_VERIFIER"
+BUILDER_IMAGE_LOCK_SHA256="$(sha256sum "$LOCKED_IMAGE_LOCK" | awk '{print $1}')"
+locked_verify_args=(--locked-local-image)
+if [ -n "${ZANKOURIA_BUILDER_IMAGE:-}" ]; then
+    locked_verify_args+=(--image-ref "$ZANKOURIA_BUILDER_IMAGE")
+fi
+if [ -n "${ZANKOURIA_BUILDER_OCI_ARCHIVE:-}" ]; then
+    locked_verify_args+=(--oci-archive "$ZANKOURIA_BUILDER_OCI_ARCHIVE")
+fi
+if ! IMAGE_VERIFY_OUT="$(python3 "$LOCKED_IMAGE_VERIFIER" "${locked_verify_args[@]}" 2>&1)"; then
+    printf '%s\n' "$IMAGE_VERIFY_OUT" >&2
+    die "La imagen builder fijada por el lock no supera la verificación; se rechaza el build (sin fallback a otra imagen no fijada)"
+fi
+if ! locked_meta="$(python3 - "$LOCKED_IMAGE_LOCK" <<'PY'
 import json
 import shlex
 import sys
@@ -1054,14 +1049,13 @@ print(f"IMAGE_LOCK_TAG={shlex.quote(tag)}")
 print(f"IMAGE_LOCK_ID={shlex.quote(image_id)}")
 PY
 )"; then
-        die "No se pudo leer la identidad de la imagen fijada desde $LOCKED_IMAGE_LOCK"
-    fi
-    eval "$locked_meta"
-    # Se ejecuta el contenedor por image_id inmutable, no solo por tag.
-    IMAGE="$IMAGE_LOCK_ID"
-    BUILDER_IMAGE_REF="$IMAGE_LOCK_TAG"
-    BUILDER_IMAGE_DIGEST="$IMAGE_LOCK_ID"
+    die "No se pudo leer la identidad de la imagen fijada desde $LOCKED_IMAGE_LOCK"
 fi
+eval "$locked_meta"
+# Se ejecuta el contenedor por image_id inmutable, no solo por tag.
+IMAGE="$IMAGE_LOCK_ID"
+BUILDER_IMAGE_REF="$IMAGE_LOCK_TAG"
+BUILDER_IMAGE_DIGEST="$IMAGE_LOCK_ID"
 BUILD_CONTEXT="${ZANKOURIA_BUILD_CONTEXT:-local}"
 if [ -n "${CI:-}" ] && [ "$BUILD_CONTEXT" = "local" ]; then
     BUILD_CONTEXT="ci"

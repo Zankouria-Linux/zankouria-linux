@@ -56,9 +56,10 @@ config/manifiesto y no confía en el tag.
    hashes internos y herramientas requeridas. El tag local es solo advisory:
    si apunta a otro ID, falla cerrado; si falta, la verificación por digest
    sigue siendo concluyente.
-7. **Consumo:** `scripts/build-packages.sh` en `snapshot-experimental` ejecuta
-   su verificación existente y arranca el contenedor por `image_id` (no por
-   tag), sin fallback a `archlinux:latest` ni pull implícito.
+7. **Consumo:** `scripts/build-packages.sh` en `snapshot-experimental` y
+   `rolling-experimental` ejecuta su verificación existente y arranca el
+   contenedor por `image_id` (no por tag), sin fallback a `archlinux:latest` ni
+   pull implícito.
 
 ## Comandos
 

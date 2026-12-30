@@ -150,6 +150,13 @@ class BuilderImageRecipeTests(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", self.containerfile)
         self.assertNotIn("PRIVATE KEY", self.raw_lock.decode("utf-8"))
 
+    def test_build_packages_requires_locked_builder_image_in_both_modes(self) -> None:
+        script = (ROOT / "scripts" / "build-packages.sh").read_text(encoding="utf-8")
+        self.assertNotIn("archlinux:latest", script)
+        self.assertNotIn(":-archlinux", script)
+        self.assertIn("--locked-local-image", script)
+        self.assertIn("IMAGE_LOCK_ID", script)
+
     def test_private_key_detector_source_has_no_scannable_literal(self) -> None:
         marker = "BEGIN " + "PGP " + "PRIVATE KEY"
         for path in (
