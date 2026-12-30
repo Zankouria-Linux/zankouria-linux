@@ -146,24 +146,37 @@ class AutologinAndUserTests(unittest.TestCase):
 
 
 class ServiceAndSshTests(unittest.TestCase):
-    def test_only_networkmanager_and_sddm_are_enabled(self) -> None:
+    def test_live_services_enabled_and_forbidden_absent(self) -> None:
         customize = CUSTOMIZE.read_text(encoding="utf-8")
         enabled: set[str] = set()
         for line in active_lines(customize):
             match = re.match(r"systemctl\s+enable\s+(.+?)\s*$", line)
             if match:
                 enabled.update(match.group(1).split())
-        self.assertEqual(enabled, {"NetworkManager.service", "sddm.service"})
+        self.assertEqual(
+            enabled,
+            {"NetworkManager.service", "bluetooth.service", "sddm.service"},
+        )
         for forbidden in (
             "sshd",
             "serial-getty",
-            "bluetooth",
             "zankouria-dev-key",
             "iwd",
             "systemd-networkd",
             "ModemManager",
         ):
             self.assertNotIn(forbidden, "\n".join(enabled), forbidden)
+
+    def test_bluetooth_enabled_not_disabled_or_masked(self) -> None:
+        customize = CUSTOMIZE.read_text(encoding="utf-8")
+        self.assertIn("systemctl enable bluetooth.service", customize)
+        self.assertNotIn("multi-user.target.wants/bluetooth.service", customize)
+        self.assertNotIn(
+            "ln -sfn /dev/null /etc/systemd/system/bluetooth.service", customize
+        )
+        for line in active_lines(customize):
+            if re.search(r"systemctl\s+disable\b", line):
+                self.assertNotIn("bluetooth", line)
 
     def test_releng_services_cleanup_and_masks(self) -> None:
         customize = CUSTOMIZE.read_text(encoding="utf-8")
@@ -172,7 +185,6 @@ class ServiceAndSshTests(unittest.TestCase):
             "multi-user.target.wants/iwd.service",
             "multi-user.target.wants/systemd-networkd.service",
             "multi-user.target.wants/ModemManager.service",
-            "multi-user.target.wants/bluetooth.service",
             "network-online.target.wants/systemd-networkd-wait-online.service",
             "sockets.target.wants/systemd-networkd.socket",
             "cloud-init.target.wants",

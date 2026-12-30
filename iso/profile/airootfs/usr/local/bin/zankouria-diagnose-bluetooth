@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Diagnóstico Bluetooth de solo lectura para Zankouria Linux (Live o instalado).
+# No inicia servicios, no desbloquea rfkill, no carga módulos, no instala ni
+# modifica configuración; no usa sudo. Redacta MAC y Name/Alias del adaptador.
+
+set -uo pipefail
+
+export LC_ALL=C
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+section() { printf '\n== %s ==\n' "$1"; }
+
+redact() {
+    sed -E \
+        -e 's/([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/<redacted-mac>/g' \
+        -e 's/dev_([0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}/dev_<redacted-mac>/g' \
+        -e 's/(Name|Alias)[[:space:]]*:[[:space:]]*[^[:space:]]+/\1: <redacted>/g'
+}
+
+run_limited() {
+    if have timeout; then
+        timeout 5 "$@"
+    else
+        "$@"
+    fi
+}
+
+section "Sistema"
+printf 'Kernel: %s\n' "$(uname -r 2>/dev/null || echo desconocido)"
+if [ -r /etc/os-release ]; then
+    grep -E '^(ID|PRETTY_NAME|BUILD_ID)=' /etc/os-release || true
+fi
+
+section "Usuario y permisos"
+printf 'uid=%s\n' "$(id -u 2>/dev/null || echo '?')"
+printf 'grupos=%s\n' "$(id -nG 2>/dev/null || echo '?')"
+if [ -e /dev/rfkill ]; then
+    if [ -r /dev/rfkill ] && [ -w /dev/rfkill ]; then
+        echo "/dev/rfkill: lectura/escritura para el usuario actual"
+    elif [ -r /dev/rfkill ]; then
+        echo "/dev/rfkill: solo lectura para el usuario actual"
+    else
+        echo "/dev/rfkill: sin permiso de lectura para el usuario actual"
+    fi
+else
+    echo "/dev/rfkill: no existe"
+fi
+
+section "Paquetes Bluetooth y firmware"
+if have pacman; then
+    for pkg in bluez bluez-utils bluedevil linux-firmware \
+        linux-firmware-intel linux-firmware-atheros linux-firmware-broadcom \
+        linux-firmware-realtek linux-firmware-mediatek; do
+        if pkg_line="$(pacman -Q "$pkg" 2>/dev/null)"; then
+            printf '%s\n' "$pkg_line"
+        else
+            printf '%s: ausente\n' "$pkg"
+        fi
+    done
+else
+    echo "pacman no disponible"
+fi
+
+section "Servicio bluetooth.service y D-Bus"
+if have systemctl; then
+    printf 'is-active: '
+    systemctl is-active bluetooth.service 2>&1 || true
+    printf 'is-enabled: '
+    systemctl is-enabled bluetooth.service 2>&1 || true
+    systemctl show -p Id -p LoadState -p ActiveState -p SubState -p UnitFileState \
+        -p FragmentPath -p ConditionResult bluetooth.service 2>/dev/null | redact || true
+else
+    echo "systemctl no disponible"
+fi
+for path in /usr/lib/systemd/system/bluetooth.service \
+    /etc/systemd/system/dbus-org.bluez.service \
+    /usr/share/dbus-1/system-services/org.bluez.service \
+    /usr/share/dbus-1/system.d/bluetooth.conf; do
+    if [ -L "$path" ]; then
+        printf '%s -> %s\n' "$path" "$(readlink "$path" 2>/dev/null || echo '?')"
+    elif [ -e "$path" ]; then
+        printf '%s presente\n' "$path"
+    else
+        printf '%s ausente\n' "$path"
+    fi
+done
+if have busctl; then
+    echo "D-Bus org.bluez:"
+    bus_out="$(busctl --system list --no-pager 2>/dev/null | awk '$1 ~ /^org\.bluez/ {print $1, "pid=" $2, "user=" $3}' || true)"
+    if [ -n "$bus_out" ]; then
+        printf '%s\n' "$bus_out"
+    else
+        echo "  no listado en el bus del sistema"
+    fi
+    busctl --system status org.bluez 2>/dev/null | redact || echo "  org.bluez no activo"
+else
+    echo "busctl no disponible"
+fi
+
+section "Módulos kernel y sysfs"
+if have lsmod; then
+    lsmod 2>/dev/null | awk 'NR == 1 || $1 ~ /^(bluetooth|btusb|btintel|btmtk|btbcm|btrtl|hci_uart|hci_vhci|rfkill)$/'
+elif [ -r /proc/modules ]; then
+    awk '$1 ~ /^(bluetooth|btusb|btintel|btmtk|btbcm|btrtl|hci_uart|hci_vhci|rfkill)$/ {print $1, "refs=" $3, "use=" $4}' /proc/modules
+else
+    echo "lsmod y /proc/modules no disponibles"
+fi
+echo "Controladores en /sys/class/bluetooth:"
+if [ -d /sys/class/bluetooth ]; then
+    ls -1 /sys/class/bluetooth 2>/dev/null || true
+    for dev in /sys/class/bluetooth/hci*; do
+        [ -e "$dev" ] || continue
+        driver="?"
+        if [ -L "$dev/device/driver" ]; then
+            target="$(readlink "$dev/device/driver" 2>/dev/null || true)"
+            driver="${target##*/}"
+        elif [ -L "$dev/device/driver/module" ]; then
+            target="$(readlink "$dev/device/driver/module" 2>/dev/null || true)"
+            driver="${target##*/}"
+        fi
+        printf '  %s driver=%s\n' "${dev##*/}" "${driver:-?}"
+    done
+else
+    echo "  ausente (sin adaptador o módulo bluetooth no cargado)"
+fi
+echo "rfkill sysfs:"
+if [ -d /sys/class/rfkill ]; then
+    for rf in /sys/class/rfkill/rfkill*; do
+        [ -e "$rf" ] || continue
+        printf '  %s type=%s name=%s soft=%s hard=%s\n' \
+            "${rf##*/}" \
+            "$(cat "$rf/type" 2>/dev/null || echo '?')" \
+            "$(cat "$rf/name" 2>/dev/null || echo '?')" \
+            "$(cat "$rf/soft" 2>/dev/null || echo '?')" \
+            "$(cat "$rf/hard" 2>/dev/null || echo '?')"
+    done
+else
+    echo "  ausente"
+fi
+
+section "lspci y lsusb (Bluetooth/red)"
+if have lspci; then
+    lspci -Dnnk 2>/dev/null | awk '
+        /^[^[:space:]]/ { show = ($0 ~ /Bluetooth|Network controller|Ethernet controller/); if (show) print; next }
+        show { print }
+    ' | redact
+else
+    echo "lspci no disponible"
+fi
+if have lsusb; then
+    lsusb 2>/dev/null | awk '/Bluetooth|Wireless|802\.11|WLAN|Wi-Fi|Network/ { print }' | redact
+else
+    echo "lsusb no disponible"
+fi
+
+section "rfkill"
+if have rfkill; then
+    run_limited rfkill list 2>&1 | redact || true
+else
+    echo "rfkill no disponible"
+fi
+
+section "BlueZ / bluetoothctl"
+if have bluetoothctl; then
+    printf 'version: '
+    run_limited bluetoothctl --version 2>&1 | head -n 1 || true
+    echo "controladores:"
+    run_limited bluetoothctl list 2>&1 \
+        | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<redacted-mac>/g; s/^(Controller <redacted-mac>).*/\1/' \
+        | head -n 10 || true
+    echo "show (campos seleccionados):"
+    run_limited bluetoothctl show 2>&1 \
+        | sed -nE '/^[[:space:]]*(Controller|Powered|PowerState|Discoverable|Pairable|Discovering|Class|Version):/p' \
+        | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<redacted-mac>/g; s/^(Controller <redacted-mac>).*/\1/' \
+        | head -n 30 || true
+else
+    echo "bluetoothctl no disponible"
+fi
+
+section "Firmware Bluetooth en /usr/lib/firmware"
+for dir in /usr/lib/firmware/intel /usr/lib/firmware/rtl_bt \
+    /usr/lib/firmware/brcm /usr/lib/firmware/mediatek /usr/lib/firmware/ar3k; do
+    if [ -d "$dir" ]; then
+        count="$(find "$dir" -maxdepth 1 -type f 2>/dev/null | wc -l)"
+        printf '%s: presente (%s archivos)\n' "$dir" "$count"
+    else
+        printf '%s: ausente\n' "$dir"
+    fi
+done
+if [ -d /usr/lib/firmware/intel ]; then
+    ibt_count="$(find /usr/lib/firmware/intel -maxdepth 1 -type f -name 'ibt-*' 2>/dev/null | wc -l)"
+    printf '/usr/lib/firmware/intel/ibt-*: %s archivos\n' "$ibt_count"
+fi
+
+section "Logs Bluetooth/firmware (redactados)"
+logs=""
+svc_logs=""
+if have journalctl; then
+    logs="$(journalctl -k -b --no-pager -o cat 2>/dev/null \
+        | grep -iE 'bluetooth|btusb|btintel|btmtk|btbcm|btrtl|hci[0-9]|firmware.*(failed|error)' \
+        | tail -n 60 | redact || true)"
+    svc_logs="$(journalctl -b -u bluetooth.service --no-pager -o cat 2>/dev/null \
+        | tail -n 40 | redact || true)"
+fi
+if [ -z "$logs" ] && have dmesg; then
+    logs="$(dmesg 2>/dev/null \
+        | grep -iE 'bluetooth|btusb|btintel|btmtk|btbcm|btrtl|hci[0-9]|firmware.*(failed|error)' \
+        | tail -n 60 | redact || true)"
+fi
+if [ -n "$svc_logs" ]; then
+    echo "bluetooth.service (últimas líneas):"
+    printf '%s\n' "$svc_logs"
+fi
+if [ -n "$logs" ]; then
+    echo "kernel/journal:"
+    printf '%s\n' "$logs"
+else
+    echo "sin líneas accesibles o sin coincidencias (journalctl/dmesg pueden requerir privilegios)"
+fi
+
+printf '\n== Nota ==\nDiagnóstico de solo lectura: no inicia servicios, no desbloquea rfkill ni empareja dispositivos.\n'

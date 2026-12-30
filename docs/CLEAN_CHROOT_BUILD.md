@@ -1,6 +1,27 @@
 # Build de paquetes en chroot limpio (ZK-020)
 
-`scripts/build-packages.sh` construye los nueve paquetes propios (seis de `zankouria-packages` y tres de `zankouria-branding`) con
+> **Actualización post-fusión e integración 2026-12-30 (prevalece sobre el corte
+> 2026-12-29 conservado debajo como registro histórico).** `zankouria-linux` `main`
+> `e81a1204c10a0c500b4505d226d17034164ff97f` y la rama local integrada
+> `next/physical-validation-integration` (Bluetooth Live, Firefox/Base, `AGENTS.md`
+> y lock final); `zankouria-packages` `main`
+> `35fcb1d1fb957dd1196ea45a163f58e02e43f601` (PR #36: Firefox/Base 16, catálogo
+> 261, snapshot de perfiles 135, L-14/SBOM+ucodes, Local LLM loopback, doctor/CLI,
+> `AGENTS.md`) y `zankouria-branding` `main`
+> `a68412bae52b511acaac2afe493018ce8da1a3df` (PR #10, `AGENTS.md`); PRs Linux
+> #34–#40, packages #32–#36 y branding #10 fusionadas; 0 PRs abiertas.
+> `dependencies.lock` fija packages `35fcb1d1…` y branding `a68412ba…` (H-01
+> resuelta); el resync post-fusión está aplicado en este árbol. Snapshot Arch de
+> build: `arch-x86_64-2026-12-10-4eaab64d8457111e5bb1fad0d798d206453ef137d6ed548a4930b2c6398fb010`
+> (696 paquetes, closure 696/696). ISO experimental de referencia
+> `8890e14938c0807777c22fceb3feccd46e4072fa9aba457d5d16bf98fad23c05` (QEMU 4/4
+> PASS; validación física Live inicial con Bluetooth FAIL y Firefox ausente,
+> corregidos en la rama integrada; instalación/primer arranque físico pendientes);
+> ISO antigua `0c1f2724…` como rollback. **0.1 no está finalizada**; C-01 sigue
+> **NO-GO**; L-14 en seguimiento fail-closed y M-11 (firmware/microcódigo)
+> integrado en Base.
+
+`scripts/build-packages.sh` construye los diez paquetes propios (siete de `zankouria-packages` —incluido `hardware-probe`— y tres de `zankouria-branding`) con
 `mkarchroot` + `arch-nspawn` y `makepkg --syncdeps` ejecutado como usuario no
 root dentro de un contenedor Arch aislado, sin flags de omisión de integridad
 (`--skipinteg`, `--skippgpcheck`, `--skipchecksums`).
@@ -554,23 +575,22 @@ error temprano antes de crear la copia del chroot.
   conserva el preflight `command -v python3` como defensa en profundidad. En
   rolling los repos Arch siguen siendo rolling/red y el resultado se clasifica
   `NON-REPRODUCIBLE/experimental`. No se ha ejecutado un build e2e de snapshot D en este carril.
-- Estado actual (2026-12-29): `dependencies.lock` (H-01): baseline de `main` con packages
-  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (desactualizado frente a packages main
-  `deec668d19775bfd3280bd5792daf405415279e2`; H-01 abierta) y branding
-  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; la rama `next/lock-resync` fija packages
-  `deec668d…` (H-01 resuelta en esa rama, pendiente de publicar/fusionar). Si el árbol actual ya
-  contiene `deec668d…` en `dependencies.lock`, el resync está aplicado en ese árbol y
-  `5ea69455…` es solo el baseline previo de `main`. El conjunto esperado incluye
-  `zankouria-calamares` y `zankouria-calamares-config` además de los paquetes base, CLI,
-  perfiles y branding. Los registros de `de681ebb`/`c91df2d7` son históricos.
-- Bloqueo post-fusión (2026-12-29): `make build-packages` y `make build-iso` fallan cerrado
-  antes de Docker por INC-04-01 (packages main incorpora `hardware-probe` y el conjunto
-  esperado de linux main aún enumera los 9 paquetes previos). INC-04-02 (snapshot local sin
-  dependencias de Calamares), INC-04-03 (clave PGP upstream de Calamares ausente del keyring
-  fijado) e INC-04-04 (rolling con imagen stock sin `python3`) afectan también al flujo. No se
-  debilitó ningún gate para forzar el build; no se generó ISO nueva. La evidencia QEMU 4/4
-  existente pertenece al ciclo previo sobre una ISO experimental no pública, no es una
-  validación post-fusión, y la validación QEMU post-fusión no se ejecutó (BLOCKED).
+- Estado actual (2026-12-30): `dependencies.lock` (H-01 resuelta) fija packages
+  `35fcb1d1fb957dd1196ea45a163f58e02e43f601` y branding
+  `a68412bae52b511acaac2afe493018ce8da1a3df` en la rama integrada
+  `next/physical-validation-integration`; el conjunto esperado es de diez paquetes:
+  `zankouria-base`, `zankouria-wallpapers`, `zankouria-branding`, `zankouria-kde-theme`,
+  `zankouria-profiles`, `zankouria-cli`, `zankouria-keyring`, `zankouria-calamares`,
+  `zankouria-calamares-config` y `hardware-probe` (Calamares declara `options=('!debug')`).
+- Snapshot Arch de build:
+  `arch-x86_64-2026-12-10-4eaab64d8457111e5bb1fad0d798d206453ef137d6ed548a4930b2c6398fb010`
+  (696 paquetes; closure 696/696; manifest SHA-256 `e912ac02…`, checksums `7790af24…`).
+  Los bloqueos previos de composición, snapshot, PGP upstream y builder fijado están
+  resueltos en la rama integrada y verificados con pruebas de contrato. La ISO experimental
+  de referencia `8890e149…` tiene QEMU 4/4 PASS y la validación
+  física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama
+  integrada pendiente de reconstruir y revalidar la ISO. Los registros de
+  `de681ebb`/`c91df2d7` son históricos.
 - La clave dev `out/zankouria-dev-key.gpg` (o `ZANKOURIA_DEV_KEY_FILE`) es
   material de desarrollo (`development-public-key-not-for-release`); no se
   copian claves privadas ni se firman paquetes.

@@ -9,9 +9,12 @@ fail-closed de ausencia de cadena de producción.
 El builder de ISO sigue siendo **experimental y no-release**: no es un build
 reproducible, no firma la ISO y no se declara como frontera de seguridad de
 producción. El contenedor sigue siendo rootful con `CAP_SYS_ADMIN` en la TCB.
-En el ciclo post-fusión el build oficial queda además bloqueado fail-closed
-antes de Docker por INC-04-01 (`hardware-probe` frente al conjunto esperado) e
-INC-04-02..04; no se generó ISO nueva ni se ejecutó QEMU post-fusión.
+Los bloqueos previos de composición (10 paquetes con `hardware-probe`), snapshot, PGP
+upstream y builder fijado quedaron resueltos en la integración 2026-12-30; el snapshot Arch
+de build `arch-x86_64-2026-12-10-4eaab64d8457111e5bb1fad0d798d206453ef137d6ed548a4930b2c6398fb010`
+(696 paquetes) pasa closure 696/696. La ISO experimental de referencia `8890e149…` tiene QEMU
+4/4 PASS; la validación física Live inicial reportó Bluetooth FAIL y Firefox ausente,
+corregidos en la rama integrada pendiente de rebuild/revalidación.
 
 ## Estado inicial (base 0a42c840)
 
@@ -352,9 +355,11 @@ python3 -m unittest discover -s tests/static -p 'test_*.py' -v
 
 El E2E fixture por proxy usado para validar este hardening fue una prueba de
 aislamiento/red con un perfil temporal BIOS/syslinux y un contenedor efímero;
-no fue un build de producto ni generó ISO de producción. En el ciclo
-post-fusión el build oficial quedó bloqueado fail-closed antes de Docker
-(INC-04-01..04), sin ISO nueva ni QEMU post-fusión (BLOCKED).
+no fue un build de producto ni generó ISO de producción. La integración 2026-12-30
+desbloquea el build (snapshot 696, PGP pinneado, builder fijado y source cache); la ISO
+experimental de referencia `8890e149…` (no release, sin firma) tiene QEMU 4/4 y la
+validación física Live inicial con Bluetooth FAIL/Firefox ausente corregidos en rama
+integrada pendiente de rebuild. C-01 sigue NO-GO y 0.1 no está finalizada.
 
 ## Recomendación futura
 

@@ -8,10 +8,12 @@ paquetes `zankouria-calamares` 3.4.3-1 con `provides=('calamares')` y
 [LIVE_ISO.md](LIVE_ISO.md) para la ruta Calamares. Ambas rutas están completas
 como integración experimental; la evidencia QEMU experimental 4/4 del ciclo previo
 cubre escenarios BIOS/UEFI (Archinstall 4.5 y Calamares 3.4.3: instalación, primer
-arranque, SDDM/KDE, Welcome y CLI) sobre una ISO experimental no pública. En el ciclo
-post-fusión no se generó ISO nueva (build bloqueado fail-closed INC-04-01..04) y la
-validación QEMU post-fusión no se ejecutó (BLOCKED). Ninguna ruta se declara release ni
-0.1 finalizada; el release 0.1 es NO-GO por C-01 (sin cadena de confianza de producción).
+arranque, SDDM/KDE, Welcome y CLI) sobre una ISO experimental no pública (ISO de referencia `8890e149…`). La validación
+física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama
+integrada (Firefox en presets y asociaciones por defecto, `bluetooth.service` habilitado
+y diagnóstico de solo lectura), pendiente de reconstruir y revalidar la ISO. Ninguna ruta se
+declara release ni 0.1 finalizada; el release 0.1 es NO-GO por C-01 (sin cadena de
+confianza de producción).
 
 > Estado: presets, plantillas, validador y script post-install versionados y
 > validados estáticamente; el script post-install se prueba con raíces
@@ -21,9 +23,10 @@ validación QEMU post-fusión no se ejecutó (BLOCKED). Ninguna ruta se declara 
 > experimental no pública) con la plantilla corregida `flags: ["esp", "boot"]`;
 > con la plantilla UEFI original (solo `boot`) la instalación había fallado en
 > systemd-boot con `Could not detect EFI system partition`. La evidencia QEMU es
-> experimental y no sustituye hardware físico ni release firmada. La validación QEMU
-> post-fusión no se ejecutó (BLOCKED). No se declara 0.1 instalable ni finalizada por
-> este documento; release 0.1 NO-GO por C-01.
+> experimental y no sustituye hardware físico ni release firmada. La validación física Live
+> inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada pendiente
+> de rebuild/revalidación. No se declara 0.1 instalable ni finalizada por este documento;
+> release 0.1 NO-GO por C-01.
 
 ## Requisitos y alcance
 
@@ -94,8 +97,8 @@ Elige el preset según el firmware:
 | BIOS | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json` | GRUB (flag `boot` en la raíz) |
 
 Variantes mínimas sin escritorio (solo base + `zankouria-base` +
-`zankouria-cli` + `zankouria-profiles`): `zankouria-minimal-uefi.json` y
-`zankouria-minimal-bios.json`.
+`zankouria-cli` + `zankouria-profiles` + `firefox`): `zankouria-minimal-uefi.json`
+y `zankouria-minimal-bios.json`.
 
 ```bash
 # UEFI
@@ -145,14 +148,23 @@ El preset fija:
 - `swap`: zram con `zstd`; `pacman_config`: color y 5 descargas paralelas.
 - `packages`: `zankouria-base`, `zankouria-cli`, `zankouria-profiles`,
   `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`,
-  `plasma-nm`, `bluedevil` (en KDE). En mínimo solo `zankouria-base`,
-  `zankouria-cli`, `zankouria-profiles`.
+  `firefox`, `plasma-nm`, `bluedevil` (en KDE). En mínimo solo
+  `zankouria-base`, `zankouria-cli`, `zankouria-profiles` y `firefox`.
 - `custom_commands`: un único script post-install versionado
   (`post-install/apply-system-config.py`) que se ejecuta en el chroot destino:
-  sanea `/etc/pacman.conf`, escribe `/etc/zankouria/profile-selection.json`
-  (vacío), el aviso legado `/etc/zankouria/perfiles-pendientes.txt` y
-  `/etc/zankouria/repo-status.txt`. No instala perfiles, no ejecuta pacman, no
-  descarga nada.
+  sanea `/etc/pacman.conf`, deduplica `/etc/pacman.d/mirrorlist`, verifica
+  `firefox` y `firefox.desktop`, escribe las asociaciones de navegador
+  predeterminado HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`,
+  `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y los
+  `/home/*/.config/mimeapps.list` existentes, escribe
+  `/etc/zankouria/profile-selection.json` (vacío), el aviso legado
+  `/etc/zankouria/perfiles-pendientes.txt` y `/etc/zankouria/repo-status.txt`.
+  No instala perfiles, no ejecuta pacman, no descarga nada.
+- **Navegador predeterminado:** `/usr/share/applications/firefox.desktop`
+  queda en el menú KDE y `firefox.desktop` es el valor por defecto para
+  `text/html`, `application/xhtml+xml`, `x-scheme-handler/http` y
+  `x-scheme-handler/https`; `BrowserApplication=firefox.desktop` en
+  `/etc/xdg/kdeglobals` cubre el escritorio KDE.
 
 `zankouria-keyring` no se incluye: es un paquete solo de desarrollo, con
 `sha256sums=('SKIP')`, y la clave dev no está versionada en Git.
@@ -226,9 +238,9 @@ particionado real en las pruebas de este repositorio; las pruebas validan la
 geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor); la
 validación QEMU experimental del ciclo previo probó en UEFI un fixture con
 `flags: ["esp", "boot"]` y cubrió 4/4 escenarios BIOS/UEFI Archinstall/Calamares
-sobre ISO experimental no pública. En el ciclo post-fusión no se generó ISO nueva
-(INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED); no se
-declara 0.1 instalable/finalizada ni release.
+sobre ISO experimental no pública (ISO de referencia `8890e149…`, QEMU 4/4 PASS). La
+validación física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la
+rama integrada pendiente de rebuild; no se declara 0.1 instalable/finalizada ni release.
 
 ## 5. Primer arranque y repositorio del sistema instalado
 
@@ -292,8 +304,9 @@ Limitaciones conocidas actualmente:
   funcional completa en hardware físico ni release de producción, y la matriz de
   equivalencia documenta diferencias justificadas (bootloader/apps/upstream) sin
   declarar paridad total.
-- En el ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed
-  INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED).
+- La ISO experimental de referencia `8890e149…` tiene QEMU 4/4 PASS; la validación física
+  Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada
+  pendiente de rebuild/revalidación física completa (instalación/primer arranque pendientes).
 - La ruta gráfica alternativa Calamares está integrada como experimental; no se
   declara release ni equivalente formal sin revisión de la matriz QEMU.
 - La ISO histórica (`0c1f2724…`) es experimental y no se publica ni se firma como

@@ -66,6 +66,7 @@ La tabla completa de tokens y ratios se mantiene en la fuente única
 | HiDPI y multimonitor | No probado |
 
 La evidencia visual del tema corresponde a la ISO histórica experimental y a la sesión live
-validada en QEMU/T480s; SDDM sin captura, HiDPI/multimonitor no probados y el ciclo post-fusión
-no generó ISO nueva ni ejecutó QEMU (BLOCKED). No se declara verificación completa del tema en
-otro hardware.
+validada en QEMU/T480s; SDDM sin captura, HiDPI/multimonitor no probados. La ISO experimental
+de referencia `8890e149…` tiene QEMU 4/4 y la validación física Live inicial reportó Bluetooth
+FAIL y Firefox ausente, corregidos en la rama integrada pendiente de rebuild/revalidación. No
+se declara verificación completa del tema en otro hardware ni release 0.1 (C-01 NO-GO).

@@ -51,12 +51,13 @@ usermod -d /home/zankouria -s /bin/bash -G video,render,audio,storage zankouria
 usermod -p '!' zankouria
 gpasswd -d zankouria wheel >/dev/null 2>&1 || true
 
-# --- Servicios live: solo NetworkManager y SDDM; sin root serial/SSH/dev ---
+# --- Servicios live: NetworkManager, Bluetooth y SDDM; sin root serial/SSH/dev ---
+# Bluetooth es funcionalidad local de escritorio (BlueZ/Bluedevil vía D-Bus);
+# no abre SSH, consola, root ni red adicional. Se mantiene habilitado.
 rm -f /etc/systemd/system/multi-user.target.wants/sshd.service \
       /etc/systemd/system/multi-user.target.wants/iwd.service \
       /etc/systemd/system/multi-user.target.wants/systemd-networkd.service \
       /etc/systemd/system/multi-user.target.wants/ModemManager.service \
-      /etc/systemd/system/multi-user.target.wants/bluetooth.service \
       /etc/systemd/system/multi-user.target.wants/pacman-init.service \
       /etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service \
       /etc/systemd/system/sockets.target.wants/systemd-networkd.socket \
@@ -78,7 +79,7 @@ ln -sfn /dev/null /etc/systemd/system/sshd.service
 ln -sfn /dev/null /etc/systemd/system/sshd.socket
 ln -sfn /dev/null /etc/systemd/system/getty@tty1.service
 ln -sfn /dev/null /etc/systemd/system/serial-getty@ttyS0.service
-systemctl disable sshd.service bluetooth.service iwd.service \
+systemctl disable sshd.service iwd.service \
     systemd-networkd.service ModemManager.service \
     pacman-init.service >/dev/null 2>&1 || true
 rm -f /root/.automated_script.sh /root/.zlogin
@@ -117,6 +118,7 @@ chown -R zankouria:zankouria /home/zankouria
 chmod 0700 /home/zankouria
 
 systemctl enable NetworkManager.service
+systemctl enable bluetooth.service
 systemctl enable sddm.service
 systemctl set-default graphical.target
 

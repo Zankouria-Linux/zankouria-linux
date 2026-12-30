@@ -146,7 +146,7 @@ def evaluate_with_real_cli_repo(conf_path: Path) -> dict:
     except json.JSONDecodeError as exc:
         raise AssertionError(f"salida no JSON del evaluador CLI: {proc.stdout!r}") from exc
 
-REQUIRED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles")
+REQUIRED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles", "firefox")
 
 
 def load_validator():
@@ -188,6 +188,12 @@ def make_target_root(base: Path, *, pacman_conf: str = LIVE_PACMAN_CONF,
         (local_db / f"{package}-0.1.0-1").mkdir()
     for entry in extra_local_entries:
         (local_db / entry).mkdir()
+    desktop = root / "usr/share/applications/firefox.desktop"
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    desktop.write_text(
+        "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\n",
+        encoding="utf-8",
+    )
     if dev_key:
         key = root / "usr/share/zankouria/keys/zankouria-dev.gpg"
         key.parent.mkdir(parents=True, exist_ok=True)
@@ -316,6 +322,7 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "zankouria-branding",
             "zankouria-wallpapers",
             "zankouria-kde-theme",
+            "firefox",
             "plasma-nm",
             "bluedevil",
             "dolphin",
@@ -323,7 +330,7 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "konsole",
             "ark",
         }
-        expected_minimal = {"zankouria-base", "zankouria-cli", "zankouria-profiles"}
+        expected_minimal = {"zankouria-base", "zankouria-cli", "zankouria-profiles", "firefox"}
         for flow in ("uefi", "bios"):
             kde = read_json(PRESETS / f"zankouria-base-kde-{flow}.json")
             minimal = read_json(PRESETS / f"zankouria-minimal-{flow}.json")
@@ -496,6 +503,10 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "bluez-utils",
             "wpa_supplicant",
             "iwd",
+            "firefox",
+            "firefox.desktop",
+            "mimeapps.list",
+            "BrowserApplication=firefox.desktop",
             "zankouria-profiles",
             "/usr/share/zankouria/archinstall/",
             "/usr/share/zankouria/profiles/",
@@ -606,6 +617,11 @@ class ArchinstallNegativeTests(unittest.TestCase):
         for app in ("dolphin", "kate", "konsole", "ark"):
             bad = copy.deepcopy(self.kde)
             bad["packages"].remove(app)
+            with self.assertRaises(V.ValidationError):
+                V.validate_preset(bad)
+        for preset in (self.kde, self.minimal):
+            bad = copy.deepcopy(preset)
+            bad["packages"].remove("firefox")
             with self.assertRaises(V.ValidationError):
                 V.validate_preset(bad)
 
@@ -901,6 +917,54 @@ class PostInstallScriptTests(unittest.TestCase):
             self.assertIn("No hay repositorio Zankouria de produccion configurado (ZK-030/ZK-031)", repo_status)
             self.assertIn("repositorio firmado oficial", repo_status)
             self.assertIn("No se usan claves dev", repo_status)
+            mimeapps = (
+                "[Default Applications]\n"
+                "text/html=firefox.desktop\n"
+                "application/xhtml+xml=firefox.desktop\n"
+                "x-scheme-handler/http=firefox.desktop\n"
+                "x-scheme-handler/https=firefox.desktop\n"
+            )
+            for rel in ("etc/xdg/mimeapps.list", "etc/skel/.config/mimeapps.list"):
+                self.assertEqual((root / rel).read_text(encoding="utf-8"), mimeapps, rel)
+                self.assertEqual(stat.S_IMODE((root / rel).stat().st_mode), 0o644)
+            self.assertEqual(
+                (root / "etc/xdg/kdeglobals").read_text(encoding="utf-8"),
+                "[General]\nBrowserApplication=firefox.desktop\n",
+            )
+
+    def test_apply_merges_existing_user_mimeapps_and_creates_missing_home(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            alice = root / "home/alice/.config"
+            alice.mkdir(parents=True)
+            existing = alice / "mimeapps.list"
+            existing.write_text(
+                "[Default Applications]\ntext/plain=org.kde.kwrite.desktop\n"
+                "x-scheme-handler/http=other.desktop\n\n[Added Associations]\n"
+                "text/html=other.desktop;\n",
+                encoding="utf-8",
+            )
+            (root / "home/bob").mkdir()
+            result = run_post_install(root, self.script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            merged = existing.read_text(encoding="utf-8")
+            for entry in ("text/html", "application/xhtml+xml", "x-scheme-handler/http", "x-scheme-handler/https"):
+                self.assertIn(f"{entry}=firefox.desktop", merged)
+            self.assertIn("text/plain=org.kde.kwrite.desktop", merged)
+            self.assertIn("[Added Associations]\ntext/html=other.desktop;", merged)
+            self.assertNotIn("x-scheme-handler/http=other.desktop", merged)
+            bob = root / "home/bob/.config/mimeapps.list"
+            self.assertIn("x-scheme-handler/https=firefox.desktop", bob.read_text(encoding="utf-8"))
+            # El home existente de alice no recibe sobrescritura de otras claves.
+            second = run_post_install(root, self.script)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(existing.read_text(encoding="utf-8"), merged)
+
+    def test_missing_firefox_desktop_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            (root / "usr/share/applications/firefox.desktop").unlink()
+            self.assert_fails_closed(root, "FIREFOX_DESKTOP_MISSING")
 
     def test_presets_do_not_inject_mirror_config_that_duplicates_live_mirrorlist(self) -> None:
         for path in sorted(PRESETS.glob("*.json")):
@@ -1003,11 +1067,13 @@ class PostInstallScriptTests(unittest.TestCase):
             self.assertEqual(first.returncode, 0, first.stderr)
             pacman_first = (root / "etc/pacman.conf").read_bytes()
             selection_first = (root / "etc/zankouria/profile-selection.json").read_bytes()
+            browser_first = (root / "etc/xdg/mimeapps.list").read_bytes()
             second = run_post_install(root, self.script, "--created-at", "2026-12-17T00:00:00Z")
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertIn("OK: pacman destino saneado (sin cambios)", second.stdout)
             self.assertEqual((root / "etc/pacman.conf").read_bytes(), pacman_first)
             self.assertEqual((root / "etc/zankouria/profile-selection.json").read_bytes(), selection_first)
+            self.assertEqual((root / "etc/xdg/mimeapps.list").read_bytes(), browser_first)
 
     def test_apply_on_clean_config_is_noop_for_pacman(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

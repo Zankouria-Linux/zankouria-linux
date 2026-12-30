@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Comprueba de forma cerrada que un snapshot experimental contiene la clausura
-de dependencias runtime/build de los paquetes Zankouria actuales y las
-herramientas del builder.
+de dependencias runtime/build de los paquetes Zankouria actuales, las
+herramientas del builder y Firefox como navegador predeterminado Base.
 
 Lee el manifiesto y las DBs core/extra del snapshot, resuelve dependecias de
-los PKGBUILD (depends/makedepends/checkdepends; no optdepends) contra las DBs
-y exige que cada paquete de la clausura este declarado en el manifiesto con
+los PKGBUILD (depends/makedepends/checkdepends; no optdepends) y el cierre de
+Firefox contra las DBs y exige que cada paquete de la clausura este declarado en el manifiesto con
 fichero y firma coherentes con la DB. No usa red, no ejecuta gpg y no escribe
 en el snapshot. No sustituye a verify-arch-snapshot (hashes/firmas/DBs): es un
 check de completitud complementario y experimental, no un gate de release.
@@ -36,6 +36,7 @@ FIXED_BUILDER_ROOTS = (
     "python",
     "archlinux-keyring",
 )
+REQUIRED_RUNTIME_ROOTS = ("firefox",)
 REQUIRED_REPOS = ("core", "extra")
 SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9@._+-]+$")
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9@._+:-]+$")
@@ -376,7 +377,7 @@ def check_snapshot(
 
     local_names, local_provides, roots, pkgbuilds = collect_local_packages(packages_dir, branding_dir)
     del local_names
-    roots = {root for root in roots if root not in local_provides}
+    roots = (set(roots) | set(REQUIRED_RUNTIME_ROOTS)) - set(local_provides)
     closure, unresolved = compute_closure(roots, records, provides)
     declared = manifest_packages(manifest)
 
@@ -447,6 +448,7 @@ def check_snapshot(
         "snapshot_dir": str(snapshot),
         "pkgbuilds_checked": pkgbuilds,
         "fixed_roots": list(FIXED_BUILDER_ROOTS),
+        "required_runtime_roots": list(REQUIRED_RUNTIME_ROOTS),
         "roots_count": len(roots),
         "closure_count": len(closure),
         "snapshot_package_count": len(declared),

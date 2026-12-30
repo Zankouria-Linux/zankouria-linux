@@ -34,9 +34,10 @@ Referencia técnica de la integración versionada en
   detectaba y fallaba systemd-boot con `Could not detect EFI system
   partition`. Corregido a `flags: ["esp", "boot"]`; la evidencia QEMU
   experimental 4/4 del ciclo previo (ISO no pública) cubrió UEFI y BIOS con
-  Archinstall 4.5 y Calamares 3.4.3. En el ciclo post-fusión no se generó ISO
-  nueva (build bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU
-  (BLOCKED). No se declara 0.1 finalizada ni release (0.1 NO-GO por C-01).
+  Archinstall 4.5 y Calamares 3.4.3 sobre la ISO experimental de referencia `8890e149…`.
+  La validación física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en
+  la rama integrada (Firefox en los cuatro presets y asociaciones por defecto) pendiente de
+  rebuild/revalidación. No se declara 0.1 finalizada ni release (0.1 NO-GO por C-01).
 
 ## Auditoría del estado inicial (main `0fe7f4f9`)
 
@@ -48,7 +49,7 @@ Lo que existía en main antes de esta integración:
 | ISO live | `archinstall` estaba en `iso/profile/packages.x86_64`; los presets no se copiaban aún a la ISO; `/etc/pacman.conf` live apuntaba a `[zankouria] file:///opt/zankouria/repo/$arch` con clave dev |
 | Perfiles | `profiles/` v1.0 en `zankouria-packages`; el paquete `zankouria-profiles` instala catálogo en `/usr/share/zankouria/profiles/` |
 | Base/hardware | `zankouria-base` sin dependencias hardware en el main inicial; la integración actual añade `networkmanager`, `wpa_supplicant`, `bluez`, `bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware` y helpers de microcódigo |
-| Instalación real | Sin evidencia end-to-end en el estado inicial; la evidencia QEMU 4/4 BIOS/UEFI experimental del ciclo previo (ISO no pública) cubrió instalación y primer arranque; el ciclo post-fusión no ejecutó QEMU (BLOCKED) |
+| Instalación real | Sin evidencia end-to-end en el estado inicial; la evidencia QEMU 4/4 BIOS/UEFI experimental (ISO no pública `8890e149…`) cubrió instalación y primer arranque; la validación física Live inicial detectó Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada pendiente de rebuild/revalidación |
 | Calamares | Ruta legada retirada; la ruta gráfica alternativa se integra con `zankouria-calamares` 3.4.3-1 (`provides=('calamares')`) y `zankouria-calamares-config` |
 
 ## Formato real de Archinstall 4.5
@@ -102,7 +103,7 @@ installer/archinstall/
 ├── validate.py                          # validador estático (stdlib; sin discos)
 ├── credentials.example.json             # plantilla --creds con placeholders
 ├── post-install/
-│   └── apply-system-config.py           # script embebido en custom_commands
+│   └── apply-system-config.py           # script embebido en custom_commands (pacman/mirrorlist, perfiles y Firefox predeterminado)
 ├── presets/
 │   ├── zankouria-base-kde-uefi.json     # UEFI systemd-boot + KDE + hardware + perfiles
 │   ├── zankouria-base-kde-bios.json     # BIOS GRUB + KDE + hardware + perfiles
@@ -133,17 +134,20 @@ usuario/contraseña se eligen en la TUI con confirmación. La base KDE instala:
 | Audio/fuentes | `audio_config: pipewire` (PipeWire/WirePlumber), `fonts_config: noto-fonts`, `ttf-dejavu` |
 | Red | `network_config.type = "nm"`: `networkmanager` + `wpa_supplicant` (+ `network-manager-applet` por perfil Desktop); el preset añade `plasma-nm`. Sin `iwd` ni doble backend |
 | Bluetooth | `bluetooth_config.enabled = true`: `bluez` + `bluez-utils`; el preset añade `bluedevil` |
+| Navegador | `firefox` (`extra`, `MPL-2.0`, FOSS) en los cuatro presets; `apply-system-config.py` verifica `firefox.desktop` y escribe asociaciones HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y homes existentes |
 | Servicios | `services: ["NetworkManager.service", "bluetooth.service"]` (enable en destino; sin `iwd.service`, `wpa_supplicant.service`, `NetworkManager-wait-online.service` ni servicios conflictivos) |
 | Zankouria | `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
 | GPU | `gfx_driver: "All open-source"` (Mesa/Vulkan/Xorg FOSS); sin driver NVIDIA propietario/CUDA/ROCm automático |
 | Swap | zram `zstd`; `pacman_config`: color + 5 descargas paralelas |
 
 El preset mínimo instala `zankouria-base`, `zankouria-cli`,
-`zankouria-profiles`, PipeWire, red/Bluetooth y los servicios anteriores, sin
-`profile_config` de escritorio ni greeter. `zankouria-base` declara las
-dependencias hardware base (`networkmanager`, `wpa_supplicant`, `bluez`,
-`bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware`); el instalador no
-añade paquetes de perfiles especializados.
+`zankouria-profiles`, `firefox`, PipeWire, red/Bluetooth y los servicios
+anteriores, sin `profile_config` de escritorio ni greeter. `zankouria-base`
+declara las dependencias hardware base (`networkmanager`, `wpa_supplicant`,
+`bluez`, `bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware`); Firefox se
+instala por declaración explícita del preset/Base (`firefox` no se duplica en
+`zankouria-base`) y el post-install configura las asociaciones de navegador
+predeterminado. El instalador no añade paquetes de perfiles especializados.
 
 **No se instala automáticamente** Development, AI/ML, Data Engineering, Local
 LLM, Gaming, add-ons GPU compute (`amd-gpu-compute`, `nvidia-gpu-compute`,
@@ -335,11 +339,11 @@ hosted-safe; se ejecutan con `make test-ci` y `make test`):
 Limitaciones de esta validación: en esta rama las pruebas son estáticas/simuladas
 con fixtures y parser real en contenedor; no se ejecutó `archinstall --dry-run`
 ni particionado destructivo real desde el host. La evidencia QEMU experimental 4/4
-(BIOS/UEFI con Archinstall 4.5 y Calamares 3.4.3) pertenece al ciclo previo sobre
-una ISO experimental no pública; en el ciclo post-fusión no se generó ISO nueva
-(build bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU (BLOCKED). No
-sustituye hardware físico ni release firmada, y el release 0.1 sigue NO-GO por
-C-01. No se declara 0.1 instalable ni finalizada.
+(BIOS/UEFI con Archinstall 4.5 y Calamares 3.4.3) corresponde a la ISO experimental de
+referencia `8890e149…`; la validación física Live inicial reportó Bluetooth FAIL y Firefox
+ausente, corregidos en la rama integrada pendiente de rebuild/revalidación. No sustituye
+hardware físico ni release firmada, y el release 0.1 sigue NO-GO por C-01. No se declara
+0.1 instalable ni finalizada.
 
 ## Dependencias y riesgos
 
@@ -350,27 +354,28 @@ C-01. No se declara 0.1 instalable ni finalizada.
 | `zankouria-profiles` y `zankouria-cli` | `zankouria-profiles` debe estar en el repo live; CLI/Welcome consumen `/usr/share/zankouria/profiles/`, `/etc/zankouria/profile-selection.json`, `/var/lib/zankouria/profiles/state.json` y verificación real pacman |
 | Calamares | Ruta gráfica alternativa con selección `source: "calamares"` en `profile-selection.json`; `zankouria-calamares` 3.4.3-1 (`provides=('calamares')`) + `zankouria-calamares-config`; no declarar equivalencia ni Calamares listo sin QEMU |
 | Hardening live | `sudoers` NOPASSWD por binario y argumentos exactos; launcher y preset deben coincidir con la regla. Live sin autologin root cambia el arranque de pruebas QEMU |
-| Validación QEMU | Evidencia experimental del ciclo previo: 4/4 BIOS/UEFI Archinstall 4.5/Calamares 3.4.3 en ISO no pública; ciclo post-fusión sin ISO nueva ni QEMU (BLOCKED); no sustituye hardware físico ni release firmada |
+| Validación QEMU | Evidencia experimental 4/4 BIOS/UEFI Archinstall 4.5/Calamares 3.4.3 en ISO no pública `8890e149…`; validación física Live inicial con Bluetooth FAIL y Firefox ausente corregidos en rama integrada pendiente de rebuild; no sustituye hardware físico ni release firmada |
 | Archinstall upstream | Fijado 4.5; cambios de esquema futuros exigen revisar validador/presets y pruebas reales |
 | Repo producción ZK-030/ZK-031 | Ausente; el destino queda solo con repos oficiales y `repo-status.txt`; no inventar URL/clave |
 
 Riesgos principales: instalar sin red/mirror local fallará en paquetes Arch;
 usar plantillas de disco sin revisar `/dev/CHANGE_ME` borra un disco; el
 launcher del live puede fallar si sudoers/args no coinciden; la evidencia QEMU
-4/4 del ciclo previo es experimental (ISO no pública) y no cubre hardware físico
-ni una equivalencia formal total entre instaladores; no hay validación QEMU
-post-fusión (BLOCKED por ausencia de ISO nueva, INC-04-01..04); no hay repo
-Zankouria de producción para instalar perfiles que requieran paquetes Zankouria
-nuevos ni cadena de firma de release (C-01).
+4/4 es experimental (ISO no pública `8890e149…`) y no cubre hardware físico ni una
+equivalencia formal total entre instaladores; la validación física Live inicial reportó
+Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada pendiente de rebuild y
+revalidación; no hay repo Zankouria de producción para instalar perfiles que requieran
+paquetes Zankouria nuevos ni cadena de firma de release (C-01).
 
 ## Recomendación
 
 Mantener Archinstall 4.5 como ruta de referencia y avanzada y Calamares 3.4.3
-como ruta gráfica experimental. La evidencia QEMU experimental 4/4 del ciclo
-previo cubre instalación BIOS/UEFI, primer arranque, KDE/SDDM/Welcome/CLI y
-catálogo sobre ISO no pública; las PRs #22–#33 están fusionadas (0 abiertas),
-pero antes de declarar instalable 0.1 faltan resolver INC-04-01..04 para generar
-una ISO post-fusión y ejecutar QEMU post-fusión, publicar el resync del lock
-(H-01), validación funcional en hardware físico, residuales M-04/M-11/L-14,
-cadena de confianza de producción (ZK-030/ZK-031/ZK-032/ZK-034) y release
-firmada. El release 0.1 es NO-GO por C-01 y no se declara 0.1 finalizada.
+como ruta gráfica experimental. La evidencia QEMU experimental 4/4 cubre instalación
+BIOS/UEFI, primer arranque, KDE/SDDM/Welcome/CLI y catálogo sobre ISO no pública
+`8890e149…`; las PRs Linux #34–#40, packages #32–#36 y branding #10 están fusionadas
+(0 abiertas). Antes de declarar instalable 0.1 faltan reconstruir la ISO con la rama
+integrada (Bluetooth Live, Firefox/Base, lock final `35fcb1d1…`/`a68412ba…`), revalidar
+QEMU y completar pruebas físicas (instalación/primer arranque pendientes), cerrar L-14 y
+residuales documentales, cadena de confianza de producción
+(ZK-030/ZK-031/ZK-032/ZK-034) y release firmada. El release 0.1 es NO-GO por C-01 y no se
+declara 0.1 finalizada.

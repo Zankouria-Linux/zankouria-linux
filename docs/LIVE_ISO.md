@@ -11,28 +11,29 @@ integrados como rutas experimentales y ninguno declarado como único:
 Ningún instalador se inicia automáticamente al arrancar o iniciar sesión:
 solo se ejecutan tras abrir su launcher de forma explícita. Ambos están
 orientados a producir la misma instalación Base Zankouria (KDE Plasma, SDDM,
-NetworkManager/plasma-nm, Bluetooth, firmware/microcódigo según hardware,
+NetworkManager/plasma-nm, Bluetooth, Firefox como navegador predeterminado con
+asociaciones HTTP/HTTPS/text/html, firmware/microcódigo según hardware,
 `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, branding y tema). La
-evidencia QEMU experimental 4/4 del ciclo previo (BIOS/UEFI con ambos instaladores:
-instalación, primer arranque, SDDM/KDE, Welcome y CLI) corresponde a una ISO
-experimental no pública, no a una validación post-fusión; la matriz documenta
-diferencias justificadas sin declarar paridad total. En el ciclo post-fusión no se
-generó ISO nueva (build bloqueado fail-closed INC-04-01..04) y la validación QEMU
-post-fusión no se ejecutó (BLOCKED). Los perfiles
+evidencia QEMU experimental 4/4 (BIOS/UEFI con ambos instaladores:
+instalación, primer arranque, SDDM/KDE, Welcome y CLI) sobre una ISO experimental no
+pública corresponde a la ISO de referencia `8890e14938c0807777c22fceb3feccd46e4072fa9aba457d5d16bf98fad23c05`;
+la matriz documenta diferencias justificadas sin declarar paridad total. La validación
+física Live inicial reportó Bluetooth FAIL y Firefox ausente; la rama integrada habilita
+`bluetooth.service`, añade el diagnóstico `zankouria-diagnose-bluetooth` y Firefox con
+asociaciones HTTP/HTTPS/text/html, pendiente de reconstruir y revalidar la ISO. Los perfiles
 especializados (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU)
 no se instalan en la base; se consultan y planifican después en el sistema
 instalado con `zankouria profile list/show/check/plan/install/installed` (alias
 temporal `zankouria profile apply <id>`). `zankouria welcome` muestra la
 bienvenida de primer inicio.
 
-Estado: integración completa y validada estáticamente, con evidencia QEMU
-experimental 4/4 del ciclo previo sobre una ISO no pública, no release. La ISO
+Estado: integración completa y validada estáticamente, con evidencia QEMU experimental
+4/4 sobre la ISO experimental de referencia `8890e149…` (no pública, no release). La ISO
 histórica conservada en `out/iso/zankouria-linux-0.1.0-x86_64.iso` (SHA-256
-`0c1f2724…`) es experimental y sirve como rollback histórico; no es una ISO
-post-fusión. En el ciclo post-fusión no se generó ISO nueva (build bloqueado
-fail-closed INC-04-01..04) y la validación QEMU post-fusión no se ejecutó
-(BLOCKED). No es una ISO de producción, no se firma como release ni declara
-reproducibilidad; 0.1 no está finalizada y el release 0.1 es NO-GO por C-01.
+`0c1f2724…`) es experimental y sirve como rollback histórico. La validación física Live
+inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada
+pendiente de rebuild/revalidación. No es una ISO de producción, no se firma como release
+ni declara reproducibilidad; 0.1 no está finalizada y el release 0.1 es NO-GO por C-01.
 La política de seguridad live está en [LIVE_SECURITY.md](LIVE_SECURITY.md).
 
 ## 1. Menú y launchers
@@ -100,6 +101,16 @@ perfiles especializados.
 - Hardware/firmware/microcódigo utilitario live: `linux-firmware`,
   `intel-ucode`, `amd-ucode`, `bluez`, `bluez-utils`, `bluedevil`,
   `plasma-nm`, `pciutils`, `usbutils`, `polkit-kde-agent`.
+- Navegador predeterminado: `firefox` (`extra`, `161.0.1-1`, `MPL-2.0`, FOSS;
+  dependencia de Base) con `firefox.desktop` en el menú KDE y asociaciones
+  `[Default Applications]` en `/etc/xdg/mimeapps.list` y
+  `/etc/skel/.config/mimeapps.list` para `text/html`, `application/xhtml+xml`,
+  `x-scheme-handler/http` y `x-scheme-handler/https`, más
+  `BrowserApplication=firefox.desktop` en `/etc/xdg/kdeglobals`. La ruta
+  Calamares hereda estos archivos por `unpackfs` y `finalize-target.sh` verifica
+  `firefox`, `firefox.desktop` y las asociaciones; Archinstall incluye
+  `firefox` en los cuatro presets y su post-install escribe/verifica las mismas
+  asociaciones en el destino (incluidos homes existentes).
 - Instaladores Zankouria: `archinstall`, `zankouria-calamares` (3.4.3-1;
   binario `/usr/bin/calamares`; provee `calamares`),
   `zankouria-calamares-config`.
@@ -126,9 +137,33 @@ sentinel `~/.local/state/zankouria/welcome-seen` tras cerrar la ventana real.
 El paquete también instala `/etc/xdg/plasma-welcomerc` para suprimir Plasma
 Welcome Center sin modificar `plasma-welcome`.
 
+`linux-firmware` es un meta paquete: resuelve los splits por fabricante
+(`linux-firmware-intel`, `-atheros`, `-broadcom`, `-realtek`, `-mediatek`,
+etc.) que aportan el firmware Bluetooth (`intel/ibt-*`, `rtl_bt/*`,
+`brcm/*.hcd`, `ar3k/*`, MediaTek). No se listan splits sueltos en
+`packages.x86_64`; el meta garantiza el set por defecto.
+
 No se incluyen `zankouria-keyring` (solo desarrollo), claves privadas,
 paquetes completos de perfiles AI/ML/Data/Local LLM/Gaming ni drivers GPU
 propietarios automáticos. La ISO no se presenta como imagen de release.
+
+### Bluetooth en live
+
+La ISO incluye `bluez`, `bluez-utils`, `bluedevil` y el firmware del meta
+`linux-firmware`. `customize_airootfs.sh` habilita `bluetooth.service` (sin
+enmascararlo ni deshabilitarlo): KDE Plasma usa `bluedevil` sobre el bus de
+sistema `org.bluez` y el alias `dbus-org.bluez.service`, sin root y sin abrir
+SSH, consola ni red. El servicio conserva
+`ConditionPathIsDirectory=/sys/class/bluetooth`; en QEMU sin adaptador puede
+quedar `inactive` aunque esté `enabled`, mientras que en hardware real el
+módulo `btusb` y el firmware se cargan al aparecer el adaptador. El sistema
+instalado habilita `bluetooth.service` mediante Archinstall/Calamares.
+
+Diagnóstico de solo lectura (sin root, sin modificar estado; redacta MAC y
+`Name`/`Alias`): `/usr/local/bin/zankouria-diagnose-bluetooth` (mismo script
+versionado en `scripts/diagnose-bluetooth.sh`). Recoge paquetes, servicio y
+D-Bus, módulos/sysfs, rfkill, `lspci`/`lsusb`, `bluetoothctl`, firmware y logs;
+no inicia servicios, no desbloquea rfkill ni empareja dispositivos.
 
 ## 4. Repositorio Zankouria en live y en el sistema instalado
 
@@ -174,11 +209,12 @@ Las pruebas de composición de la ISO están en
 make test-ci
 ```
 
-Comprueban lista de paquetes, ausencia de perfiles completos y secretos,
+Comprueban lista de paquetes (incluido `firefox` y asociaciones de navegador
+predeterminado HTTP/HTTPS/text/html), ausencia de perfiles completos y secretos,
 launchers sin autostart, ruta de presets Archinstall en build y AI rootfs,
 ausencia de la ruta Calamares legada, política de firmas y el saneo del
 `pacman.conf` instalado. La validación real de arranque/instalación en QEMU
-(BIOS/UEFI) corresponde a la fase end-to-end; la evidencia QEMU 4/4 existente es
-del ciclo previo sobre ISO experimental no pública, y la validación QEMU
-post-fusión no se ejecutó (BLOCKED por ausencia de ISO nueva, INC-04-01..04). No
-se declara instalación validada solo por estas pruebas estáticas.
+(BIOS/UEFI) corresponde a la fase end-to-end sobre la ISO de referencia `8890e149…`;
+la validación física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos
+en la rama integrada pendiente de rebuild/revalidación. No se declara instalación
+validada solo por estas pruebas estáticas.

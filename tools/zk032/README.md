@@ -36,7 +36,9 @@ parser/validador estricto `tools/snapshot-contract/validate_snapshot_report.py`.
 `verify-arch-snapshot` verifica integridad, firmas y que el manifiesto sea
 coherente con las DBs, pero no comprueba que el cierre seleccionado contenga
 todas las dependencias runtime/build de los paquetes Zankouria actuales.
-`check-snapshot-closure.py` cubre ese hueco de forma cerrada y sin red/gpg:
+`check-snapshot-closure.py` cubre ese hueco de forma cerrada y sin red/gpg
+(incluye la clausura de los PKGBUILD Zankouria y de `firefox` como navegador
+predeterminado Base):
 
 ```text
 tools/zk032/check-snapshot-closure.py \
@@ -54,7 +56,8 @@ proveedor ya incluido en la clausura; si no existe, primer proveedor en orden
 de DB; ignora paquetes locales `zankouria-*` y no usa `optdepends`) y exige
 que cada paquete de la clausura mas las herramientas del
 builder (`base`, `base-devel`, `devtools`, `dbus`, `namcap`, `btrfs-progs`,
-`libarchive`, `python`, `archlinux-keyring`) este declarado en el manifiesto
+`libarchive`, `python`, `archlinux-keyring`) y `firefox` (cierre runtime
+gtk3 incluido) este declarado en el manifiesto
 con fichero y `.sig` cuyo tamano/hash/`%PGPSIG%` coincidan con la DB. Falla con
 codigo 1 y reporte JSON si falta un paquete, una dependencia no resuelve, hay
 desajustes de manifiesto/ficheros o, con `--forbid-extra`, sobran paquetes.
