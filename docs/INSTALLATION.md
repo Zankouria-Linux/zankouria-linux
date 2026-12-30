@@ -94,8 +94,8 @@ Elige el preset según el firmware:
 | BIOS | `/usr/share/zankouria/archinstall/presets/zankouria-base-kde-bios.json` | GRUB (flag `boot` en la raíz) |
 
 Variantes mínimas sin escritorio (solo base + `zankouria-base` +
-`zankouria-cli` + `zankouria-profiles`): `zankouria-minimal-uefi.json` y
-`zankouria-minimal-bios.json`.
+`zankouria-cli` + `zankouria-profiles` + `firefox`): `zankouria-minimal-uefi.json`
+y `zankouria-minimal-bios.json`.
 
 ```bash
 # UEFI
@@ -145,14 +145,23 @@ El preset fija:
 - `swap`: zram con `zstd`; `pacman_config`: color y 5 descargas paralelas.
 - `packages`: `zankouria-base`, `zankouria-cli`, `zankouria-profiles`,
   `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme`,
-  `plasma-nm`, `bluedevil` (en KDE). En mínimo solo `zankouria-base`,
-  `zankouria-cli`, `zankouria-profiles`.
+  `firefox`, `plasma-nm`, `bluedevil` (en KDE). En mínimo solo
+  `zankouria-base`, `zankouria-cli`, `zankouria-profiles` y `firefox`.
 - `custom_commands`: un único script post-install versionado
   (`post-install/apply-system-config.py`) que se ejecuta en el chroot destino:
-  sanea `/etc/pacman.conf`, escribe `/etc/zankouria/profile-selection.json`
-  (vacío), el aviso legado `/etc/zankouria/perfiles-pendientes.txt` y
-  `/etc/zankouria/repo-status.txt`. No instala perfiles, no ejecuta pacman, no
-  descarga nada.
+  sanea `/etc/pacman.conf`, deduplica `/etc/pacman.d/mirrorlist`, verifica
+  `firefox` y `firefox.desktop`, escribe las asociaciones de navegador
+  predeterminado HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`,
+  `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y los
+  `/home/*/.config/mimeapps.list` existentes, escribe
+  `/etc/zankouria/profile-selection.json` (vacío), el aviso legado
+  `/etc/zankouria/perfiles-pendientes.txt` y `/etc/zankouria/repo-status.txt`.
+  No instala perfiles, no ejecuta pacman, no descarga nada.
+- **Navegador predeterminado:** `/usr/share/applications/firefox.desktop`
+  queda en el menú KDE y `firefox.desktop` es el valor por defecto para
+  `text/html`, `application/xhtml+xml`, `x-scheme-handler/http` y
+  `x-scheme-handler/https`; `BrowserApplication=firefox.desktop` en
+  `/etc/xdg/kdeglobals` cubre el escritorio KDE.
 
 `zankouria-keyring` no se incluye: es un paquete solo de desarrollo, con
 `sha256sums=('SKIP')`, y la clave dev no está versionada en Git.

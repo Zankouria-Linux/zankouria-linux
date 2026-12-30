@@ -139,8 +139,9 @@ ZANKOURIA_BASE_PACKAGES = {
     "zankouria-branding",
     "zankouria-wallpapers",
     "zankouria-kde-theme",
+    "firefox",
 }
-ZANKOURIA_MINIMAL_PACKAGES = {"zankouria-base", "zankouria-cli", "zankouria-profiles"}
+ZANKOURIA_MINIMAL_PACKAGES = {"zankouria-base", "zankouria-cli", "zankouria-profiles", "firefox"}
 KDE_APPLET_PACKAGES = {"plasma-nm", "bluedevil"}
 # Apps KDE base presentes en el live/Calamares para equivalencia de escritorio.
 KDE_DESKTOP_PACKAGES = {"dolphin", "kate", "konsole", "ark"}
@@ -722,7 +723,7 @@ def validate_preset(data: object, ctx: str = "preset") -> None:
         if "zankouria-keyring" in packages:
             _fail(f"{ctx}.packages", "zankouria-keyring es solo de desarrollo y no debe instalarse")
         if not ZANKOURIA_MINIMAL_PACKAGES <= set(packages):
-            _fail(f"{ctx}.packages", "faltan paquetes mínimos obligatorios de la base")
+            _fail(f"{ctx}.packages", "faltan paquetes mínimos obligatorios de la base (Zankouria + firefox)")
         profile = config.get("profile_config", {}).get("profile", {})
         if isinstance(profile, dict) and profile.get("main") == "Desktop":
             if not (KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES) <= set(packages):
@@ -844,7 +845,7 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
             if profile.get("greeter") != "sddm":
                 _fail(str(path), "preset KDE debe usar greeter sddm (tema Zankouria)")
             if not ZANKOURIA_BASE_PACKAGES <= set(data.get("packages", [])):
-                _fail(str(path), "preset KDE debe incluir los paquetes Zankouria base, perfiles y branding")
+                _fail(str(path), "preset KDE debe incluir los paquetes Zankouria base, perfiles, branding y firefox")
             if not (KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES) <= set(data.get("packages", [])):
                 _fail(str(path), "preset KDE debe incluir plasma-nm, bluedevil y apps KDE base (dolphin/kate/konsole/ark)")
             if set(data.get("packages", [])) - (ZANKOURIA_BASE_PACKAGES | KDE_APPLET_PACKAGES | KDE_DESKTOP_PACKAGES):
@@ -859,7 +860,7 @@ def validate_repository(presets_dir: Path = PRESETS_DIR, disk_dir: Path = DISK_L
             if "greeter" in profile:
                 _fail(str(path), "preset minimal no debe usar greeter")
             if set(data.get("packages", [])) != ZANKOURIA_MINIMAL_PACKAGES:
-                _fail(str(path), "preset minimal solo debe incluir zankouria-base, zankouria-cli y zankouria-profiles")
+                _fail(str(path), "preset minimal solo debe incluir zankouria-base, zankouria-cli, zankouria-profiles y firefox")
         if "additional-repositories" in data:
             _fail(str(path), "la base no debe habilitar multilib/testing; eso pertenece a perfiles explícitos")
         commands = data.get("custom_commands", [])

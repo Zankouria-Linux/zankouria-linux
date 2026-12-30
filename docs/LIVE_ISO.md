@@ -11,7 +11,8 @@ integrados como rutas experimentales y ninguno declarado como único:
 Ningún instalador se inicia automáticamente al arrancar o iniciar sesión:
 solo se ejecutan tras abrir su launcher de forma explícita. Ambos están
 orientados a producir la misma instalación Base Zankouria (KDE Plasma, SDDM,
-NetworkManager/plasma-nm, Bluetooth, firmware/microcódigo según hardware,
+NetworkManager/plasma-nm, Bluetooth, Firefox como navegador predeterminado con
+asociaciones HTTP/HTTPS/text/html, firmware/microcódigo según hardware,
 `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, branding y tema). La
 evidencia QEMU experimental 4/4 del ciclo previo (BIOS/UEFI con ambos instaladores:
 instalación, primer arranque, SDDM/KDE, Welcome y CLI) corresponde a una ISO
@@ -100,6 +101,16 @@ perfiles especializados.
 - Hardware/firmware/microcódigo utilitario live: `linux-firmware`,
   `intel-ucode`, `amd-ucode`, `bluez`, `bluez-utils`, `bluedevil`,
   `plasma-nm`, `pciutils`, `usbutils`, `polkit-kde-agent`.
+- Navegador predeterminado: `firefox` (`extra`, `161.0.1-1`, `MPL-2.0`, FOSS;
+  dependencia de Base) con `firefox.desktop` en el menú KDE y asociaciones
+  `[Default Applications]` en `/etc/xdg/mimeapps.list` y
+  `/etc/skel/.config/mimeapps.list` para `text/html`, `application/xhtml+xml`,
+  `x-scheme-handler/http` y `x-scheme-handler/https`, más
+  `BrowserApplication=firefox.desktop` en `/etc/xdg/kdeglobals`. La ruta
+  Calamares hereda estos archivos por `unpackfs` y `finalize-target.sh` verifica
+  `firefox`, `firefox.desktop` y las asociaciones; Archinstall incluye
+  `firefox` en los cuatro presets y su post-install escribe/verifica las mismas
+  asociaciones en el destino (incluidos homes existentes).
 - Instaladores Zankouria: `archinstall`, `zankouria-calamares` (3.4.3-1;
   binario `/usr/bin/calamares`; provee `calamares`),
   `zankouria-calamares-config`.
@@ -174,7 +185,8 @@ Las pruebas de composición de la ISO están en
 make test-ci
 ```
 
-Comprueban lista de paquetes, ausencia de perfiles completos y secretos,
+Comprueban lista de paquetes (incluido `firefox` y asociaciones de navegador
+predeterminado HTTP/HTTPS/text/html), ausencia de perfiles completos y secretos,
 launchers sin autostart, ruta de presets Archinstall en build y AI rootfs,
 ausencia de la ruta Calamares legada, política de firmas y el saneo del
 `pacman.conf` instalado. La validación real de arranque/instalación en QEMU

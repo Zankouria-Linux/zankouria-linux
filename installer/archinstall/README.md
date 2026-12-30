@@ -17,10 +17,10 @@ Archinstall con confirmación.
 
 | Ruta | Uso |
 |---|---|
-| `presets/zankouria-base-kde-uefi.json` | UEFI (`Systemd-boot`) + KDE Plasma + SDDM + branding + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
-| `presets/zankouria-base-kde-bios.json` | BIOS (`Grub`) + KDE Plasma + SDDM + branding + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
-| `presets/zankouria-minimal-uefi.json` | UEFI mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
-| `presets/zankouria-minimal-bios.json` | BIOS mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles`, sin escritorio |
+| `presets/zankouria-base-kde-uefi.json` | UEFI (`Systemd-boot`) + KDE Plasma + SDDM + branding + Firefox predeterminado + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
+| `presets/zankouria-base-kde-bios.json` | BIOS (`Grub`) + KDE Plasma + SDDM + branding + Firefox predeterminado + NetworkManager/`plasma-nm` + Bluetooth/`bluedevil` + `zankouria-profiles` |
+| `presets/zankouria-minimal-uefi.json` | UEFI mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles` + `firefox`, sin escritorio |
+| `presets/zankouria-minimal-bios.json` | BIOS mínimo: base + `zankouria-base` + `zankouria-cli` + `zankouria-profiles` + `firefox`, sin escritorio |
 | `disk-layouts/uefi-gpt-ext4.json` | Plantilla destructiva UEFI GPT (ESP 1 GiB con flags `["esp", "boot"]` + raíz ext4 30 GiB), dispositivo `/dev/CHANGE_ME` |
 | `disk-layouts/bios-mbr-ext4.json` | Plantilla destructiva BIOS MBR (raíz ext4 30 GiB con flag `boot`), dispositivo `/dev/CHANGE_ME` |
 | `credentials.example.json` | Plantilla `--creds` con placeholders (sin contraseñas ni hashes reales) |
@@ -75,6 +75,11 @@ El instalador solo deja `/etc/zankouria/profile-selection.json` con
   rechaza repos no permitidos/claves dev y deja `/etc/zankouria/repo-status.txt`.
   Los paquetes Zankouria instalados desde el repo local live permanecen
   instalados; no se inventa URL de repo producción (ZK-030 pendiente).
+- **Firefox predeterminado**: los cuatro presets instalan `firefox` (`MPL-2.0`,
+  FOSS); el post-install verifica `firefox.desktop` y escribe las asociaciones
+  HTTP/HTTPS/text/html con `firefox.desktop` en `/etc/xdg/mimeapps.list`,
+  `/etc/skel/.config/mimeapps.list` y `/etc/xdg/kdeglobals`, además de fusionar
+  `/home/*/.config/mimeapps.list` existentes.
 - **Selección pendiente**: JSON canónico `/etc/zankouria/profile-selection.json`
   del contrato v1.0 de Agente 1/8; nunca instala perfiles automáticamente.
 

@@ -74,10 +74,14 @@ El contrato operativo de perfiles v1.0 (`zankouria-packages/profiles/README.md`,
   (catálogo de 260 paquetes) incorpora al manifiesto Base `linux-firmware` como
   `Mixed` `required` (dependencia real de `zankouria-base`, excepción de firmware no
   FOSS) y `intel-ucode`/`amd-ucode` como `Proprietary` opcionales condicionados por CPU
-  (máximo uno en hardware físico, ninguno en invitados virtualizados). No hay otros
-  `Mixed`/`Proprietary`/`Unknown` en Base y la excepción se declara en el inventario y
-  en la composición real, nunca como FOSS. La capa de instalación/escritorio añade KDE
-  Plasma, branding, red/Bluetooth y firmware como partners de hardware explícitos.
+  (máximo uno en hardware físico, ninguno en invitados virtualizados). El catálogo de
+  261 paquetes añade `firefox` (`extra`, `161.0.1-1`, `MPL-2.0`, FOSS) como `required`
+  de Base para el navegador web predeterminado en Live e instalado (16 required: 15
+  FOSS + `linux-firmware` Mixed) con asociaciones HTTP/HTTPS/text/html por defecto. No
+  hay otros `Mixed`/`Proprietary`/`Unknown` en Base y la excepción se declara en el
+  inventario y en la composición real, nunca como FOSS. La capa de instalación/escritorio
+  añade KDE Plasma, branding, red/Bluetooth y firmware como partners de hardware
+  explícitos.
 - **Perfiles de dominio opcionales** (`development`, `ai-ml`, `data-engineering`,
   `local-llm`, `gaming`; todos `default_enabled: false`): usan solo paquetes del
   catálogo verificado; si incluyen `Mixed`/`Proprietary` lo declaran en

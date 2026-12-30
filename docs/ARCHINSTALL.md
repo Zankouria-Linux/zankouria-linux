@@ -102,7 +102,7 @@ installer/archinstall/
 ├── validate.py                          # validador estático (stdlib; sin discos)
 ├── credentials.example.json             # plantilla --creds con placeholders
 ├── post-install/
-│   └── apply-system-config.py           # script embebido en custom_commands
+│   └── apply-system-config.py           # script embebido en custom_commands (pacman/mirrorlist, perfiles y Firefox predeterminado)
 ├── presets/
 │   ├── zankouria-base-kde-uefi.json     # UEFI systemd-boot + KDE + hardware + perfiles
 │   ├── zankouria-base-kde-bios.json     # BIOS GRUB + KDE + hardware + perfiles
@@ -133,17 +133,20 @@ usuario/contraseña se eligen en la TUI con confirmación. La base KDE instala:
 | Audio/fuentes | `audio_config: pipewire` (PipeWire/WirePlumber), `fonts_config: noto-fonts`, `ttf-dejavu` |
 | Red | `network_config.type = "nm"`: `networkmanager` + `wpa_supplicant` (+ `network-manager-applet` por perfil Desktop); el preset añade `plasma-nm`. Sin `iwd` ni doble backend |
 | Bluetooth | `bluetooth_config.enabled = true`: `bluez` + `bluez-utils`; el preset añade `bluedevil` |
+| Navegador | `firefox` (`extra`, `MPL-2.0`, FOSS) en los cuatro presets; `apply-system-config.py` verifica `firefox.desktop` y escribe asociaciones HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y homes existentes |
 | Servicios | `services: ["NetworkManager.service", "bluetooth.service"]` (enable en destino; sin `iwd.service`, `wpa_supplicant.service`, `NetworkManager-wait-online.service` ni servicios conflictivos) |
 | Zankouria | `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
 | GPU | `gfx_driver: "All open-source"` (Mesa/Vulkan/Xorg FOSS); sin driver NVIDIA propietario/CUDA/ROCm automático |
 | Swap | zram `zstd`; `pacman_config`: color + 5 descargas paralelas |
 
 El preset mínimo instala `zankouria-base`, `zankouria-cli`,
-`zankouria-profiles`, PipeWire, red/Bluetooth y los servicios anteriores, sin
-`profile_config` de escritorio ni greeter. `zankouria-base` declara las
-dependencias hardware base (`networkmanager`, `wpa_supplicant`, `bluez`,
-`bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware`); el instalador no
-añade paquetes de perfiles especializados.
+`zankouria-profiles`, `firefox`, PipeWire, red/Bluetooth y los servicios
+anteriores, sin `profile_config` de escritorio ni greeter. `zankouria-base`
+declara las dependencias hardware base (`networkmanager`, `wpa_supplicant`,
+`bluez`, `bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware`); Firefox se
+instala por declaración explícita del preset/Base (`firefox` no se duplica en
+`zankouria-base`) y el post-install configura las asociaciones de navegador
+predeterminado. El instalador no añade paquetes de perfiles especializados.
 
 **No se instala automáticamente** Development, AI/ML, Data Engineering, Local
 LLM, Gaming, add-ons GPU compute (`amd-gpu-compute`, `nvidia-gpu-compute`,

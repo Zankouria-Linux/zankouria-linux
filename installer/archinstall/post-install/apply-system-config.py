@@ -13,6 +13,8 @@ Rutas que escribe/valida en el sistema destino:
 - `/etc/zankouria/profile-selection.json` (selección pendiente vacía v1.0)
 - `/etc/zankouria/perfiles-pendientes.txt` (aviso legado informativo)
 - `/etc/zankouria/repo-status.txt` (política de repositorio hasta ZK-030)
+- `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/home/*/.config/mimeapps.list`
+  y `/etc/xdg/kdeglobals` (asociaciones por defecto HTTP/HTTPS/text/html con Firefox)
 """
 
 from __future__ import annotations
@@ -44,9 +46,22 @@ ALLOWED_SIGLEVEL_TOKENS = {
 }
 ALLOWED_ACTIVE_SECTIONS = {"options", "core", "extra"}
 LOCAL_PATH = "/" + "opt/" + "zankouria"
-REQUIRED_INSTALLED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles")
+REQUIRED_INSTALLED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles", "firefox")
 FORBIDDEN_INSTALLED_PACKAGES = ("zankouria-keyring",)
 DEV_KEY_RELATIVE = Path("usr/share/zankouria/keys/zankouria-dev.gpg")
+FIREFOX_DESKTOP_RELATIVE = Path("usr/share/applications/firefox.desktop")
+DEFAULT_BROWSER = "firefox.desktop"
+DEFAULT_BROWSER_ENTRIES = (
+    "text/html",
+    "application/xhtml+xml",
+    "x-scheme-handler/http",
+    "x-scheme-handler/https",
+)
+MIMEAPPS_DEFAULT_TEXT = (
+    "[Default Applications]\n"
+    + "".join(f"{entry}={DEFAULT_BROWSER}\n" for entry in DEFAULT_BROWSER_ENTRIES)
+)
+KDEGLOBALS_BROWSER_TEXT = "[General]\nBrowserApplication=firefox.desktop\n"
 NOTICE_LEGACY = (
     "Zankouria Linux: instalación base completada.\n"
     "Perfiles opcionales (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU) "
@@ -249,12 +264,25 @@ def validate_target_state(root: Path, mirrorlist_text: str | None = None) -> Non
         if not any(name.startswith(package + "-") for name in names)
     ]
     if missing:
-        raise ConfigError("REQUIRED_PACKAGE_NOT_INSTALLED", f"faltan paquetes Zankouria en el destino: {missing}")
+        raise ConfigError("REQUIRED_PACKAGE_NOT_INSTALLED", f"faltan paquetes requeridos en el destino: {missing}")
+    desktop = root / FIREFOX_DESKTOP_RELATIVE
+    if desktop.is_symlink() or not desktop.is_file() or desktop.stat().st_size == 0:
+        raise ConfigError(
+            "FIREFOX_DESKTOP_MISSING",
+            f"falta {FIREFOX_DESKTOP_RELATIVE} regular y no vacio en el destino",
+        )
+
+
+def _reject_symlink_parents(path: Path) -> None:
+    for parent in path.parents:
+        if parent.is_symlink():
+            raise ConfigError("PATH_SYMLINK", f"{parent} es un symlink; no se escribe")
 
 
 def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
     if path.is_symlink():
         raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
+    _reject_symlink_parents(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
@@ -292,6 +320,77 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def merge_mimeapps_defaults(text: str) -> str:
+    """Asegura las asociaciones Firefox en [Default Applications] sin borrar el resto."""
+    lines = text.splitlines()
+    entry_line = {entry: f"{entry}={DEFAULT_BROWSER}" for entry in DEFAULT_BROWSER_ENTRIES}
+    out: list[str] = []
+    section: str | None = None
+    present: set[str] = set()
+    section_index: int | None = None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip()
+            out.append(line)
+            if section == "Default Applications" and section_index is None:
+                section_index = len(out)
+            continue
+        if section == "Default Applications" and "=" in line:
+            key = line.split("=", 1)[0].strip()
+            if key in entry_line:
+                out.append(entry_line[key])
+                present.add(key)
+                continue
+        out.append(line)
+    if section_index is None:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("[Default Applications]")
+        out.extend(entry_line[e] for e in DEFAULT_BROWSER_ENTRIES)
+    else:
+        missing = [entry_line[e] for e in DEFAULT_BROWSER_ENTRIES if e not in present]
+        out[section_index:section_index] = missing
+    return "\n".join(out) + "\n"
+
+
+def ensure_default_browser(root: Path) -> dict:
+    """Escribe asociaciones por defecto HTTP/HTTPS/text/html con Firefox."""
+    written: list[str] = []
+    targets = [
+        (root / "etc/xdg/mimeapps.list", MIMEAPPS_DEFAULT_TEXT),
+        (root / "etc/skel/.config/mimeapps.list", MIMEAPPS_DEFAULT_TEXT),
+        (root / "etc/xdg/kdeglobals", KDEGLOBALS_BROWSER_TEXT),
+    ]
+    for path, expected in targets:
+        current = None
+        if path.is_file() and not path.is_symlink():
+            current = path.read_text(encoding="utf-8")
+        if current == expected:
+            continue
+        _atomic_write(path, expected, mode=0o644)
+        written.append(str(path.relative_to(root)))
+    homes = root / "home"
+    if homes.is_dir() and not homes.is_symlink():
+        for home in sorted(homes.iterdir()):
+            if not home.is_dir() or home.is_symlink():
+                continue
+            mimeapps = home / ".config" / "mimeapps.list"
+            if mimeapps.is_symlink():
+                raise ConfigError("PATH_SYMLINK", f"{mimeapps} es un symlink; no se escribe")
+            if mimeapps.is_file():
+                current = mimeapps.read_text(encoding="utf-8")
+                merged = merge_mimeapps_defaults(current)
+                if merged == current:
+                    continue
+                _atomic_write(mimeapps, merged, mode=0o644)
+                written.append(str(mimeapps.relative_to(root)))
+            else:
+                _atomic_write(mimeapps, MIMEAPPS_DEFAULT_TEXT, mode=0o644)
+                written.append(str(mimeapps.relative_to(root)))
+    return {"default_browser": DEFAULT_BROWSER, "written": written}
+
+
 def apply(root: Path, now: str | None = None) -> dict:
     pacman_conf = root / "etc/pacman.conf"
     if pacman_conf.is_symlink():
@@ -308,6 +407,7 @@ def apply(root: Path, now: str | None = None) -> dict:
         _atomic_write(pacman_conf, cleaned, mode=stat.S_IMODE(pacman_conf.stat().st_mode))
     if removed_duplicates:
         _atomic_write(mirrorlist, mirrorlist_text, mode=stat.S_IMODE(mirrorlist.stat().st_mode))
+    browser = ensure_default_browser(root)
     state_dir = root / "etc/zankouria"
     selection = build_selection(now or utc_now())
     _atomic_write(state_dir / "profile-selection.json", json.dumps(selection, indent=2, ensure_ascii=False) + "\n")
@@ -318,6 +418,7 @@ def apply(root: Path, now: str | None = None) -> dict:
         "changed": changed,
         "mirrorlist_changed": bool(removed_duplicates),
         "mirrorlist_duplicates_removed": removed_duplicates,
+        "default_browser": browser,
         "selection": selection,
     }
 
@@ -345,6 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("OK: mirrorlist destino sin duplicados idénticos")
     print("OK: selección pendiente vacía y avisos escritos en /etc/zankouria/")
+    print("OK: navegador predeterminado Firefox configurado (mimeapps.list y kdeglobals)")
     return 0
 
 
