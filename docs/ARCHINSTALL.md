@@ -134,7 +134,7 @@ usuario/contraseña se eligen en la TUI con confirmación. La base KDE instala:
 | Audio/fuentes | `audio_config: pipewire` (PipeWire/WirePlumber), `fonts_config: noto-fonts`, `ttf-dejavu` |
 | Red | `network_config.type = "nm"`: `networkmanager` + `wpa_supplicant` (+ `network-manager-applet` por perfil Desktop); el preset añade `plasma-nm`. Sin `iwd` ni doble backend |
 | Bluetooth | `bluetooth_config.enabled = true`: `bluez` + `bluez-utils`; el preset añade `bluedevil` |
-| Navegador | `firefox` (`extra`, `MPL-2.0`, FOSS) en los cuatro presets; `apply-system-config.py` verifica `firefox.desktop` y escribe asociaciones HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y homes existentes |
+| Navegador | `firefox` (`extra`, `MPL-2.0`, FOSS) en los cuatro presets; `apply-system-config.py` verifica `firefox.desktop` y escribe asociaciones HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y homes existentes; en cada home resuelto por `/etc/passwd` (o `--user`) deja `.config` y archivos con ownership UID/GID del usuario (`.config` 0755/0700, archivos 0644) |
 | Servicios | `services: ["NetworkManager.service", "bluetooth.service"]` (enable en destino; sin `iwd.service`, `wpa_supplicant.service`, `NetworkManager-wait-online.service` ni servicios conflictivos) |
 | Zankouria | `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, `zankouria-branding`, `zankouria-wallpapers`, `zankouria-kde-theme` |
 | GPU | `gfx_driver: "All open-source"` (Mesa/Vulkan/Xorg FOSS); sin driver NVIDIA propietario/CUDA/ROCm automático |
@@ -241,6 +241,15 @@ ISO live) se ejecuta dentro del chroot destino:
    `archlinux-keyring.post_install` ejecuta `pacman-key --populate archlinux`.
    El script post-install comprueba además ausencia de clave dev y de
    `zankouria-keyring`.
+8. Resuelve los usuarios objetivo desde `<root>/etc/passwd` (o `--user` en
+   tests/CLI) y crea/ajusta el ownership de `.config` y de
+   `mimeapps.list`/`kdeglobals`/`plasmarc` en cada home con el UID/GID real del
+   usuario y modos seguros (`.config` 0755/0700; archivos 0644) antes de
+   escribir el estado. Falla cerrado (`PASSWD_MISSING`, `PASSWD_INVALID`,
+   `TARGET_USER_MISSING`, `TARGET_UID_INVALID`, `TARGET_HOME_INVALID`,
+   `TARGET_HOME_MISSING`, `PATH_SYMLINK`) sin tocar `/home` entero ni homes
+   huérfanos; un `.config` previo propiedad de root se corrige y el contenido
+   ajeno no se modifica.
 
 ## Selección pendiente de perfiles y estado inicial
 
@@ -330,7 +339,10 @@ hosted-safe; se ejecutan con `make test-ci` y `make test`):
   `deps/zankouria-packages` está disponible, fallo cerrado sin modificar el
   archivo ante `[zankouria]` remoto, repo inesperado, mirrorlist
   ausente/local/symlink, `SigLevel` debilitado, clave dev o
-  `zankouria-keyring` instalado, paquetes Zankouria ausentes;
+  `zankouria-keyring` instalado, paquetes Zankouria ausentes; regresión de
+  ownership con `/etc/passwd` (`tester` UID/GID 1000), `.config` previo
+  root-owned, usuario/--user ausente, UID inválido, home ausente, symlinks en
+  passwd/home/.config/archivos, idempotencia y simulación root con `fakeroot`;
 - regresivos de presets: selección KDE/mínimo, UEFI/BIOS, ausencia de
   secretos, `path` Python, comandos peligrosos, disk_config en preset,
   `TrustAll`, layout con dispositivo real/solapado/desalineado, y regresión

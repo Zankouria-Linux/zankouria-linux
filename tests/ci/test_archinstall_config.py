@@ -21,6 +21,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "installer" / "archinstall"
@@ -147,6 +148,45 @@ def evaluate_with_real_cli_repo(conf_path: Path) -> dict:
         raise AssertionError(f"salida no JSON del evaluador CLI: {proc.stdout!r}") from exc
 
 REQUIRED_PACKAGES = ("zankouria-base", "zankouria-cli", "zankouria-profiles", "firefox")
+TEST_UID, TEST_GID = (1000, 1000) if os.getuid() == 0 else (os.getuid(), os.getgid())
+
+
+def passwd_line(
+    name: str,
+    uid: int = TEST_UID,
+    gid: int = TEST_GID,
+    home: str | None = None,
+    shell: str = "/usr/bin/bash",
+) -> str:
+    home = home if home is not None else f"/home/{name}"
+    return f"{name}:x:{uid}:{gid}::{home}:{shell}\n"
+
+
+def write_passwd(root: Path, entries: list[str]) -> None:
+    passwd = root / "etc" / "passwd"
+    passwd.parent.mkdir(parents=True, exist_ok=True)
+    passwd.write_text(
+        "root:x:0:0::/root:/usr/bin/bash\n" + "".join(entries),
+        encoding="utf-8",
+    )
+
+
+def make_home(root: Path, name: str, *, uid: int = TEST_UID, gid: int = TEST_GID) -> Path:
+    home = root / "home" / name
+    home.mkdir(parents=True, exist_ok=True)
+    os.chmod(home, 0o700)
+    os.chown(home, uid, gid)
+    return home
+
+
+def load_post_install_module():
+    spec = importlib.util.spec_from_file_location(
+        "zankouria_archinstall_post_install", POST_INSTALL_SCRIPT
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
 def load_validator():
@@ -198,6 +238,8 @@ def make_target_root(base: Path, *, pacman_conf: str = LIVE_PACMAN_CONF,
         key = root / "usr/share/zankouria/keys/zankouria-dev.gpg"
         key.parent.mkdir(parents=True, exist_ok=True)
         key.write_bytes(b"dev-key-fixture")
+    write_passwd(root, [passwd_line("tester")])
+    make_home(root, "tester")
     return root
 
 
@@ -442,6 +484,8 @@ class ArchinstallRepositoryTests(unittest.TestCase):
                 "/etc/zankouria/profile-selection.json",
                 "/etc/zankouria/perfiles-pendientes.txt",
                 "/etc/zankouria/repo-status.txt",
+                "/etc/passwd",
+                "resolve_target_users",
                 "zankouria profile list",
                 "zankouria profile show <id>",
                 "zankouria profile plan <id>",
@@ -507,6 +551,9 @@ class ArchinstallRepositoryTests(unittest.TestCase):
             "firefox.desktop",
             "mimeapps.list",
             "BrowserApplication=firefox.desktop",
+            "/etc/passwd",
+            "--user",
+            "ownership",
             "zankouria-profiles",
             "/usr/share/zankouria/archinstall/",
             "/usr/share/zankouria/profiles/",
@@ -869,6 +916,12 @@ class PostInstallScriptTests(unittest.TestCase):
         cls.script = embedded_script(cls.preset)
         cls.canonical = POST_INSTALL_SCRIPT.read_text(encoding="utf-8")
 
+    def assert_owned(self, path: Path, uid: int, gid: int, mode: int) -> None:
+        st = os.stat(path, follow_symlinks=False)
+        self.assertEqual(st.st_uid, uid, f"{path}: uid {st.st_uid} != {uid}")
+        self.assertEqual(st.st_gid, gid, f"{path}: gid {st.st_gid} != {gid}")
+        self.assertEqual(stat.S_IMODE(st.st_mode), mode, f"{path}: modo inesperado")
+
     def test_embedded_script_matches_canonical(self) -> None:
         self.assertEqual(self.script, self.canonical)
 
@@ -931,12 +984,20 @@ class PostInstallScriptTests(unittest.TestCase):
                 (root / "etc/xdg/kdeglobals").read_text(encoding="utf-8"),
                 "[General]\nBrowserApplication=firefox.desktop\n",
             )
+            home_config = root / "home/tester/.config"
+            self.assertNotEqual(TEST_UID, 0)
+            self.assert_owned(home_config, TEST_UID, TEST_GID, 0o755)
+            self.assert_owned(home_config / "mimeapps.list", TEST_UID, TEST_GID, 0o644)
+            self.assertEqual((home_config / "mimeapps.list").read_text(encoding="utf-8"), mimeapps)
 
     def test_apply_merges_existing_user_mimeapps_and_creates_missing_home(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target_root(Path(tmp))
-            alice = root / "home/alice/.config"
+            write_passwd(root, [passwd_line("alice"), passwd_line("bob")])
+            alice_home = make_home(root, "alice")
+            alice = alice_home / ".config"
             alice.mkdir(parents=True)
+            os.chown(alice, TEST_UID, TEST_GID)
             existing = alice / "mimeapps.list"
             existing.write_text(
                 "[Default Applications]\ntext/plain=org.kde.kwrite.desktop\n"
@@ -944,7 +1005,13 @@ class PostInstallScriptTests(unittest.TestCase):
                 "text/html=other.desktop;\n",
                 encoding="utf-8",
             )
-            (root / "home/bob").mkdir()
+            os.chown(existing, TEST_UID, TEST_GID)
+            bob_home = make_home(root, "bob")
+            orphan = root / "home/charlie"
+            orphan.mkdir(parents=True)
+            orphan_sentinel = orphan / "sentinel.txt"
+            orphan_sentinel.write_text("no tocar\n", encoding="utf-8")
+            before_orphan = orphan_sentinel.stat()
             result = run_post_install(root, self.script)
             self.assertEqual(result.returncode, 0, result.stderr)
             merged = existing.read_text(encoding="utf-8")
@@ -953,12 +1020,282 @@ class PostInstallScriptTests(unittest.TestCase):
             self.assertIn("text/plain=org.kde.kwrite.desktop", merged)
             self.assertIn("[Added Associations]\ntext/html=other.desktop;", merged)
             self.assertNotIn("x-scheme-handler/http=other.desktop", merged)
-            bob = root / "home/bob/.config/mimeapps.list"
+            self.assert_owned(alice, TEST_UID, TEST_GID, 0o755)
+            self.assert_owned(existing, TEST_UID, TEST_GID, 0o644)
+            bob_config = bob_home / ".config"
+            bob = bob_config / "mimeapps.list"
             self.assertIn("x-scheme-handler/https=firefox.desktop", bob.read_text(encoding="utf-8"))
+            self.assert_owned(bob_config, TEST_UID, TEST_GID, 0o755)
+            self.assert_owned(bob, TEST_UID, TEST_GID, 0o644)
+            # El home huérfano sin entrada passwd no se toca ni se le crea .config.
+            self.assertFalse((orphan / ".config").exists())
+            self.assertEqual(orphan_sentinel.read_text(encoding="utf-8"), "no tocar\n")
+            self.assertEqual(orphan_sentinel.stat().st_uid, before_orphan.st_uid)
             # El home existente de alice no recibe sobrescritura de otras claves.
             second = run_post_install(root, self.script)
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(existing.read_text(encoding="utf-8"), merged)
+            self.assert_owned(existing, TEST_UID, TEST_GID, 0o644)
+
+    def test_apply_explicit_user_selects_only_requested_home(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, [passwd_line("tester"), passwd_line("alice")])
+            alice_home = make_home(root, "alice")
+            result = run_post_install(root, self.script, "--user", "alice")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("ownership de .config/mimeapps.list", result.stdout)
+            self.assertIn("alice", result.stdout)
+            self.assert_owned(alice_home / ".config", TEST_UID, TEST_GID, 0o755)
+            self.assert_owned(
+                alice_home / ".config/mimeapps.list", TEST_UID, TEST_GID, 0o644
+            )
+            self.assertFalse((root / "home/tester/.config").exists())
+
+    def test_apply_adjusts_existing_config_mode_and_preserves_unrelated_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            home = root / "home/tester"
+            config = home / ".config"
+            config.mkdir()
+            os.chown(config, TEST_UID, TEST_GID)
+            os.chmod(config, 0o700)
+            kdeglobals = config / "kdeglobals"
+            kdeglobals.write_text("[General]\nBrowserApplication=firefox.desktop\n", encoding="utf-8")
+            os.chown(kdeglobals, TEST_UID, TEST_GID)
+            os.chmod(kdeglobals, 0o600)
+            unrelated = config / "unrelated.txt"
+            unrelated.write_text("ajeno\n", encoding="utf-8")
+            os.chown(unrelated, TEST_UID, TEST_GID)
+            os.chmod(unrelated, 0o600)
+            result = run_post_install(root, self.script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_owned(config, TEST_UID, TEST_GID, 0o700)
+            self.assert_owned(kdeglobals, TEST_UID, TEST_GID, 0o644)
+            self.assertEqual(
+                kdeglobals.read_text(encoding="utf-8"),
+                "[General]\nBrowserApplication=firefox.desktop\n",
+            )
+            self.assert_owned(unrelated, TEST_UID, TEST_GID, 0o600)
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "ajeno\n")
+            self.assert_owned(
+                config / "mimeapps.list", TEST_UID, TEST_GID, 0o644
+            )
+            # Idempotencia: segundo apply conserva contenido y ownership/modo.
+            snapshot = {
+                p: (
+                    p.read_bytes() if p.is_file() else b"",
+                    os.stat(p).st_uid,
+                    os.stat(p).st_gid,
+                    stat.S_IMODE(os.stat(p).st_mode),
+                )
+                for p in (config, kdeglobals, unrelated, config / "mimeapps.list")
+            }
+            second = run_post_install(root, self.script)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            for path, expected in snapshot.items():
+                self.assertEqual(
+                    (
+                        path.read_bytes() if path.is_file() else b"",
+                        os.stat(path).st_uid,
+                        os.stat(path).st_gid,
+                        stat.S_IMODE(os.stat(path).st_mode),
+                    ),
+                    expected,
+                    str(path),
+                )
+
+    def test_chown_calls_target_only_user_uid_gid_and_managed_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            target_uid = TEST_UID + 10000
+            target_gid = TEST_GID + 10000
+            write_passwd(
+                root, [passwd_line("tester", uid=target_uid, gid=target_gid)]
+            )
+            orphan = root / "home/orphan"
+            orphan.mkdir()
+            (orphan / ".config").mkdir()
+            sentinel = orphan / ".config/mimeapps.list"
+            sentinel.write_text("no tocar\n", encoding="utf-8")
+            module = load_post_install_module()
+            calls: list[tuple[str, int | None, int | None]] = []
+
+            def fake_chown(path, uid=None, gid=None, *, dir_fd=None, follow_symlinks=True):
+                calls.append((str(path), uid, gid))
+
+            with mock.patch.object(module.os, "chown", side_effect=fake_chown):
+                result = module.apply(root)
+            self.assertEqual(
+                result["default_browser"]["users"],
+                [{"name": "tester", "uid": target_uid, "gid": target_gid, "home": "/home/tester"}],
+            )
+            self.assertGreaterEqual(len(calls), 2)
+            for path, uid, gid in calls:
+                self.assertEqual((uid, gid), (target_uid, target_gid), path)
+            paths = [path for path, _, _ in calls]
+            config_name = str(root / "home/tester/.config")
+            self.assertIn(config_name, paths)
+            self.assertTrue(
+                any(
+                    path.endswith("mimeapps.list")
+                    or ".mimeapps.list." in Path(path).name
+                    for path in paths
+                ),
+                paths,
+            )
+            self.assertFalse(any("/home/orphan" in path for path in paths), paths)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "no tocar\n")
+
+    @unittest.skipUnless(shutil.which("fakeroot"), "fakeroot no disponible para simular root")
+    def test_root_simulated_existing_root_owned_config_is_fixed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            target_uid, target_gid = 1234, 1234
+            write_passwd(
+                root, [passwd_line("tester", uid=target_uid, gid=target_gid)]
+            )
+            wrapper = r'''
+import json, os, runpy, stat, sys
+script, root = sys.argv[1], sys.argv[2]
+config = os.path.join(root, "home/tester/.config")
+os.makedirs(config, mode=0o755, exist_ok=True)
+os.chmod(config, 0o755)
+with open(os.path.join(config, "mimeapps.list"), "w", encoding="utf-8") as h:
+    h.write("[Default Applications]\ntext/html=firefox.desktop\napplication/xhtml+xml=firefox.desktop\nx-scheme-handler/http=firefox.desktop\nx-scheme-handler/https=firefox.desktop\n")
+with open(os.path.join(config, "kdeglobals"), "w", encoding="utf-8") as h:
+    h.write("[General]\nBrowserApplication=firefox.desktop\n")
+with open(os.path.join(config, "unrelated.txt"), "w", encoding="utf-8") as h:
+    h.write("own\n")
+for name in ("mimeapps.list", "kdeglobals", "unrelated.txt"):
+    os.chmod(os.path.join(config, name), 0o600 if name == "unrelated.txt" else 0o644)
+sys.argv = [script, "--root", root]
+try:
+    runpy.run_path(script, run_name="__main__")
+except SystemExit as exc:
+    if exc.code not in (0, None):
+        sys.exit(exc.code if isinstance(exc.code, int) else 1)
+out = {}
+for rel in ("home/tester/.config", "home/tester/.config/mimeapps.list", "home/tester/.config/kdeglobals", "home/tester/.config/unrelated.txt"):
+    st = os.stat(os.path.join(root, rel))
+    out[rel] = [st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)]
+print("RESULT:" + json.dumps(out))
+'''
+            env = dict(os.environ)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            proc = subprocess.run(
+                [
+                    "fakeroot",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    wrapper,
+                    str(POST_INSTALL_SCRIPT),
+                    str(root),
+                ],
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("RESULT:")]
+            self.assertTrue(lines, proc.stdout)
+            result = json.loads(lines[-1].split("RESULT:", 1)[1])
+            self.assertEqual(result["home/tester/.config"][:2], [target_uid, target_gid])
+            self.assertEqual(result["home/tester/.config"][2], 0o755)
+            self.assertEqual(
+                result["home/tester/.config/mimeapps.list"][:2], [target_uid, target_gid]
+            )
+            self.assertEqual(result["home/tester/.config/mimeapps.list"][2], 0o644)
+            self.assertEqual(
+                result["home/tester/.config/kdeglobals"][:2], [target_uid, target_gid]
+            )
+            self.assertEqual(result["home/tester/.config/kdeglobals"][2], 0o644)
+            self.assertEqual(result["home/tester/.config/unrelated.txt"][:2], [0, 0])
+            self.assertEqual(result["home/tester/.config/unrelated.txt"][2], 0o600)
+
+    def test_missing_or_invalid_passwd_user_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            (root / "etc/passwd").unlink()
+            self.assert_fails_closed(root, "PASSWD_MISSING")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, [])
+            self.assert_fails_closed(root, "TARGET_USER_MISSING")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            self.assert_fails_closed(root, "TARGET_USER_MISSING", "--user", "ghost")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, ["tester:x:not-a-uid:1000::/home/tester:/usr/bin/bash\n"])
+            self.assert_fails_closed(root, "PASSWD_INVALID")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, ["tester:x:1000:-1::/home/tester:/usr/bin/bash\n"])
+            self.assert_fails_closed(root, "PASSWD_INVALID")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, [passwd_line("tester", uid=0, gid=0)])
+            self.assert_fails_closed(root, "TARGET_USER_MISSING")
+            self.assert_fails_closed(root, "TARGET_UID_INVALID", "--user", "tester")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            write_passwd(root, [passwd_line("tester", home="/root")])
+            self.assert_fails_closed(root, "TARGET_USER_MISSING")
+            self.assert_fails_closed(root, "TARGET_HOME_INVALID", "--user", "tester")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            shutil.rmtree(root / "home/tester")
+            self.assert_fails_closed(root, "TARGET_HOME_MISSING")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            real = root / "real-passwd"
+            real.write_text((root / "etc/passwd").read_text(encoding="utf-8"), encoding="utf-8")
+            (root / "etc/passwd").unlink()
+            (root / "etc/passwd").symlink_to(real)
+            self.assert_fails_closed(root, "PATH_SYMLINK")
+
+    def test_symlinked_user_config_paths_fail_closed_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            outside = root / "outside-config"
+            outside.mkdir()
+            sentinel = outside / "sentinel.txt"
+            sentinel.write_text("ok\n", encoding="utf-8")
+            (root / "home/tester/.config").symlink_to(outside)
+            self.assert_fails_closed(root, "PATH_SYMLINK")
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "ok\n")
+            self.assertFalse((outside / "mimeapps.list").exists())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            config = root / "home/tester/.config"
+            config.mkdir()
+            outside = root / "outside-mimeapps"
+            outside.write_text("original\n", encoding="utf-8")
+            (config / "mimeapps.list").symlink_to(outside)
+            self.assert_fails_closed(root, "PATH_SYMLINK")
+            self.assertEqual(outside.read_text(encoding="utf-8"), "original\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            config = root / "home/tester/.config"
+            config.mkdir()
+            outside = root / "outside-kdeglobals"
+            outside.write_text("original-kde\n", encoding="utf-8")
+            (config / "kdeglobals").symlink_to(outside)
+            self.assert_fails_closed(root, "PATH_SYMLINK")
+            self.assertEqual(outside.read_text(encoding="utf-8"), "original-kde\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_target_root(Path(tmp))
+            outside_home = root / "outside-home"
+            outside_home.mkdir()
+            (outside_home / "keep.txt").write_text("keep\n", encoding="utf-8")
+            shutil.rmtree(root / "home/tester")
+            (root / "home/tester").symlink_to(outside_home)
+            self.assert_fails_closed(root, "PATH_SYMLINK")
+            self.assertFalse((outside_home / ".config").exists())
+            self.assertEqual((outside_home / "keep.txt").read_text(encoding="utf-8"), "keep\n")
 
     def test_missing_firefox_desktop_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1084,10 +1421,10 @@ class PostInstallScriptTests(unittest.TestCase):
             self.assertEqual((root / "etc/pacman.conf").read_text(encoding="utf-8"), CLEAN_PACMAN_CONF)
             self.assertTrue((root / "etc/zankouria/profile-selection.json").is_file())
 
-    def assert_fails_closed(self, root: Path, expected_code: str) -> None:
+    def assert_fails_closed(self, root: Path, expected_code: str, *extra_args: str) -> None:
         conf = root / "etc/pacman.conf"
         original = conf.read_bytes() if conf.exists() and not conf.is_symlink() else None
-        result = run_post_install(root, self.script)
+        result = run_post_install(root, self.script, *extra_args)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(f"ERROR[{expected_code}]", result.stderr)
         if original is not None:

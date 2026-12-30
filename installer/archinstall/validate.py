@@ -173,6 +173,8 @@ REQUIRED_POST_INSTALL_MARKERS = (
     "/etc/zankouria/profile-selection.json",
     "/etc/zankouria/perfiles-pendientes.txt",
     "/etc/zankouria/repo-status.txt",
+    "/etc/passwd",
+    "resolve_target_users",
     "zankouria profile list",
     "zankouria profile show <id>",
     "zankouria profile plan <id>",
