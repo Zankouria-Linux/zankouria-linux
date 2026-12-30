@@ -223,10 +223,12 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
   keyring/firmas pacman en namespace de usuario; la evidencia QEMU experimental
   4/4 del ciclo previo (BIOS/UEFI, Archinstall/Calamares, ISO no pública)
   comprobó SDDM autologin con usuario bloqueado, KDE, ambos launchers y Welcome
-  en VM desechable. En el ciclo post-fusión no se generó ISO nueva (build
-  bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU post-fusión (BLOCKED);
-  sin release ni validación funcional completa en hardware físico (0.1 NO-GO
-  por C-01).
+  en VM desechable. La ISO experimental de referencia `8890e149…` tiene QEMU 4/4 PASS
+  (BIOS/UEFI, Archinstall/Calamares); la validación física Live inicial reportó Bluetooth
+  FAIL y Firefox ausente, corregidos en la rama integrada (servicio habilitado y
+  diagnóstico de solo lectura) pendientes de rebuild/revalidación; sin release ni
+  validación funcional completa en hardware físico (0.1 NO-GO por C-01 y 0.1 no está
+  finalizada).
 - El keyring live confía en la clave pública dev (material de desarrollo, no
   ancla de producción); no hay repo firmado de producción ni cadena ZK-030.
 - Los paquetes de `out/repo` necesitan `.sig` (ver dependencia de build);

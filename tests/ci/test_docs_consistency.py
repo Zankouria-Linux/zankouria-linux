@@ -11,12 +11,14 @@ Auditan TODOS los documentos de producto de `README.md` y `docs/*.md`:
 - ausencia de etiquetas internas de ciclo/agentes y de afirmaciones obsoletas
   (0.1 finalizada, "12 PRs abiertas"/"ninguna fusionada", mains `4af948d2`,
   QEMU post-fusión presentado como ejecutado, FOSS-only incorrecto);
-- estado real post-fusión: mains `e81a1204`/`167c087b`/`cdc6cde3`, PRs #34–#40
-  y #32–#35 MERGED y 0 abiertas; `dependencies.lock` fija packages `167c087b`
-  (H-01 resuelta) y el corte 2026-12-29 (`14f822a6`/`deec668d`, baseline
-  `5ea69455`/H-01 abierta) se conserva como registro histórico; política FOSS
-  Base con excepción M-11 de firmware y microcódigos; ISO histórica `0c1f2724…`
-  como rollback experimental.
+- estado real post-fusión e integración: mains `e81a1204`/`35fcb1d1`/`a68412ba`,
+  PRs Linux #34–#40, packages #32–#36 y branding #10 MERGED y 0 abiertas;
+  `dependencies.lock` fija packages `35fcb1d1` y branding `a68412ba` (H-01
+  resuelta); Base 16 required con Firefox (catálogo 261), snapshot de perfiles
+  135, snapshot Arch `arch-x86_64-2026-12-10-4eaab64d…` (696 paquetes), ISO
+  experimental de referencia `8890e149…` (QEMU 4/4 PASS; validación física Live
+  inicial con Bluetooth FAIL y Firefox ausente, corregidos en la integración) e
+  ISO antigua `0c1f2724…` como rollback; L-14 y M-11 en seguimiento fail-closed.
 
 Los documentos formales/históricos (`DECISIONS.md`, `MILESTONES.md`,
 `TASK_BACKLOG.md`) y las secciones marcadas como registro histórico se excluyen
@@ -383,6 +385,14 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
             re.compile(r"la\s+instalaci[oó]n\s+real\s+en\s+QEMU\s+sigue\s+pendiente", re.IGNORECASE),
             re.compile(r"QEMU\s+4/4\s+del\s+ciclo\b", re.IGNORECASE),
             re.compile(r"QEMU\s+post-fusi[oó]n\s+(?:validado|completado|PASS)\b", re.IGNORECASE),
+            re.compile(r"QEMU\s+post-fusi[oó]n\s+BLOCKED", re.IGNORECASE),
+            re.compile(r"no se gener[oó] ISO nueva", re.IGNORECASE),
+            re.compile(r"INC-04-01(?:\.\.04)?", re.IGNORECASE),
+            re.compile(r"14f822a61aa301d198d58f95066ddbd00c6fd7c2", re.IGNORECASE),
+            re.compile(r"deec668d19775bfd3280bd5792daf405415279e2", re.IGNORECASE),
+            re.compile(r"5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785", re.IGNORECASE),
+            re.compile(r"cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6", re.IGNORECASE),
+            re.compile(r"\bnueve paquetes\b|\b9 paquetes del build\b", re.IGNORECASE),
             re.compile(r"H-06\s*\(High", re.IGNORECASE),
         )
         for path, text in active_texts().items():
@@ -395,15 +405,21 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
     def test_project_status_reflects_cycle_state(self) -> None:
         text = strip_historical_sections(read(DOCS / "PROJECT_STATUS.md"))
         for needle in (
-            "14f822a61aa301d198d58f95066ddbd00c6fd7c2",
-            "deec668d19775bfd3280bd5792daf405415279e2",
-            "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+            "e81a1204c10a0c500b4505d226d17034164ff97f",
+            "35fcb1d1fb957dd1196ea45a163f58e02e43f601",
+            "a68412bae52b511acaac2afe493018ce8da1a3df",
             "MERGED",
             "0 PRs abiertas",
-            "H-01",
-            "INC-04-01",
-            "BLOCKED",
+            "H-01 resuelta",
+            "L-14",
+            "M-11",
+            "Firefox",
+            "261 paquetes",
+            "16 required",
+            "8890e14938c0807777c22fceb3feccd46e4072fa9aba457d5d16bf98fad23c05",
+            "arch-x86_64-2026-12-10-4eaab64d8457111e5bb1fad0d798d206453ef137d6ed548a4930b2c6398fb010",
             "0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122",
+            "Bluetooth",
             "NO-GO por C-01",
             "0.1 no está finalizada",
         ):
@@ -415,12 +431,17 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
             "4af948d2",
             "instalación sin probar",
             "la instalación\na disco no se probó",
+            "14f822a61aa301d198d58f95066ddbd00c6fd7c2",
+            "deec668d19775bfd3280bd5792daf405415279e2",
+            "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+            "INC-04-01",
+            "no se generó ISO nueva",
+            "BLOCKED",
         ):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertRegex(text, r"Archinstall 4\.5")
         self.assertRegex(text, r"Calamares 3\.4\.3")
         self.assertRegex(text, r"rollback")
-        self.assertRegex(text, r"no se gener[oó] ISO nueva")
 
     def test_dependencies_lock_and_main_state_match_docs(self) -> None:
         lock = read(ROOT / "dependencies.lock")
@@ -429,19 +450,9 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
         self.assertIsNotNone(packages_pin)
         self.assertIsNotNone(branding_pin)
         pin = packages_pin.group(1)
-        self.assertEqual(branding_pin.group(1), "cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6")
-        # Resync post-fusión #34-#40: el lock del árbol fija packages main 167c087b.
-        self.assertEqual(pin, "167c087b5b4d6f2676de90c86ac2d8d962c4ed51")
-        canonical_conditional = (
-            "Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el resync "
-            "está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`"
-        )
-        stale_when_resynced = (
-            r"main aún fija packages `?5ea69455",
-            r"main sigue fijando packages `?5ea69455",
-            r"lock (?:de linux )?(?:en main )?aún fija (?:packages )?`?5ea69455",
-            r"lock en main aún fija packages `?5ea69455",
-        )
+        self.assertEqual(branding_pin.group(1), "a68412bae52b511acaac2afe493018ce8da1a3df")
+        # Integración post-fusión: el lock fija los mains congelados finales.
+        self.assertEqual(pin, "35fcb1d1fb957dd1196ea45a163f58e02e43f601")
         for name in (
             "README.md",
             "docs/PROJECT_STATUS.md",
@@ -455,36 +466,20 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
             raw = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
             text = " ".join(re.sub(r"(?m)^>\s?", "", raw).split())
             for needle in (
-                "H-01",
-                "5ea69455",
-                "deec668d",
-                "next/lock-resync",
-                canonical_conditional,
+                "H-01 resuelta",
+                pin,
+                "a68412bae52b511acaac2afe493018ce8da1a3df",
+                "e81a1204c10a0c500b4505d226d17034164ff97f",
             ):
                 self.assertIn(needle, text, f"{name}: falta {needle!r}")
-            if pin.startswith("5ea69455"):
-                self.assertIn("H-01 abierta", text, name)
-                self.assertIn("pendiente de publicar/fusionar", text, name)
-            else:
-                self.assertIn("H-01 resuelta", text, name)
-                self.assertIn("resync está aplicado en ese árbol", text, name)
-                for pattern in stale_when_resynced:
-                    self.assertNotRegex(
-                        text,
-                        pattern,
-                        f"{name}: afirma lock viejo como actual tras resync",
-                    )
-            self.assertIn(pin[:8], text, f"{name}: no menciona el pin actual {pin[:8]}")
-        for name in (
-            "README.md",
-            "docs/PROJECT_STATUS.md",
-            "docs/IMPLEMENTATION_STATUS.md",
-            "docs/IMPLEMENTATION_GUIDE.md",
-            "docs/DEPENDENCY_GRAPH.md",
-        ):
-            raw = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
-            text = " ".join(raw.split())
-            self.assertIn("14f822a6", text, name)
+            for old in (
+                "14f822a61aa301d198d58f95066ddbd00c6fd7c2",
+                "deec668d19775bfd3280bd5792daf405415279e2",
+                "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+                "167c087b5b4d6f2676de90c86ac2d8d962c4ed51",
+                "cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6",
+            ):
+                self.assertNotIn(old, text, f"{name}: main/pin viejo {old}")
 
     def test_post_merge_iso_and_qemu_state_is_honest(self) -> None:
         for name in (
@@ -500,19 +495,36 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
         ):
             text = strip_historical_sections(read(DOCS / Path(name).name))
             lower = text.lower()
-            self.assertIn("inc-04-01", lower, name)
-            self.assertTrue(
-                "blocked" in lower or "no se generó iso nueva" in lower or "no se genero iso nueva" in lower,
-                f"{name}: no declara el bloqueo/no ISO post-fusión",
-            )
-            self.assertTrue(
-                "ciclo previo" in lower or "no es una validación post-fusión" in lower or "no a una validación post-fusión" in lower,
-                f"{name}: no distingue evidencia QEMU previa de validación post-fusión",
-            )
+            self.assertIn("c-01", lower, name)
+            self.assertIn("no-go", lower, name)
+            self.assertIn("0.1", lower, name)
+            self.assertNotIn("inc-04-01", lower, name)
+            self.assertNotIn("no se generó iso nueva", lower, name)
+            self.assertNotIn("no se genero iso nueva", lower, name)
         for name in ("docs/PROJECT_STATUS.md", "docs/LIVE_ISO.md"):
             text = read(DOCS / Path(name).name)
+            self.assertIn("8890e149", text, name)
             self.assertIn("0c1f2724", text, name)
             self.assertRegex(text, r"experimental|rollback", name)
+        for name in ("docs/CLEAN_CHROOT_BUILD.md", "docs/DEPENDENCY_GRAPH.md"):
+            text = read(DOCS / Path(name).name)
+            self.assertIn("arch-x86_64-2026-12-10-4eaab64d", text, name)
+
+    def test_post_fusion_firefox_bluetooth_packages_documented(self) -> None:
+        for name in ("README.md", "docs/PROJECT_STATUS.md", "docs/IMPLEMENTATION_STATUS.md"):
+            raw = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
+            text = " ".join(raw.split())
+            self.assertIn("firefox", text.lower(), name)
+            self.assertIn("diez paquetes", text, name)
+            self.assertNotIn("nueve paquetes", text.lower(), name)
+            self.assertNotIn("9 paquetes del build", text.lower(), name)
+        for name in ("docs/LIVE_ISO.md", "docs/INSTALLATION.md", "docs/ARCHINSTALL.md"):
+            self.assertIn("firefox", read(DOCS / Path(name).name).lower(), name)
+        live = read(DOCS / "LIVE_ISO.md").lower()
+        self.assertIn("zankouria-diagnose-bluetooth", live)
+        sec = read(DOCS / "LIVE_SECURITY.md").lower()
+        self.assertIn("bluetooth.service", sec)
+        self.assertIn("servicios habilitados explícitamente", sec)
 
     def test_no_agent_cycle_labels_in_active_product_docs(self) -> None:
         agent = re.compile(r"\bAgentes?\s+\d+\b")
@@ -611,14 +623,13 @@ class ProductFactsDocsTests(unittest.TestCase):
         policy = " ".join(read(DOCS / "FOSS_POLICY.md").split())
         # La política debe describir ambos estados sin presentar Base como FOSS-only.
         for needle in (
-            "254 paquetes",
-            "260 paquetes",
             "261 paquetes",
             "firefox",
             "MPL-2.0",
             "linux-firmware",
             "Mixed",
             "required",
+            "16 required",
             "intel-ucode",
             "amd-ucode",
             "Proprietary",
@@ -651,9 +662,14 @@ class ProductFactsDocsTests(unittest.TestCase):
         by_name = {p["name"]: p for p in packages}
         catalog_count = len(catalog.get("packages", []))
         if "firefox" in by_name:
-            # Árbol M-11 + Firefox (261 paquetes): Base declara firmware Mixed
-            # required, microcódigos Proprietary opcionales y firefox FOSS required.
+            # Árbol M-11 + Firefox (261 paquetes): Base 16 required (15 FOSS +
+            # linux-firmware Mixed), microcódigos Proprietary opcionales y firefox FOSS.
             self.assertEqual(catalog_count, 261)
+            required = [p for p in packages if p.get("role") == "required"]
+            self.assertEqual(len(required), 16)
+            self.assertEqual(
+                sum(1 for p in required if p.get("license_class") == "FOSS"), 15
+            )
             self.assertEqual(by_name["linux-firmware"].get("license_class"), "Mixed")
             self.assertEqual(by_name["linux-firmware"].get("role"), "required")
             self.assertEqual(classes.get("linux-firmware"), "Mixed")
@@ -665,8 +681,8 @@ class ProductFactsDocsTests(unittest.TestCase):
                 self.assertEqual(by_name[ucode].get("license_class"), "Proprietary")
                 self.assertEqual(by_name[ucode].get("role"), "optional")
                 self.assertEqual(classes.get(ucode), "Proprietary")
-            self.assertIn("260 paquetes", policy)
             self.assertIn("261 paquetes", policy)
+            self.assertIn("16 required", policy)
             self.assertRegex(policy, r"linux-firmware.*Mixed.*required")
             self.assertRegex(policy, r"intel-ucode.*amd-ucode|amd-ucode.*intel-ucode")
         elif "linux-firmware" in by_name:

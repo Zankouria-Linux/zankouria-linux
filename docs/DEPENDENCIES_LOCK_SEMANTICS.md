@@ -1,17 +1,25 @@
 # Semántica y gobierno de `dependencies.lock`
 
-> **Actualización post-fusión 2026-12-30 (prevalece sobre el corte 2026-12-29
-> conservado debajo como registro).** `zankouria-linux` `main`
-> `e81a1204c10a0c500b4505d226d17034164ff97f` integra las PRs #34–#40 fusionadas;
-> `zankouria-packages` `main` `167c087b5b4d6f2676de90c86ac2d8d962c4ed51` integra
-> #32–#35 y `zankouria-branding` `main`
-> `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; 0 PRs abiertas.
-> `dependencies.lock` fija packages
-> `167c087b5b4d6f2676de90c86ac2d8d962c4ed51` y branding
-> `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6` (H-01 resuelta); el resync
-> post-fusión a `167c087b…` está aplicado en este árbol, y `5ea69455…`/`deec668d…`
-> son baselines previos documentados en el corte inferior. **0.1 no está
-> finalizada**; C-01 sigue **NO-GO** (sin cadena de confianza de producción).
+> **Actualización post-fusión e integración 2026-12-30 (prevalece sobre el corte
+> 2026-12-29 conservado debajo como registro histórico).** `zankouria-linux` `main`
+> `e81a1204c10a0c500b4505d226d17034164ff97f` y la rama local integrada
+> `next/physical-validation-integration` (Bluetooth Live, Firefox/Base, `AGENTS.md`
+> y lock final); `zankouria-packages` `main`
+> `35fcb1d1fb957dd1196ea45a163f58e02e43f601` (PR #36: Firefox/Base 16, catálogo
+> 261, snapshot de perfiles 135, L-14/SBOM+ucodes, Local LLM loopback, doctor/CLI,
+> `AGENTS.md`) y `zankouria-branding` `main`
+> `a68412bae52b511acaac2afe493018ce8da1a3df` (PR #10, `AGENTS.md`); PRs Linux
+> #34–#40, packages #32–#36 y branding #10 fusionadas; 0 PRs abiertas.
+> `dependencies.lock` fija packages `35fcb1d1…` y branding `a68412ba…` (H-01
+> resuelta); el resync post-fusión está aplicado en este árbol. Snapshot Arch de
+> build: `arch-x86_64-2026-12-10-4eaab64d8457111e5bb1fad0d798d206453ef137d6ed548a4930b2c6398fb010`
+> (696 paquetes, closure 696/696). ISO experimental de referencia
+> `8890e14938c0807777c22fceb3feccd46e4072fa9aba457d5d16bf98fad23c05` (QEMU 4/4
+> PASS; validación física Live inicial con Bluetooth FAIL y Firefox ausente,
+> corregidos en la rama integrada; instalación/primer arranque físico pendientes);
+> ISO antigua `0c1f2724…` como rollback. **0.1 no está finalizada**; C-01 sigue
+> **NO-GO**; L-14 en seguimiento fail-closed y M-11 (firmware/microcódigo)
+> integrado en Base.
 
 Estado: propuesta documental alineada con el contrato vigente; no modifica
 `dependencies.lock`, `scripts/`, workflows ni `Makefile`, y no declara release
@@ -278,11 +286,10 @@ Detección programática recomendada (para un futuro verificador en CI):
 
 ## 8. Ejemplo histórico (#9/#7)
 
-> Este apartado conserva un ejemplo histórico de aplicación; no describe el estado post-fusión
-> actual. Estado de H-01: el baseline de `main` fija packages `5ea69455…` (H-01 abierta); la
-> rama `next/lock-resync` fija `deec668d…` (H-01 resuelta en esa rama, pendiente de
-> publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
-> resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Ver
+> Este apartado conserva un ejemplo histórico de aplicación (#9/#7); no describe el estado
+> post-fusión actual. Estado de H-01 en la integración 2026-12-30: `dependencies.lock` fija
+> packages `35fcb1d1…` y branding `a68412ba…` (H-01 resuelta); `5ea69455…`, `deec668d…` y
+> `cdc6cde3…` son baselines previos documentados en el corte histórico. Ver
 > [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Estado medido con clones locales en el worktree del ciclo:

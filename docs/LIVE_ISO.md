@@ -14,26 +14,26 @@ orientados a producir la misma instalación Base Zankouria (KDE Plasma, SDDM,
 NetworkManager/plasma-nm, Bluetooth, Firefox como navegador predeterminado con
 asociaciones HTTP/HTTPS/text/html, firmware/microcódigo según hardware,
 `zankouria-base`, `zankouria-cli`, `zankouria-profiles`, branding y tema). La
-evidencia QEMU experimental 4/4 del ciclo previo (BIOS/UEFI con ambos instaladores:
-instalación, primer arranque, SDDM/KDE, Welcome y CLI) corresponde a una ISO
-experimental no pública, no a una validación post-fusión; la matriz documenta
-diferencias justificadas sin declarar paridad total. En el ciclo post-fusión no se
-generó ISO nueva (build bloqueado fail-closed INC-04-01..04) y la validación QEMU
-post-fusión no se ejecutó (BLOCKED). Los perfiles
+evidencia QEMU experimental 4/4 (BIOS/UEFI con ambos instaladores:
+instalación, primer arranque, SDDM/KDE, Welcome y CLI) sobre una ISO experimental no
+pública corresponde a la ISO de referencia `8890e14938c0807777c22fceb3feccd46e4072fa9aba457d5d16bf98fad23c05`;
+la matriz documenta diferencias justificadas sin declarar paridad total. La validación
+física Live inicial reportó Bluetooth FAIL y Firefox ausente; la rama integrada habilita
+`bluetooth.service`, añade el diagnóstico `zankouria-diagnose-bluetooth` y Firefox con
+asociaciones HTTP/HTTPS/text/html, pendiente de reconstruir y revalidar la ISO. Los perfiles
 especializados (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU)
 no se instalan en la base; se consultan y planifican después en el sistema
 instalado con `zankouria profile list/show/check/plan/install/installed` (alias
 temporal `zankouria profile apply <id>`). `zankouria welcome` muestra la
 bienvenida de primer inicio.
 
-Estado: integración completa y validada estáticamente, con evidencia QEMU
-experimental 4/4 del ciclo previo sobre una ISO no pública, no release. La ISO
+Estado: integración completa y validada estáticamente, con evidencia QEMU experimental
+4/4 sobre la ISO experimental de referencia `8890e149…` (no pública, no release). La ISO
 histórica conservada en `out/iso/zankouria-linux-0.1.0-x86_64.iso` (SHA-256
-`0c1f2724…`) es experimental y sirve como rollback histórico; no es una ISO
-post-fusión. En el ciclo post-fusión no se generó ISO nueva (build bloqueado
-fail-closed INC-04-01..04) y la validación QEMU post-fusión no se ejecutó
-(BLOCKED). No es una ISO de producción, no se firma como release ni declara
-reproducibilidad; 0.1 no está finalizada y el release 0.1 es NO-GO por C-01.
+`0c1f2724…`) es experimental y sirve como rollback histórico. La validación física Live
+inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama integrada
+pendiente de rebuild/revalidación. No es una ISO de producción, no se firma como release
+ni declara reproducibilidad; 0.1 no está finalizada y el release 0.1 es NO-GO por C-01.
 La política de seguridad live está en [LIVE_SECURITY.md](LIVE_SECURITY.md).
 
 ## 1. Menú y launchers
@@ -214,7 +214,7 @@ predeterminado HTTP/HTTPS/text/html), ausencia de perfiles completos y secretos,
 launchers sin autostart, ruta de presets Archinstall en build y AI rootfs,
 ausencia de la ruta Calamares legada, política de firmas y el saneo del
 `pacman.conf` instalado. La validación real de arranque/instalación en QEMU
-(BIOS/UEFI) corresponde a la fase end-to-end; la evidencia QEMU 4/4 existente es
-del ciclo previo sobre ISO experimental no pública, y la validación QEMU
-post-fusión no se ejecutó (BLOCKED por ausencia de ISO nueva, INC-04-01..04). No
-se declara instalación validada solo por estas pruebas estáticas.
+(BIOS/UEFI) corresponde a la fase end-to-end sobre la ISO de referencia `8890e149…`;
+la validación física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos
+en la rama integrada pendiente de rebuild/revalidación. No se declara instalación
+validada solo por estas pruebas estáticas.

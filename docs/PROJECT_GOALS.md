@@ -28,12 +28,13 @@ solo cuando la evidencia existe.
 - Aceptación: arranque en QEMU con OVMF y con SeaBIOS; instalación offline completa;
   primer arranque con KDE en Wayland; `zankouria doctor` ejecuta sin errores.
 - Estado: parcial; ISO histórica experimental (`0c1f2724…`) y BIOS/UEFI live validados en
-  QEMU y en el ThinkPad T480s probado (HW-001); la evidencia QEMU experimental 4/4 del ciclo
-  previo cubre BIOS/UEFI, instalación y primer arranque con Archinstall 4.5 y Calamares 3.4.3
-  sobre ISO no pública. En el ciclo post-fusión no se generó ISO nueva (build bloqueado
-  fail-closed INC-04-01..04) ni se ejecutó QEMU (BLOCKED). Faltan validación funcional
-  completa en hardware físico, release firmada y reproducibilidad; release 0.1 NO-GO por C-01
-  y 0.1 no se declara finalizada.
+  QEMU y en el ThinkPad T480s probado (HW-001); la ISO experimental de referencia
+  `8890e149…` tiene QEMU experimental 4/4 BIOS/UEFI (instalación y primer arranque con
+  Archinstall 4.5 y Calamares 3.4.3). La validación física Live inicial reportó Bluetooth FAIL
+  y Firefox ausente, corregidos en la rama integrada pendiente de rebuild/revalidación.
+  Faltan validación funcional completa en hardware físico (instalación/primer arranque
+  pendientes), release firmada y reproducibilidad; release 0.1 NO-GO por C-01 y 0.1 no se
+  declara finalizada.
 
 ## G4: Estabilidad de actualizaciones
 

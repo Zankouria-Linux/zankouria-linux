@@ -178,10 +178,11 @@ Estado de validación en QEMU (2026-12-14): **BIOS QEMU PASS** (normal y serial-
 SDDM/KWin activos. La captura del escritorio KDE de la ISO corregida en QEMU/OVMF está en
 `docs/assets/screenshots/zk040-qemu-kde-desktop.png`.
 
-Esta evidencia corresponde a la ISO histórica experimental `0c1f2724…` (y al ciclo previo para
-la matriz QEMU 4/4 Archinstall/Calamares sobre ISO no pública); no constituye validación
-post-fusión. En el ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed
-INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED).
+Esta evidencia corresponde a la ISO histórica experimental `0c1f2724…` y a la ISO experimental
+de referencia `8890e149…` (matriz QEMU 4/4 Archinstall/Calamares sobre ISO no pública). La
+validación física Live inicial reportó Bluetooth FAIL y Firefox ausente, corregidos en la rama
+integrada pendiente de rebuild/revalidación; no constituye validación física completa en
+hardware ni release 0.1 (C-01 NO-GO).
 
 ## Relación con otros documentos
 
