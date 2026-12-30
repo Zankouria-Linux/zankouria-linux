@@ -40,6 +40,10 @@ ISOLATION_SECCOMP=""
 ISOLATION_CGROUP_MODE=""
 ISOLATION_DEVICES_SHA256=""
 ISOLATION_DEVICES_COUNT=""
+UPSTREAM_PGP_KEY_FILE="/usr/local/share/zankouria/upstream-keys/7FEA3DA6169C77D6.asc"
+UPSTREAM_PGP_KEY_SHA256="bfb80be9209582d07ede75dcae05f192d21b5e52539d7131d373fcd849c1264a"
+UPSTREAM_PGP_KEY_PRIMARY="00ACD15E25A79FEE028B0EE57FEA3DA6169C77D6"
+UPSTREAM_PGP_KEY_SIGNING_SUBKEY="6D0837841C068A233F24127B14B6CC381BC256D6"
 
 # Orden de dependencias: wallpapers -> branding -> kde-theme;
 # profiles -> cli; zankouria-calamares -> zankouria-calamares-config.
@@ -53,9 +57,42 @@ EXPECTED_PACKAGES=(
     zankouria-keyring
     zankouria-calamares
     zankouria-calamares-config
+    hardware-probe
 )
 
 die() { echo "STOP: $*" >&2; exit 1; }
+
+verify_upstream_pgp_key() {
+    [ -f "$UPSTREAM_PGP_KEY_FILE" ] && [ ! -L "$UPSTREAM_PGP_KEY_FILE" ] && [ -s "$UPSTREAM_PGP_KEY_FILE" ] || \
+        die "Falta clave PGP upstream regular, no vacía y no symlink: $UPSTREAM_PGP_KEY_FILE"
+    [ "$(sha256sum "$UPSTREAM_PGP_KEY_FILE" | awk '{print $1}')" = "$UPSTREAM_PGP_KEY_SHA256" ] || \
+        die "SHA-256 de clave PGP upstream no coincide con el pin versionado"
+}
+
+upstream_key_fingerprints() {
+    local gnupg_home="$1" home_dir="$2"
+    runuser -u builder -- env -i \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
+        HOME="$home_dir" \
+        gpg --homedir "$gnupg_home" --batch --with-colons --fingerprint \
+        --list-keys "$UPSTREAM_PGP_KEY_PRIMARY" 2>/dev/null
+}
+
+import_upstream_pgp_key() {
+    local gnupg_home="$1" home_dir="$2" owner_uid="$3" owner_gid="$4" label="$5" listing
+    install -d -m 700 -o "$owner_uid" -g "$owner_gid" "$gnupg_home"
+    runuser -u builder -- env -i \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
+        HOME="$home_dir" \
+        gpg --homedir "$gnupg_home" --batch --quiet --import "$UPSTREAM_PGP_KEY_FILE" || \
+        die "No se pudo importar la clave PGP upstream en $label ($gnupg_home)"
+    listing="$(upstream_key_fingerprints "$gnupg_home" "$home_dir")" || \
+        die "No se pudo consultar la clave PGP upstream en $label ($gnupg_home)"
+    printf '%s\n' "$listing" | awk -F: '$1 == "fpr" {print $10}' | grep -Fxq "$UPSTREAM_PGP_KEY_PRIMARY" || \
+        die "Huella primaria PGP upstream ausente en $label ($gnupg_home)"
+    printf '%s\n' "$listing" | awk -F: '$1 == "fpr" {print $10}' | grep -Fxq "$UPSTREAM_PGP_KEY_SIGNING_SUBKEY" || \
+        die "Subclave de firma PGP upstream ausente en $label ($gnupg_home)"
+}
 
 # Lee pkgname estáticamente del PKGBUILD (sin ejecutarlo en el host).
 read_pkgname() {
@@ -261,6 +298,7 @@ trap 'exit 129' HUP
 
 verify_container_isolation
 set_cgroup_rw
+verify_upstream_pgp_key
 
 remove_chroot_copy() {
     local copydir="$1" target
@@ -310,6 +348,8 @@ prepare_chroot_copy() {
     install -d -o "$build_uid" -g "$build_gid" -m 755 \
         "$copydir/build" "$copydir/startdir" "$copydir/pkgdest" \
         "$copydir/srcpkgdest" "$copydir/srcdest" "$copydir/logdest"
+    import_upstream_pgp_key "$copydir/build/.gnupg" "$copydir/build" \
+        "$build_uid" "$build_gid" "chroot"
     sanitize_chroot_elevation "$copydir"
     sed -i -E '/^(BUILDDIR|PKGDEST|SRCPKGDEST|SRCDEST|LOGDEST|NPROC|MAKEFLAGS|PACKAGER|PACMAN_AUTH)=/d' \
         "$copydir/etc/makepkg.conf"
@@ -975,6 +1015,9 @@ BUILDER_GID_ACTUAL="$(id -g builder)"
     die "GID efectivo de builder ($BUILDER_GID_ACTUAL) != GID interno configurado ($BUILDER_GID)"
 export SUDO_USER=builder
 
+import_upstream_pgp_key "/home/builder/.gnupg" "/home/builder" \
+    "$BUILDER_UID_ACTUAL" "$BUILDER_GID_ACTUAL" "builder"
+
 cat > "$META_STAGE/arch-environment.txt" <<EOF
 builder_image=${BUILDER_IMAGE:-unknown}
 builder_image_digest=${BUILDER_IMAGE_DIGEST:-}
@@ -1008,6 +1051,10 @@ keyring_source=${KEYRING_SOURCE:-}
 keyring_archlinux_gpg_sha256=${SNAPSHOT_KEYRING_GPG_SHA256:-}
 keyring_archlinux_trusted_sha256=${SNAPSHOT_KEYRING_TRUSTED_SHA256:-}
 keyring_archlinux_revoked_sha256=${SNAPSHOT_KEYRING_REVOKED_SHA256:-}
+upstream_pgp_key_sha256=$UPSTREAM_PGP_KEY_SHA256
+upstream_pgp_key_primary_fpr=$UPSTREAM_PGP_KEY_PRIMARY
+upstream_pgp_key_signing_subkey=$UPSTREAM_PGP_KEY_SIGNING_SUBKEY
+upstream_pgp_key_gnupg=builder-home-and-chroot-build
 container_privileged=0
 container_cap_drop=all
 container_cap_effective=$ISOLATION_CAP_EFF
@@ -1277,6 +1324,9 @@ required_paths_for() {
         zankouria-calamares-config)
             printf '%s\n' etc/calamares/settings.conf
             ;;
+        hardware-probe)
+            printf '%s\n' usr/bin/hardware-probe
+            ;;
         *)
             return 1
             ;;
@@ -1438,6 +1488,12 @@ container = {
     ),
     "container_pacman_conf_sha256": env.get("container_pacman_conf_sha256", ""),
     "keyring_source": env.get("keyring_source", ""),
+    "upstream_pgp_key": {
+        "sha256": env.get("upstream_pgp_key_sha256", ""),
+        "primary_fingerprint": env.get("upstream_pgp_key_primary_fpr", ""),
+        "signing_subkey": env.get("upstream_pgp_key_signing_subkey", ""),
+        "gnupg_homes": env.get("upstream_pgp_key_gnupg", ""),
+    },
     "builder_uid": env.get("builder_uid", ""),
     "builder_gid": env.get("builder_gid", ""),
     "builder_uid_differs_host": env.get("builder_uid_differs_host", ""),
@@ -1609,9 +1665,10 @@ for path in sorted((stage / "logs").rglob("*")):
         })
 
 complete_set = sorted(p["name"] for p in packages) == sorted([
-    "zankouria-calamares", "zankouria-base", "zankouria-branding",
-    "zankouria-calamares-config", "zankouria-cli", "zankouria-kde-theme",
-    "zankouria-keyring", "zankouria-profiles", "zankouria-wallpapers",
+    "hardware-probe", "zankouria-calamares", "zankouria-base",
+    "zankouria-branding", "zankouria-calamares-config", "zankouria-cli",
+    "zankouria-kde-theme", "zankouria-keyring", "zankouria-profiles",
+    "zankouria-wallpapers",
 ])
 
 snapshot_id = os.environ.get("ARCH_SNAPSHOT_ID", "")

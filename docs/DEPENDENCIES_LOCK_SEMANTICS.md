@@ -263,7 +263,14 @@ Detección programática recomendada (para un futuro verificador en CI):
   7. Reversiones: nueva PR que fije commits anteriores completos; sin force
      push ni reescritura de locks publicados.
 
-## 8. Aplicación al caso actual (#9/#7)
+## 8. Ejemplo histórico (#9/#7)
+
+> Este apartado conserva un ejemplo histórico de aplicación; no describe el estado post-fusión
+> actual. Estado de H-01: el baseline de `main` fija packages `5ea69455…` (H-01 abierta); la
+> rama `next/lock-resync` fija `deec668d…` (H-01 resuelta en esa rama, pendiente de
+> publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+> resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Ver
+> [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Estado medido con clones locales en el worktree del ciclo:
 

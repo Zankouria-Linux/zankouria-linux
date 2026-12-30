@@ -1,21 +1,17 @@
 # Seguridad y contención del builder de ISO
 
 Este documento describe el estado y el hardening de `scripts/build-iso.sh` y
-`scripts/iso-build-inner.sh`. La base endurecida se introdujo en el ciclo
-`reproducible-builds-2026-12-16` (PR #12) y se amplió en
-`operational-build-integration-2026-12-16` (PR #16). El ciclo actual
-`pre-merge-integration-2026-12-16` (rama local
-`next/iso-builder-isolation-network-toolchain`, base
-`0a42c840633ffef1354ab218facbd438db5164be`) añade red controlada por proxy
-Unix con allowlist, imagen y snapshot fijados por digest/fecha, y
-verificación fail-closed de ausencia de cadena de producción.
+`scripts/iso-build-inner.sh`. La base endurecida se introdujo en PR #12 y se
+amplió en PR #16; la integración posterior añadió red controlada por proxy
+Unix con allowlist, imagen y snapshot fijados por digest/fecha, y verificación
+fail-closed de ausencia de cadena de producción.
 
 El builder de ISO sigue siendo **experimental y no-release**: no es un build
 reproducible, no firma la ISO y no se declara como frontera de seguridad de
 producción. El contenedor sigue siendo rootful con `CAP_SYS_ADMIN` en la TCB.
-El detalle de estado inicial, cambios, pruebas, evidencias, riesgos residuales
-y recomendación está en el informe del ciclo
-(`04-iso-builder-hardening.md`, fuera del repositorio).
+En el ciclo post-fusión el build oficial queda además bloqueado fail-closed
+antes de Docker por INC-04-01 (`hardware-probe` frente al conjunto esperado) e
+INC-04-02..04; no se generó ISO nueva ni se ejecutó QEMU post-fusión.
 
 ## Estado inicial (base 0a42c840)
 
@@ -241,8 +237,8 @@ cerrado y habrá que revisar el perfil, no ampliar la allowlist sin análisis.
   fijado, pero no las herramientas de archiso. Una imagen específica de ISO
   con `archiso`/herramientas precargadas y digest publicado sería preferible
   para eliminar la instalación en runtime y la dependencia de red; no se creó
-  en este ciclo porque `builder-image/*` está fuera de alcance y no hay
-  imagen publicada con digest. Queda como recomendación.
+  porque `builder-image/*` queda fuera de este flujo y no hay imagen publicada
+  con digest. Queda como recomendación.
 
 ### Salida, usuario y limpieza
 
@@ -267,13 +263,13 @@ cerrado y habrá que revisar el perfil, no ampliar la allowlist sin análisis.
   none` en modo proxy (o `--network host` solo con
   `ZANKOURIA_ISO_NETWORK=host-experimental`) y mounts `/staging:ro` + `/out`.
 
-## Sondas reales del ciclo (Docker 29.10.2)
+## Sondas reales (Docker 29.10.2)
 
 Entorno: Docker Engine/Cliente 29.10.2, runc 1.6.0, containerd 2.4.3,
 driver btrfs, cgroup v2 systemd, kernel 7.3.8-1-cachyos, `podman` y
-`rootlesskit`/`slirp4netns` ausentes, usuario en grupo `docker`, kernel
-`user.max_user_namespaces=127715`, `/etc/subuid` del host con rango para
-`carlos`. Evidencias del ciclo en el directorio de revisión del propietario (no versionadas en el repositorio).
+`rootlesskit`/`slirp4netns` ausentes, usuario del host en grupo `docker`, kernel
+`user.max_user_namespaces=127715`, `/etc/subuid` del host con rango configurado.
+Evidencias no versionadas en el repositorio.
 
 | Sonda | Resultado real |
 |---|---|
@@ -283,7 +279,7 @@ driver btrfs, cgroup v2 systemd, kernel 7.3.8-1-cachyos, `podman` y
 | Runtime final (8 caps) | `CapEff=CapBnd=CapPrm=00000000002400db`, `CapInh=CapAmb=0`, `NoNewPrivs=1`, `Seccomp=2`; `/dev` tmpfs sin bloque; `/staging` ro; `/out` rw; solo mounts `/staging`/`/out`; `/sys`, `/sys/fs/cgroup`, `/proc/sys` ro; red solo `lo`. |
 | Capabilities 7 vs 8 (sin/con `SYS_ADMIN`) | Con 7 caps (`00000000000400db`): `mount -t tmpfs` falla (`permission denied`), `unshare -m` y `unshare --fork --pid` fallan (`Operation not permitted`), `chroot` OK, `mksquashfs`/`xorriso`/`mkfs.fat`/`bsdtar` OK en usuarios si están instalados. Con 8 caps: `mount -t tmpfs` y `unshare` OK; `mount -o loop` falla (`failed to set up loop device`, sin `/dev/loop-control`). `pacstrap`/`arch-chroot` root requieren montar API filesystems, por lo que `SYS_ADMIN` no puede eliminarse de la allowlist rootful actual. |
 | User namespaces | `--userns=private` rechazado por Docker 29.10.2 (`invalid USER mode`). Seccomp por defecto bloquea `unshare -Ur` incluso como usuario no root. Con `seccomp=unconfined`, `--user 65532`, `--cap-drop=ALL`, `unshare -Ur id` y `unshare -Urnm mount tmpfs` funcionan; `unshare --map-auto` falla porque `/etc/subuid` de la imagen está vacío. No adoptado (desactivaría seccomp y requiere imagen/subuid propios). |
-| E2E fixture mínimo por proxy | Perfil temporal BIOS/syslinux (`base linux mkinitcpio mkinitcpio-archiso nbd mkinitcpio-nfs-utils syslinux systemd`), imagen `sha256:18ac...`, 8 caps, `--network none` + proxy: rc=0; ISO 434.110.464 bytes, SHA-256 `244f30b8db0e04fb976078124a434033b34203bf27e2f11575e56518096c8016`; checksum OK; ownership host `carlos:carlos`; `CapEff=...2400db`; `archiso 92-1`, `base-devel 1-2`, `python 3.14.10-1`; paquetes del snapshot (p. ej. `linux-7.3.7.arch1-1`, `pacman-7.1.0.r9.g54d9411-4`); `customize_airootfs.sh` uid 0; `mkinitcpio -P` OK; `GPG key: None`, `GPG signer: None`; staging, contenedor y proxy limpios. **No es ISO de producción ni UEFI/KDE.** |
+| E2E fixture mínimo por proxy | Perfil temporal BIOS/syslinux (`base linux mkinitcpio mkinitcpio-archiso nbd mkinitcpio-nfs-utils syslinux systemd`), imagen `sha256:18ac...`, 8 caps, `--network none` + proxy: rc=0; ISO 434.110.464 bytes, SHA-256 `244f30b8db0e04fb976078124a434033b34203bf27e2f11575e56518096c8016`; checksum OK; ownership del usuario del host; `CapEff=...2400db`; `archiso 92-1`, `base-devel 1-2`, `python 3.14.10-1`; paquetes del snapshot (p. ej. `linux-7.3.7.arch1-1`, `pacman-7.1.0.r9.g54d9411-4`); `customize_airootfs.sh` uid 0; `mkinitcpio -P` OK; `GPG key: None`, `GPG signer: None`; staging, contenedor y proxy limpios. **No es ISO de producción ni UEFI/KDE.** |
 | Modo host explícito | `ZANKOURIA_ISO_NETWORK=host-experimental` aceptado solo con aviso y `--network host`; modos inválidos rechazados sin Docker; sin fallback automático (tests). |
 | Relajar release | `ZANKOURIA_ISO_MODE=release|release-candidate|production-release` falla cerrado sin llamar a Docker; default `experimental`. Sin clave de producción. |
 
@@ -309,10 +305,10 @@ No se tocaron `scripts/build-packages*`, `scripts/build-inputs.py`,
 `tests/zk032/*`, `tests/snapshot-contract/*`, `dependencies.lock` ni
 ADR/backlog.
 
-## Cambios de este ciclo
+## Cambios de endurecimiento
 
-Rama local `next/iso-builder-isolation-network-toolchain` (base
-`0a42c840633ffef1354ab218facbd438db5164be`):
+Rama histórica `next/iso-builder-isolation-network-toolchain` (base
+`0a42c840633ffef1354ab218facbd438db5164be`, integrada en `main`):
 
 - `scripts/build-iso.sh`: imagen por defecto fijada al ID/digest de
   `zankouria-builder` en lock; override solo por digest/ID (tags y `:latest`
@@ -342,7 +338,7 @@ Rama local `next/iso-builder-isolation-network-toolchain` (base
   contra `builder-image.lock.json`, proxy Unix embebido (denegación 403 local
   sin red) y relay TCP/Unix embebido, pin de snapshot y fail-closed release.
 
-## Verificación reproducible del ciclo
+## Verificación reproducible
 
 ```bash
 bash -n scripts/build-iso.sh scripts/iso-build-inner.sh
@@ -354,11 +350,11 @@ make validate
 python3 -m unittest discover -s tests/static -p 'test_*.py' -v
 ```
 
-En este ciclo el E2E fixture por proxy usó un perfil temporal BIOS/syslinux y
-un contenedor efímero; no se ejecutó `make build-iso` sobre el perfil KDE de
-producción ni se generó ISO de producción. Evidencias y `SHA256SUMS` en
-el directorio de revisión del propietario (no versionado en el repositorio); el
-informe del ciclo detalla commit, logs y limitaciones.
+El E2E fixture por proxy usado para validar este hardening fue una prueba de
+aislamiento/red con un perfil temporal BIOS/syslinux y un contenedor efímero;
+no fue un build de producto ni generó ISO de producción. En el ciclo
+post-fusión el build oficial quedó bloqueado fail-closed antes de Docker
+(INC-04-01..04), sin ISO nueva ni QEMU post-fusión (BLOCKED).
 
 ## Recomendación futura
 

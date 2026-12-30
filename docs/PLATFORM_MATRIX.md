@@ -178,6 +178,11 @@ Estado de validación en QEMU (2026-12-14): **BIOS QEMU PASS** (normal y serial-
 SDDM/KWin activos. La captura del escritorio KDE de la ISO corregida en QEMU/OVMF está en
 `docs/assets/screenshots/zk040-qemu-kde-desktop.png`.
 
+Esta evidencia corresponde a la ISO histórica experimental `0c1f2724…` (y al ciclo previo para
+la matriz QEMU 4/4 Archinstall/Calamares sobre ISO no pública); no constituye validación
+post-fusión. En el ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed
+INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED).
+
 ## Relación con otros documentos
 
 - Estrategia y limitaciones por fabricante: [GPU_SUPPORT.md](GPU_SUPPORT.md)

@@ -93,10 +93,10 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 | Esquema oscuro en apps Qt | Passed |
 | Wallpaper | Passed |
 | Sesión live en ISO corregida | Passed en QEMU y validación física T480s (KDE Plasma con tema Zankouria); captura QEMU versionada |
-| SDDM | Arranque validado en QEMU 4/4 del ciclo (instalación Archinstall/Calamares); captura del tema SDDM pendiente |
+| SDDM | Arranque validado en QEMU 4/4 experimental del ciclo previo (instalación Archinstall/Calamares, ISO no pública); QEMU post-fusión BLOCKED; captura del tema SDDM pendiente |
 | HiDPI y multimonitor | Not Tested |
 
 Capturas en `docs/screenshots/`: escritorio, Dolphin, Konsole, Ajustes y notificación.
 La captura de la ISO en QEMU está en `docs/assets/screenshots/zk040-qemu-kde-desktop.png`
 (SHA-256 `5784ea14437692f0d92ef4cd600ded14eb10aa386ce762c61ab83ea21e1870f7`). La evidencia
-física aplica solo al ThinkPad T480s probado; SDDM y HiDPI siguen sin validar.
+física aplica solo al ThinkPad T480s probado sobre la ISO histórica; la captura del tema SDDM y HiDPI siguen sin validar, y el ciclo post-fusión no generó ISO nueva ni ejecutó QEMU (BLOCKED).

@@ -32,10 +32,11 @@ Referencia técnica de la integración versionada en
   `flags: ["boot"]`; Archinstall 4.5 creaba el GPT EFI pero
   `PartitionModification.is_efi()` (que exige `PartitionFlag.ESP`) no la
   detectaba y fallaba systemd-boot con `Could not detect EFI system
-  partition`. Corregido a `flags: ["esp", "boot"]`; la ISO experimental del
-  ciclo revalidó UEFI y BIOS en los 4/4 escenarios QEMU (Archinstall 4.5 y
-  Calamares 3.4.3). No se declara 0.1 finalizada ni release (0.1 NO-GO por
-  C-01).
+  partition`. Corregido a `flags: ["esp", "boot"]`; la evidencia QEMU
+  experimental 4/4 del ciclo previo (ISO no pública) cubrió UEFI y BIOS con
+  Archinstall 4.5 y Calamares 3.4.3. En el ciclo post-fusión no se generó ISO
+  nueva (build bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU
+  (BLOCKED). No se declara 0.1 finalizada ni release (0.1 NO-GO por C-01).
 
 ## Auditoría del estado inicial (main `0fe7f4f9`)
 
@@ -47,7 +48,7 @@ Lo que existía en main antes de esta integración:
 | ISO live | `archinstall` estaba en `iso/profile/packages.x86_64`; los presets no se copiaban aún a la ISO; `/etc/pacman.conf` live apuntaba a `[zankouria] file:///opt/zankouria/repo/$arch` con clave dev |
 | Perfiles | `profiles/` v1.0 en `zankouria-packages`; el paquete `zankouria-profiles` instala catálogo en `/usr/share/zankouria/profiles/` |
 | Base/hardware | `zankouria-base` sin dependencias hardware en el main inicial; la integración actual añade `networkmanager`, `wpa_supplicant`, `bluez`, `bluez-utils`, `plasma-nm`, `bluedevil`, `linux-firmware` y helpers de microcódigo |
-| Instalación real | Sin evidencia end-to-end al inicio del ciclo; tras la integración, QEMU 4/4 BIOS/UEFI experimental cubrió instalación y primer arranque |
+| Instalación real | Sin evidencia end-to-end en el estado inicial; la evidencia QEMU 4/4 BIOS/UEFI experimental del ciclo previo (ISO no pública) cubrió instalación y primer arranque; el ciclo post-fusión no ejecutó QEMU (BLOCKED) |
 | Calamares | Ruta legada retirada; la ruta gráfica alternativa se integra con `zankouria-calamares` 3.4.3-1 (`provides=('calamares')`) y `zankouria-calamares-config` |
 
 ## Formato real de Archinstall 4.5
@@ -322,11 +323,12 @@ hosted-safe; se ejecutan con `make test-ci` y `make test`):
 
 Limitaciones de esta validación: en esta rama las pruebas son estáticas/simuladas
 con fixtures y parser real en contenedor; no se ejecutó `archinstall --dry-run`
-ni particionado destructivo real desde el host. La evidencia QEMU experimental
-del ciclo (informe de Agent 9) cubre 4/4 escenarios BIOS/UEFI con Archinstall 4.5
-y Calamares 3.4.3 sobre ISO experimental; no sustituye hardware físico ni
-release firmada, y el release 0.1 sigue NO-GO por C-01. No se declara 0.1
-instalable ni finalizada.
+ni particionado destructivo real desde el host. La evidencia QEMU experimental 4/4
+(BIOS/UEFI con Archinstall 4.5 y Calamares 3.4.3) pertenece al ciclo previo sobre
+una ISO experimental no pública; en el ciclo post-fusión no se generó ISO nueva
+(build bloqueado fail-closed INC-04-01..04) ni se ejecutó QEMU (BLOCKED). No
+sustituye hardware físico ni release firmada, y el release 0.1 sigue NO-GO por
+C-01. No se declara 0.1 instalable ni finalizada.
 
 ## Dependencias y riesgos
 
@@ -337,24 +339,27 @@ instalable ni finalizada.
 | `zankouria-profiles` y `zankouria-cli` | `zankouria-profiles` debe estar en el repo live; CLI/Welcome consumen `/usr/share/zankouria/profiles/`, `/etc/zankouria/profile-selection.json`, `/var/lib/zankouria/profiles/state.json` y verificación real pacman |
 | Calamares | Ruta gráfica alternativa con selección `source: "calamares"` en `profile-selection.json`; `zankouria-calamares` 3.4.3-1 (`provides=('calamares')`) + `zankouria-calamares-config`; no declarar equivalencia ni Calamares listo sin QEMU |
 | Hardening live | `sudoers` NOPASSWD por binario y argumentos exactos; launcher y preset deben coincidir con la regla. Live sin autologin root cambia el arranque de pruebas QEMU |
-| Validación QEMU | Evidencia experimental del ciclo: 4/4 BIOS/UEFI Archinstall 4.5/Calamares 3.4.3 en ISO no pública; no sustituye hardware físico ni release firmada |
+| Validación QEMU | Evidencia experimental del ciclo previo: 4/4 BIOS/UEFI Archinstall 4.5/Calamares 3.4.3 en ISO no pública; ciclo post-fusión sin ISO nueva ni QEMU (BLOCKED); no sustituye hardware físico ni release firmada |
 | Archinstall upstream | Fijado 4.5; cambios de esquema futuros exigen revisar validador/presets y pruebas reales |
 | Repo producción ZK-030/ZK-031 | Ausente; el destino queda solo con repos oficiales y `repo-status.txt`; no inventar URL/clave |
 
 Riesgos principales: instalar sin red/mirror local fallará en paquetes Arch;
 usar plantillas de disco sin revisar `/dev/CHANGE_ME` borra un disco; el
 launcher del live puede fallar si sudoers/args no coinciden; la evidencia QEMU
-4/4 es experimental y no cubre hardware físico ni una equivalencia formal total
-entre instaladores; no hay repo Zankouria de producción para instalar perfiles
-que requieran paquetes Zankouria nuevos ni cadena de firma de release (C-01).
+4/4 del ciclo previo es experimental (ISO no pública) y no cubre hardware físico
+ni una equivalencia formal total entre instaladores; no hay validación QEMU
+post-fusión (BLOCKED por ausencia de ISO nueva, INC-04-01..04); no hay repo
+Zankouria de producción para instalar perfiles que requieran paquetes Zankouria
+nuevos ni cadena de firma de release (C-01).
 
 ## Recomendación
 
 Mantener Archinstall 4.5 como ruta de referencia y avanzada y Calamares 3.4.3
 como ruta gráfica experimental. La evidencia QEMU experimental 4/4 del ciclo
-cubre instalación BIOS/UEFI, primer arranque, KDE/SDDM/Welcome/CLI y catálogo;
-antes de declarar instalable 0.1 faltan revisión/aprobación de PRs pendientes
-(orden #22→#23→#24–#28 y pareja #29/#33), validación en hardware físico,
-resolución de H-06/M-04/M-11/L-07/L-14, cadena de confianza de producción
-(ZK-030/ZK-031/ZK-032/ZK-034) y release firmada. El release 0.1 es NO-GO por
-C-01 y no se declara 0.1 finalizada.
+previo cubre instalación BIOS/UEFI, primer arranque, KDE/SDDM/Welcome/CLI y
+catálogo sobre ISO no pública; las PRs #22–#33 están fusionadas (0 abiertas),
+pero antes de declarar instalable 0.1 faltan resolver INC-04-01..04 para generar
+una ISO post-fusión y ejecutar QEMU post-fusión, publicar el resync del lock
+(H-01), validación funcional en hardware físico, residuales M-04/M-11/L-14,
+cadena de confianza de producción (ZK-030/ZK-031/ZK-032/ZK-034) y release
+firmada. El release 0.1 es NO-GO por C-01 y no se declara 0.1 finalizada.

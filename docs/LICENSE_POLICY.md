@@ -78,9 +78,10 @@ instalado: licencia por paquete, clasificación del cierre, componentes no libre
 de firmware. La CLI actual `zankouria doctor` muestra la composición declarada de perfiles y
 catálogo (FOSS/Mixed/Proprietary/Unknown) y la excepción de firmware, no la licencia de cada
 paquete instalado. La herramienta experimental `license-audit`
-(`packages/tools/license-audit/`, PR #30 del ciclo, pendiente de integración en main al corte)
-genera auditoría de catálogo y SBOM experimental (CycloneDX/SPDX sin formato definitivo
-aprobado). Ninguna certifica licencias; solo reportan evidencia.
+(`packages/tools/license-audit/`, PR #30 fusionada en packages main) genera auditoría de
+catálogo y SBOM experimental (CycloneDX/SPDX sin formato definitivo aprobado) y no constituye
+un gate de release; L-14 sigue abierto por paquetes FOSS con licencia raw ambigua clasificados
+`Unknown` fail-closed. Ninguna certifica licencias; solo reportan evidencia.
 
 ## Licencias del proyecto
 

@@ -91,8 +91,8 @@ de flags de su cierre (`zankouria repo status`).
 1. Instalación y desinstalación en chroot limpio.
 2. Resolución de dependencias y conflictos.
 3. Auditoría de licencias del cierre.
-4. SBOM generado (objetivo; `license-audit` es tooling experimental del ciclo, sin formato
-   definitivo aprobado ni gate de release activo).
+4. SBOM generado (objetivo; `license-audit` es tooling experimental presente en packages main,
+   sin formato definitivo aprobado ni gate de release activo; L-14 abierto).
 5. Prueba funcional específica cuando exista.
 
 Ver [REPOSITORY_POLICY.md](REPOSITORY_POLICY.md) para publicación y

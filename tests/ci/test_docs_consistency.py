@@ -7,10 +7,16 @@ Auditan TODOS los documentos de producto de `README.md` y `docs/*.md`:
 - ausencia de la ruta Calamares legada `iso/calamares`, de comandos obsoletos
   (`zankouria apply` sin `profile`) y de comandos/paquetes inexistentes que no
   estén explícitamente marcados como propuesta/futuro o negados;
-- comandos, rutas, paquetes e instaladores reales de los mains/ciclo;
+- comandos, rutas, paquetes e instaladores reales de los mains post-fusión;
 - ausencia de etiquetas internas de ciclo/agentes y de afirmaciones obsoletas
-  (0.1 finalizada, "no hay PRs abiertas", instalación "sin probar", FOSS-only
-  incorrecto).
+  (0.1 finalizada, "12 PRs abiertas"/"ninguna fusionada", mains `4af948d2`,
+  QEMU post-fusión presentado como ejecutado, FOSS-only incorrecto);
+- estado real post-fusión: mains `14f822a6`/`deec668d`/`cdc6cde3`, PRs #22–#33
+  MERGED y 0 abiertas; `dependencies.lock` condicional: baseline `5ea69455`
+  (H-01 abierta) o resync `deec668d` (H-01 resuelta en la rama/árbol), validado
+  contra el lock real; política FOSS Base con excepción M-11 de firmware y
+  microcódigos; ISO histórica `0c1f2724…` como rollback experimental, build
+  post-fusión bloqueado fail-closed (INC-04-01..04) y QEMU post-fusión BLOCKED.
 
 Los documentos formales/históricos (`DECISIONS.md`, `MILESTONES.md`,
 `TASK_BACKLOG.md`) y las secciones marcadas como registro histórico se excluyen
@@ -20,6 +26,7 @@ positivos; todo el resto de `docs/*.md` queda cubierto.
 
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
@@ -365,10 +372,18 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
     def test_no_stale_state_claims_in_active_docs(self) -> None:
         stale = (
             re.compile(r"no hay\s+PRs?\s+abiertas", re.IGNORECASE),
+            re.compile(r"12 PRs nuevas abiertas", re.IGNORECASE),
+            re.compile(r"12 PRs abiertas del ciclo", re.IGNORECASE),
+            re.compile(r"ninguna fusionada", re.IGNORECASE),
+            re.compile(r"pendientes de revisi[oó]n/aprobaci[oó]n", re.IGNORECASE),
+            re.compile(r"\b4af948d2\b"),
             re.compile(r"instalaci[oó]n\s+sin\s+probar", re.IGNORECASE),
             re.compile(r"la\s+instalaci[oó]n\s+a\s+disco\s+no\s+se\s+prob[oó]", re.IGNORECASE),
             re.compile(r"QEMU\s+end-to-end\s+pendiente", re.IGNORECASE),
             re.compile(r"la\s+instalaci[oó]n\s+real\s+en\s+QEMU\s+sigue\s+pendiente", re.IGNORECASE),
+            re.compile(r"QEMU\s+4/4\s+del\s+ciclo\b", re.IGNORECASE),
+            re.compile(r"QEMU\s+post-fusi[oó]n\s+(?:validado|completado|PASS)\b", re.IGNORECASE),
+            re.compile(r"H-06\s*\(High", re.IGNORECASE),
         )
         for path, text in active_texts().items():
             lines = text.splitlines()
@@ -380,25 +395,136 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
     def test_project_status_reflects_cycle_state(self) -> None:
         text = strip_historical_sections(read(DOCS / "PROJECT_STATUS.md"))
         for needle in (
-            "12 PRs nuevas abiertas",
-            "QEMU 4/4",
+            "14f822a61aa301d198d58f95066ddbd00c6fd7c2",
+            "deec668d19775bfd3280bd5792daf405415279e2",
+            "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+            "MERGED",
+            "0 PRs abiertas",
+            "H-01",
+            "INC-04-01",
+            "BLOCKED",
+            "0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122",
             "NO-GO por C-01",
             "0.1 no está finalizada",
-            "ninguna fusionada",
         ):
             self.assertIn(needle, text, needle)
         for forbidden in (
+            "12 PRs nuevas abiertas",
+            "ninguna fusionada",
             "No hay PRs abiertas",
+            "4af948d2",
             "instalación sin probar",
             "la instalación\na disco no se probó",
         ):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertRegex(text, r"Archinstall 4\.5")
         self.assertRegex(text, r"Calamares 3\.4\.3")
+        self.assertRegex(text, r"rollback")
+        self.assertRegex(text, r"no se gener[oó] ISO nueva")
+
+    def test_dependencies_lock_and_main_state_match_docs(self) -> None:
+        lock = read(ROOT / "dependencies.lock")
+        packages_pin = re.search(r"^ZANKOURIA_PACKAGES_SHA=([0-9a-f]{40})$", lock, re.M)
+        branding_pin = re.search(r"^ZANKOURIA_BRANDING_SHA=([0-9a-f]{40})$", lock, re.M)
+        self.assertIsNotNone(packages_pin)
+        self.assertIsNotNone(branding_pin)
+        pin = packages_pin.group(1)
+        self.assertEqual(branding_pin.group(1), "cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6")
+        # La rama de docs debe ser válida sobre main (lock 5ea69455, H-01 abierta)
+        # y sobre el árbol combinado con next/lock-resync (lock deec668d).
+        self.assertIn(
+            pin,
+            {
+                "5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785",
+                "deec668d19775bfd3280bd5792daf405415279e2",
+            },
+        )
+        canonical_conditional = (
+            "Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el resync "
+            "está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`"
+        )
+        stale_when_resynced = (
+            r"main aún fija packages `?5ea69455",
+            r"main sigue fijando packages `?5ea69455",
+            r"lock (?:de linux )?(?:en main )?aún fija (?:packages )?`?5ea69455",
+            r"lock en main aún fija packages `?5ea69455",
+        )
+        for name in (
+            "README.md",
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/ROADMAP.md",
+            "docs/DEPENDENCY_GRAPH.md",
+            "docs/CLEAN_CHROOT_BUILD.md",
+            "docs/DEPENDENCIES_LOCK_SEMANTICS.md",
+        ):
+            raw = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
+            text = " ".join(re.sub(r"(?m)^>\s?", "", raw).split())
+            for needle in (
+                "H-01",
+                "5ea69455",
+                "deec668d",
+                "next/lock-resync",
+                canonical_conditional,
+            ):
+                self.assertIn(needle, text, f"{name}: falta {needle!r}")
+            if pin.startswith("5ea69455"):
+                self.assertIn("H-01 abierta", text, name)
+                self.assertIn("pendiente de publicar/fusionar", text, name)
+            else:
+                self.assertIn("H-01 resuelta", text, name)
+                self.assertIn("resync está aplicado en ese árbol", text, name)
+                for pattern in stale_when_resynced:
+                    self.assertNotRegex(
+                        text,
+                        pattern,
+                        f"{name}: afirma lock viejo como actual tras resync",
+                    )
+            self.assertIn(pin[:8], text, f"{name}: no menciona el pin actual {pin[:8]}")
+        for name in (
+            "README.md",
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/DEPENDENCY_GRAPH.md",
+        ):
+            raw = read(ROOT / name) if name == "README.md" else read(DOCS / Path(name).name)
+            text = " ".join(raw.split())
+            self.assertIn("14f822a6", text, name)
+
+    def test_post_merge_iso_and_qemu_state_is_honest(self) -> None:
+        for name in (
+            "docs/PROJECT_STATUS.md",
+            "docs/IMPLEMENTATION_STATUS.md",
+            "docs/IMPLEMENTATION_GUIDE.md",
+            "docs/LIVE_ISO.md",
+            "docs/INSTALLATION.md",
+            "docs/ARCHINSTALL.md",
+            "docs/CLEAN_CHROOT_BUILD.md",
+            "docs/DEPENDENCY_GRAPH.md",
+            "docs/ROADMAP.md",
+        ):
+            text = strip_historical_sections(read(DOCS / Path(name).name))
+            lower = text.lower()
+            self.assertIn("inc-04-01", lower, name)
+            self.assertTrue(
+                "blocked" in lower or "no se generó iso nueva" in lower or "no se genero iso nueva" in lower,
+                f"{name}: no declara el bloqueo/no ISO post-fusión",
+            )
+            self.assertTrue(
+                "ciclo previo" in lower or "no es una validación post-fusión" in lower or "no a una validación post-fusión" in lower,
+                f"{name}: no distingue evidencia QEMU previa de validación post-fusión",
+            )
+        for name in ("docs/PROJECT_STATUS.md", "docs/LIVE_ISO.md"):
+            text = read(DOCS / Path(name).name)
+            self.assertIn("0c1f2724", text, name)
+            self.assertRegex(text, r"experimental|rollback", name)
 
     def test_no_agent_cycle_labels_in_active_product_docs(self) -> None:
         agent = re.compile(r"\bAgentes?\s+\d+\b")
         evidence = re.compile(r"agent-\d+-evidence")
+        external = re.compile(r"\.local/share/zankouria|informe de Agent\b")
         for path, text in active_texts().items():
             for line in text.splitlines():
                 self.assertIsNone(
@@ -408,6 +534,10 @@ class LegacyTermsAndCommandsTests(unittest.TestCase):
                 self.assertIsNone(
                     evidence.search(line),
                     f"{path.name}: referencia a evidencia externa no instalada: {line}",
+                )
+                self.assertIsNone(
+                    external.search(line),
+                    f"{path.name}: referencia externa/ruta local no instalada: {line}",
                 )
 
 
@@ -475,10 +605,84 @@ class ProductFactsDocsTests(unittest.TestCase):
             "consentimiento",
             "AUR",
             "zankouria-profiles",
+            "linux-firmware",
+            "intel-ucode",
+            "amd-ucode",
+            "M-11",
         ):
             self.assertIn(needle, text, needle)
         self.assertNotRegex(text, r"(?m)^\| `foss-only` \|")
         self.assertNotRegex(text, r"(?m)^\| `nvidia-official` \|")
+
+    def test_foss_policy_base_exception_matches_present_profiles(self) -> None:
+        policy = " ".join(read(DOCS / "FOSS_POLICY.md").split())
+        # La política debe describir ambos estados sin presentar Base como FOSS-only.
+        for needle in (
+            "254 paquetes",
+            "260 paquetes",
+            "linux-firmware",
+            "Mixed",
+            "required",
+            "intel-ucode",
+            "amd-ucode",
+            "Proprietary",
+            "opcionales condicionados por CPU",
+            "excepción de firmware",
+        ):
+            self.assertIn(needle, policy, f"FOSS_POLICY: falta {needle!r}")
+        packages_dir = os.environ.get("ZANKOURIA_PACKAGES_DIR")
+        candidates = [Path(packages_dir)] if packages_dir else []
+        candidates.append(ROOT / "deps" / "zankouria-packages")
+        profiles_dir = None
+        for candidate in candidates:
+            if (candidate / "profiles" / "base" / "profile.yaml").is_file() and (
+                candidate / "profiles" / "catalog" / "verified-packages.yaml"
+            ).is_file():
+                profiles_dir = candidate
+                break
+        if profiles_dir is None:
+            # Sin checkout de packages (p. ej. test aislado sobre main): la
+            # política ya declara el contrato condicional de ambos estados.
+            return
+        import yaml
+
+        base = yaml.safe_load((profiles_dir / "profiles/base/profile.yaml").read_text(encoding="utf-8"))
+        catalog = yaml.safe_load(
+            (profiles_dir / "profiles/catalog/verified-packages.yaml").read_text(encoding="utf-8")
+        )
+        packages = base.get("packages", [])
+        classes = {p["name"]: p.get("license_class") for p in catalog.get("packages", [])}
+        by_name = {p["name"]: p for p in packages}
+        catalog_count = len(catalog.get("packages", []))
+        if "linux-firmware" in by_name:
+            # Árbol M-11 combinado (260 paquetes): Base declara firmware Mixed
+            # required y microcódigos Proprietary opcionales condicionados.
+            self.assertEqual(catalog_count, 260)
+            self.assertEqual(by_name["linux-firmware"].get("license_class"), "Mixed")
+            self.assertEqual(by_name["linux-firmware"].get("role"), "required")
+            self.assertEqual(classes.get("linux-firmware"), "Mixed")
+            for ucode in ("intel-ucode", "amd-ucode"):
+                self.assertIn(ucode, by_name, ucode)
+                self.assertEqual(by_name[ucode].get("license_class"), "Proprietary")
+                self.assertEqual(by_name[ucode].get("role"), "optional")
+                self.assertEqual(classes.get(ucode), "Proprietary")
+            self.assertIn("260 paquetes", policy)
+            self.assertRegex(policy, r"linux-firmware.*Mixed.*required")
+            self.assertRegex(policy, r"intel-ucode.*amd-ucode|amd-ucode.*intel-ucode")
+        else:
+            # Baseline main (254 paquetes): Base no incluye Mixed/Proprietary en
+            # el manifiesto; la política mantiene la excepción documentada y el
+            # contrato condicional M-11 para el árbol combinado.
+            self.assertEqual(catalog_count, 254)
+            mixed_in_base = [
+                p["name"]
+                for p in packages
+                if p.get("license_class") in {"Mixed", "Proprietary", "Unknown"}
+            ]
+            self.assertEqual(mixed_in_base, [])
+            self.assertIn("254 paquetes", policy)
+            self.assertIn("excepción de firmware", policy)
+            self.assertIn("260 paquetes", policy)
 
     def test_kde_theme_documents_welcome_and_light_scheme(self) -> None:
         text = read(DOCS / "KDE_THEME.md")

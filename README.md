@@ -71,9 +71,17 @@ El código vive en tres repositorios públicos:
 | [zankouria-packages](https://github.com/Zankouria-Linux/zankouria-packages) | PKGBUILDs propios, CLI, perfiles, configuración Calamares y pruebas |
 | [zankouria-branding](https://github.com/Zankouria-Linux/zankouria-branding) | Identidad visual, tema KDE, wallpapers, branding de SDDM/Calamares |
 
-`dependencies.lock` fija el commit exacto de packages (`5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785`)
-y branding (`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`) que consume el build; el estado de
-referencia del ciclo es `zankouria-linux` `4af948d2ac3707b22f6fcf77cd6b533b84a6f559`.
+`dependencies.lock` (H-01): el baseline de `main` fija packages
+`5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta) y branding
+`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; la rama de resync `next/lock-resync` fija packages
+`deec668d19775bfd3280bd5792daf405415279e2` (H-01 resuelta en esa rama, pendiente de
+publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`. Estado de
+referencia verificado (2026-12-29): `zankouria-linux` `main`
+`14f822a61aa301d198d58f95066ddbd00c6fd7c2`, packages `main`
+`deec668d19775bfd3280bd5792daf405415279e2`, branding `main`
+`cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; las 12 PRs del ciclo (#22–#31 en packages y
+#32–#33 en linux) están fusionadas y no hay PRs abiertas.
 
 ## Implementación (0.1-alpha)
 
@@ -86,8 +94,8 @@ referencia del ciclo es `zankouria-linux` `4af948d2ac3707b22f6fcf77cd6b533b84a6f
 | Repositorio local firmado (clave dev) | Implementado; faltan claves y repo de producción |
 | Branding, wallpapers y tema KDE | Paquetes construidos; render verificado; SDDM sin captura; paleta canónica Zankou sin amarillo/dorado |
 | `zankouria-calamares` + `zankouria-calamares-config` | Calamares 3.4.3-1 (`provides=('calamares')`) y configuración `/etc/calamares`; ruta gráfica experimental integrada en la ISO live |
-| Perfil mkarchiso + KDE + Archinstall 4.5 / Calamares 3.4.3 | ISO experimental construida; BIOS/UEFI live QEMU y T480s físico validados; QEMU 4/4 del ciclo (BIOS/UEFI, Archinstall/Calamares, ISO experimental) cubre instalación, primer arranque, SDDM/KDE, Welcome y CLI |
-| ISO y pruebas QEMU | ISO `out/iso/zankouria-linux-0.1.0-x86_64.iso` de referencia no publicada; sin firma criptográfica ni reproducibilidad; build experimental (`make build-iso`) |
+| Perfil mkarchiso + KDE + Archinstall 4.5 / Calamares 3.4.3 | ISO experimental histórica construida (ZK-040); BIOS/UEFI live QEMU y T480s físico validados sobre esa ISO; la evidencia QEMU experimental 4/4 del ciclo previo (BIOS/UEFI, Archinstall/Calamares) corresponde a una ISO experimental no pública y no a una validación post-fusión |
+| ISO y pruebas QEMU | ISO histórica experimental de referencia/rollback `out/iso/zankouria-linux-0.1.0-x86_64.iso` (no publicada, sin firma ni reproducibilidad). En el ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed por INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED) |
 
 Comandos:
 
@@ -100,6 +108,12 @@ make build-repository
 make build-iso
 make test
 ```
+
+En el estado post-fusión (con el resync de lock aplicado o pendiente de integrar), `make build-iso`/`make build-packages` quedan bloqueados
+fail-closed antes de Docker por INC-04-01: `zankouria-packages` main incorpora el PKGBUILD
+`hardware-probe` (PR #31) y el conjunto esperado en linux main todavía enumera los 9 paquetes
+previos; `make test-build-contract` falla por la misma causa. No se debilitó ningún gate para
+forzar el build.
 
 `make build-packages` construye los nueve paquetes en chroot limpio con devtools
 dentro de un contenedor Arch aislado. El modo `snapshot-experimental` requiere el
@@ -159,24 +173,39 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
   [Archinstall](docs/ARCHINSTALL.md), [ISO live](docs/LIVE_ISO.md),
   [seguridad live](docs/LIVE_SECURITY.md), [identidad visual](docs/VISUAL_IDENTITY.md) y
   [tema KDE](docs/KDE_THEME.md)) y 18 ADRs (13 aprobadas, 5 pendientes).
-- Estado de referencia verificado el 2026-12-17: `zankouria-linux` `4af948d2` (mains de
-  packages `5ea69455` y branding `cdc6cde3` fijados en `dependencies.lock`). Gates de
-  separación 0-3 aprobados históricamente, con evidencia formal pendiente de
-  conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`.
-- Paquetes y repositorio local: nueve paquetes (seis de `zankouria-packages` —base, keyring,
-  CLI, perfiles, Calamares y configuración Calamares— y tres de `zankouria-branding`) firmados
-  con clave de desarrollo; sin claves, snapshots ni repo remoto de producción.
-- ISO experimental de referencia ZK-040: SHA-256
-  `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI validados en
-  QEMU y T480s probado; sin instalación a disco, firma de ISO ni reproducibilidad demostrada.
+- Estado de referencia verificado el 2026-12-29: `zankouria-linux` `main`
+  `14f822a61aa301d198d58f95066ddbd00c6fd7c2`, `zankouria-packages` `main`
+  `deec668d19775bfd3280bd5792daf405415279e2` y `zankouria-branding` `main`
+  `cdc6cde316c9371fb8bc1df8c8d1be3fed9524e6`; CI hosted de `main` en verde en los tres
+  repositorios. Gates de separación 0-3 aprobados históricamente, con evidencia formal
+  pendiente de conservar/verificar; ZK-001, ZK-006, ZK-007 y ZK-020 permanecen `PARTIAL`.
+- `dependencies.lock` (H-01): baseline de `main` con packages
+  `5ea69455d2b12e06dc7cd2cdbc0d6fbdeb517785` (H-01 abierta) y branding `cdc6cde3…`; la rama
+  de resync `next/lock-resync` fija packages `deec668d…` (H-01 resuelta en esa rama, pendiente
+  de publicar/fusionar). Si el árbol actual ya contiene `deec668d…` en `dependencies.lock`, el
+  resync está aplicado en ese árbol y `5ea69455…` es solo el baseline previo de `main`.
+- Paquetes y repositorio local: nueve paquetes del build (seis de `zankouria-packages`
+  —base, keyring, CLI, perfiles, Calamares y configuración Calamares— y tres de
+  `zankouria-branding`) firmados con clave de desarrollo; `zankouria-packages` main añade
+  además el tooling experimental `license-audit` y `hardware-probe` (PRs #30 y #31 fusionadas),
+  no incluido aún en el conjunto esperado del build de paquetes/ISO. Sin claves, snapshots ni
+  repo remoto de producción.
+- ISO histórica experimental de referencia/rollback ZK-040: SHA-256
+  `0c1f272493c7e33fca4d78383727c2bcb7392da3a85407954304679a0197c122`; BIOS/UEFI live QEMU y
+  T480s probado sobre esa ISO; sin firma de ISO ni reproducibilidad demostrada. En el ciclo
+  post-fusión **no se generó ISO nueva**: el build quedó bloqueado fail-closed antes de Docker
+  por INC-04-01 (deriva `hardware-probe` vs conjunto esperado) e INC-04-02..04, y la
+  **validación QEMU post-fusión no se ejecutó (BLOCKED)**.
 - Instaladores: Archinstall 4.5 es la ruta de referencia y avanzada; Calamares 3.4.3 está
   integrado como ruta gráfica alternativa experimental con `zankouria-calamares` +
   `zankouria-calamares-config`. Ambos están completos como integración estática/experimental,
-  ninguno es declarado único; la evidencia QEMU experimental del ciclo es 4/4 (BIOS/UEFI,
-  Archinstall/Calamares, instalación y primer arranque con Welcome/CLI).
-- PRs del ciclo: 12 PRs nuevas abiertas (#22–#31 en packages y #32–#33 en linux) pendientes
-  de revisión/aprobación y sin fusionar; release 0.1 NO-GO por C-01 (sin cadena de confianza
-  de producción). 0.1 no está finalizada.
+  ninguno es declarado único; la evidencia QEMU experimental 4/4 (BIOS/UEFI,
+  Archinstall/Calamares, instalación y primer arranque con Welcome/CLI) pertenece al ciclo
+  previo sobre una ISO experimental no pública y no sustituye la validación post-fusión.
+- PRs del ciclo: #22–#31 en packages y #32–#33 en linux están **MERGED** (autoría
+  `Garnica1999`, `merged_by` `Zankouria-Linux`), con **0 PRs abiertas**. Release 0.1 NO-GO por
+  C-01 (sin cadena de confianza de producción); 0.1 no está finalizada. M-04 residual en
+  seguimiento (docs de perfiles/license-audit/CLI y snapshot fuera de esta reconciliación).
 - Perfiles: Base FOSS + perfiles opcionales (`development`, `ai-ml`, `data-engineering`,
   `local-llm`, `gaming`) + add-ons GPU separados; la CLI consume el validador central instalado
   y registra estado en `/var/lib/zankouria/profiles/state.json`; la selección pendiente del
@@ -189,9 +218,11 @@ Estado detallado, bloqueos y registro de pruebas: [docs/IMPLEMENTATION_STATUS.md
 
 No se afirma compatibilidad universal de hardware ni estabilidad. La instalación de referencia
 de 0.1 es `archinstall`; Calamares se integra en la ISO live como instalador gráfico
-alternativo experimental. La evidencia QEMU experimental del ciclo (4/4 BIOS/UEFI) cubre ambos
-instaladores; no hay validación en hardware físico ni release firmada y el release 0.1 es
-NO-GO por C-01 (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)). No se declara 0.1 finalizada.
+alternativo experimental. La evidencia QEMU experimental 4/4 (BIOS/UEFI) del ciclo previo
+cubre ambos instaladores sobre una ISO no pública; en el ciclo post-fusión no hubo ISO nueva
+ni QEMU (BLOCKED), no hay validación funcional completa en hardware físico ni release firmada,
+y el release 0.1 es NO-GO por C-01 (ver [docs/LIVE_ISO.md](docs/LIVE_ISO.md)). No se declara
+0.1 finalizada.
 
 ## Roadmap
 

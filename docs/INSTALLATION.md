@@ -6,21 +6,24 @@ alternativa con Calamares** (experimental, integrada y validada estáticamente;
 paquetes `zankouria-calamares` 3.4.3-1 con `provides=('calamares')` y
 `zankouria-calamares-config`); este documento cubre Archinstall y enlaza
 [LIVE_ISO.md](LIVE_ISO.md) para la ruta Calamares. Ambas rutas están completas
-como integración experimental; la evidencia QEMU experimental del ciclo cubre 4/4
-escenarios BIOS/UEFI (Archinstall 4.5 y Calamares 3.4.3: instalación, primer arranque,
-SDDM/KDE, Welcome y CLI). Ninguna ruta se declara release ni 0.1 finalizada; el
-release 0.1 es NO-GO por C-01 (sin cadena de confianza de producción).
+como integración experimental; la evidencia QEMU experimental 4/4 del ciclo previo
+cubre escenarios BIOS/UEFI (Archinstall 4.5 y Calamares 3.4.3: instalación, primer
+arranque, SDDM/KDE, Welcome y CLI) sobre una ISO experimental no pública. En el ciclo
+post-fusión no se generó ISO nueva (build bloqueado fail-closed INC-04-01..04) y la
+validación QEMU post-fusión no se ejecutó (BLOCKED). Ninguna ruta se declara release ni
+0.1 finalizada; el release 0.1 es NO-GO por C-01 (sin cadena de confianza de producción).
 
 > Estado: presets, plantillas, validador y script post-install versionados y
 > validados estáticamente; el script post-install se prueba con raíces
 > temporales y los presets/layouts se validan con el parser real de Archinstall
-> 4.5 en contenedor. La validación QEMU del ciclo ejecutó BIOS/UEFI completos
-> (4/4 escenarios Archinstall 4.5 y Calamares 3.4.3 sobre ISO experimental) con
-> la plantilla corregida `flags: ["esp", "boot"]`; con la plantilla UEFI original
-> (solo `boot`) la instalación había fallado en systemd-boot con `Could not
-> detect EFI system partition`. La evidencia QEMU es experimental y no sustituye
-> hardware físico ni release firmada. No se declara 0.1 instalable ni finalizada
-> por este documento; release 0.1 NO-GO por C-01.
+> 4.5 en contenedor. La validación QEMU experimental del ciclo previo ejecutó
+> BIOS/UEFI completos (4/4 escenarios Archinstall 4.5 y Calamares 3.4.3 sobre ISO
+> experimental no pública) con la plantilla corregida `flags: ["esp", "boot"]`;
+> con la plantilla UEFI original (solo `boot`) la instalación había fallado en
+> systemd-boot con `Could not detect EFI system partition`. La evidencia QEMU es
+> experimental y no sustituye hardware físico ni release firmada. La validación QEMU
+> post-fusión no se ejecutó (BLOCKED). No se declara 0.1 instalable ni finalizada por
+> este documento; release 0.1 NO-GO por C-01.
 
 ## Requisitos y alcance
 
@@ -221,11 +224,12 @@ Son plantillas **destructivas** (`wipe: true`) con dispositivo placeholder
 para copiarlas sin más a un equipo real. Ver
 `/usr/share/zankouria/archinstall/disk-layouts/README.md`. No se ejecutó
 particionado real en las pruebas de este repositorio; las pruebas validan la
-geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor) y
-la validación QEMU del ciclo probó en UEFI un fixture con
-`flags: ["esp", "boot"]`. La plantilla corregida queda pendiente de
-revalidación UEFI en la ISO experimental del ciclo (4/4 escenarios BIOS/UEFI
-Archinstall/Calamares); no se declara 0.1 instalable/finalizada ni release.
+geometría y flags (incluido el parser real de Archinstall 4.5 en contenedor); la
+validación QEMU experimental del ciclo previo probó en UEFI un fixture con
+`flags: ["esp", "boot"]` y cubrió 4/4 escenarios BIOS/UEFI Archinstall/Calamares
+sobre ISO experimental no pública. En el ciclo post-fusión no se generó ISO nueva
+(INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED); no se
+declara 0.1 instalable/finalizada ni release.
 
 ## 5. Primer arranque y repositorio del sistema instalado
 
@@ -281,16 +285,20 @@ debilitadas), rechaza claves dev/`zankouria-keyring` y deja
 
 Limitaciones conocidas actualmente:
 
-- La evidencia QEMU experimental del ciclo (4/4 BIOS/UEFI) cubrió instalación,
-  primer arranque, SDDM/KDE, Welcome y CLI con Archinstall 4.5 y Calamares 3.4.3;
-  no hay validación en hardware físico ni release de producción, y la matriz de
+- La evidencia QEMU experimental 4/4 (BIOS/UEFI) del ciclo previo cubrió
+  instalación, primer arranque, SDDM/KDE, Welcome y CLI con Archinstall 4.5 y
+  Calamares 3.4.3 sobre una ISO experimental no pública; no hay validación
+  funcional completa en hardware físico ni release de producción, y la matriz de
   equivalencia documenta diferencias justificadas (bootloader/apps/upstream) sin
   declarar paridad total.
+- En el ciclo post-fusión no se generó ISO nueva (build bloqueado fail-closed
+  INC-04-01..04) y la validación QEMU post-fusión no se ejecutó (BLOCKED).
 - La ruta gráfica alternativa Calamares está integrada como experimental; no se
   declara release ni equivalente formal sin revisión de la matriz QEMU.
-- La ISO es experimental y no se publica ni se firma como release; release 0.1
-  NO-GO por C-01 (sin claves, repositorio ni firma de producción) y los perfiles
-  que instalen paquetes Zankouria nuevos necesitarán un repo firmado cuando exista.
+- La ISO histórica (`0c1f2724…`) es experimental y no se publica ni se firma como
+  release; release 0.1 NO-GO por C-01 (sin claves, repositorio ni firma de
+  producción) y los perfiles que instalen paquetes Zankouria nuevos necesitarán un
+  repo firmado cuando exista.
 
 ## 6. Perfiles opcionales: qué instala la base y cómo elegir después
 
