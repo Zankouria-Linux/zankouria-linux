@@ -46,6 +46,7 @@ EXPECTED_PACKAGES = (
     "zankouria-keyring",
     "zankouria-calamares",
     "zankouria-calamares-config",
+    "hardware-probe",
 )
 
 
@@ -663,6 +664,14 @@ class PackageBuildOrderTests(unittest.TestCase):
         self.assertEqual(host, list(EXPECTED_PACKAGES))
         self.assertEqual(inner, list(EXPECTED_PACKAGES))
 
+    def test_expected_package_set_is_complete_and_unique(self) -> None:
+        self.assertEqual(len(EXPECTED_PACKAGES), 10)
+        self.assertEqual(len(set(EXPECTED_PACKAGES)), len(EXPECTED_PACKAGES))
+        self.assertIn("hardware-probe", EXPECTED_PACKAGES)
+        for script in (BUILD_PACKAGES, INNER_PACKAGES):
+            names = parse_shell_array(script.read_text(encoding="utf-8"), "EXPECTED_PACKAGES")
+            self.assertEqual(len(names), len(set(names)), f"duplicados en {script}")
+
     def test_dependency_order_is_explicit(self) -> None:
         inner = parse_shell_array(INNER_PACKAGES.read_text(encoding="utf-8"), "EXPECTED_PACKAGES")
         index = {name: pos for pos, name in enumerate(inner)}
@@ -698,6 +707,7 @@ class PackageBuildOrderTests(unittest.TestCase):
             ("zankouria-profiles", "usr/share/zankouria/profiles/catalog/verified-packages.yaml"),
             ("zankouria-calamares", "usr/bin/calamares"),
             ("zankouria-calamares-config", "etc/calamares/settings.conf"),
+            ("hardware-probe", "usr/bin/hardware-probe"),
         ):
             self.assertRegex(text, rf"(?m)^\s*{re.escape(name)}\)")
             self.assertIn(path, text)

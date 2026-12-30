@@ -385,6 +385,7 @@ try:
         "zankouria-keyring",
         "zankouria-profiles",
         "zankouria-wallpapers",
+        "hardware-probe",
     ]
     for package_name in expected:
         (packages_dir / f"{package_name}-0.1.0-1-any.pkg.tar.zst").write_bytes(
@@ -1284,7 +1285,7 @@ class BuildContractTests(unittest.TestCase):
         postcheck = (build_dir / "logs" / "inputs-final-postcheck.log").read_text(encoding="utf-8")
         self.assertIn("OK build-inputs verify-final", postcheck)
         packages = sorted((self.h.root / "out" / "packages").glob("*.pkg.tar.zst"))
-        self.assertEqual(len(packages), 9)
+        self.assertEqual(len(packages), 10)
         self.assertTrue((self.h.root / "out" / "packages" / "BUILD_MANIFEST.json").is_file())
 
     def test_successful_path_rejects_tampered_final_or_host_manifest(self):
