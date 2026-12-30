@@ -39,7 +39,9 @@ la identidad visual (sin amarillo/dorado en UI ni Calamares) en
 
 - Usuario live único `zankouria` (UID por defecto), shell `/bin/bash`, grupos
   suplementarios `video,render,audio,storage`; **sin `wheel`** (se elimina con
-  `gpasswd -d` si existiera). Home `0700` propiedad de `zankouria`.
+  `gpasswd -d` si existiera). Home `0700` propiedad de `zankouria`. `bluez`
+  de Arch no crea grupo `bluetooth`; el acceso local a `/dev/rfkill` se cubre
+  con la ACL `uaccess` del asiento activo (SDDM) y no se añaden grupos extra.
 - `root` y `zankouria` tienen la contraseña **bloqueada** (`usermod -p '!'`).
   No hay contraseña universal, vacía ni por defecto. `root` conserva shell
   `/usr/bin/bash` pero no puede autenticarse.
@@ -105,19 +107,28 @@ zankouria ALL=(root) NOPASSWD: /usr/bin/calamares "", \
 
 ### Servicios live y primer arranque
 
-- Servicios habilitados explícitamente: **solo `NetworkManager.service` y
-  `sddm.service`**; `set-default graphical.target`. `bluetooth.service` no se
-  habilita en el live (el sistema instalado sí lo habilita mediante los
-  servicios de los instaladores y de `zankouria-base`).
+- Servicios habilitados explícitamente: **`NetworkManager.service`,
+  `bluetooth.service` y `sddm.service`**; `set-default graphical.target`.
+  Bluetooth es funcionalidad de producto del live (`bluez`, `bluez-utils`,
+  `bluedevil` y firmware de `linux-firmware`): `customize_airootfs.sh` habilita
+  `bluetooth.service` y no lo deshabilita ni lo enmascara, de modo que
+  `bluedevil` usa D-Bus `org.bluez` (alias `dbus-org.bluez.service`) sin root.
+  El servicio conserva `ConditionPathIsDirectory=/sys/class/bluetooth`; sin
+  adaptador o módulo (por ejemplo en QEMU) puede quedar `inactive` aunque esté
+  `enabled`, comportamiento normal y no fallo de instalación. El sistema
+  instalado lo habilita mediante Archinstall/Calamares y `zankouria-base`.
 - Se eliminan del live los symlinks/servicios heredados de releng que no
   aplican: `sshd.service`, `iwd.service`, `systemd-networkd.service`,
   `systemd-networkd.socket`, `systemd-networkd-wait-online.service`,
-  `ModemManager.service`, `bluetooth.service` (si estuviera habilitado),
-  `cloud-init.target.wants/`, `pacman-init.service` y
+  `ModemManager.service`, `cloud-init.target.wants/`, `pacman-init.service` y
   `etc-pacman.d-gnupg.mount`. `NetworkManager` queda como único gestor de red;
   `systemd-resolved` y `systemd-timesyncd` estándar de releng se conservan.
 - No hay servicios de desarrollo, generadores de claves ni importadores de
   claves en boot.
+- Diagnóstico Bluetooth de solo lectura: `/usr/local/bin/zankouria-diagnose-bluetooth`
+  (mismo contenido que `scripts/diagnose-bluetooth.sh`). No usa root, no
+  modifica servicios/rfkill/módulos/red y redacta MAC y `Name`/`Alias` del
+  adaptador.
 
 ### Claves dev, keyring y pacman live
 

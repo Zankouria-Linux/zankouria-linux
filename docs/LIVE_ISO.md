@@ -126,9 +126,33 @@ sentinel `~/.local/state/zankouria/welcome-seen` tras cerrar la ventana real.
 El paquete también instala `/etc/xdg/plasma-welcomerc` para suprimir Plasma
 Welcome Center sin modificar `plasma-welcome`.
 
+`linux-firmware` es un meta paquete: resuelve los splits por fabricante
+(`linux-firmware-intel`, `-atheros`, `-broadcom`, `-realtek`, `-mediatek`,
+etc.) que aportan el firmware Bluetooth (`intel/ibt-*`, `rtl_bt/*`,
+`brcm/*.hcd`, `ar3k/*`, MediaTek). No se listan splits sueltos en
+`packages.x86_64`; el meta garantiza el set por defecto.
+
 No se incluyen `zankouria-keyring` (solo desarrollo), claves privadas,
 paquetes completos de perfiles AI/ML/Data/Local LLM/Gaming ni drivers GPU
 propietarios automáticos. La ISO no se presenta como imagen de release.
+
+### Bluetooth en live
+
+La ISO incluye `bluez`, `bluez-utils`, `bluedevil` y el firmware del meta
+`linux-firmware`. `customize_airootfs.sh` habilita `bluetooth.service` (sin
+enmascararlo ni deshabilitarlo): KDE Plasma usa `bluedevil` sobre el bus de
+sistema `org.bluez` y el alias `dbus-org.bluez.service`, sin root y sin abrir
+SSH, consola ni red. El servicio conserva
+`ConditionPathIsDirectory=/sys/class/bluetooth`; en QEMU sin adaptador puede
+quedar `inactive` aunque esté `enabled`, mientras que en hardware real el
+módulo `btusb` y el firmware se cargan al aparecer el adaptador. El sistema
+instalado habilita `bluetooth.service` mediante Archinstall/Calamares.
+
+Diagnóstico de solo lectura (sin root, sin modificar estado; redacta MAC y
+`Name`/`Alias`): `/usr/local/bin/zankouria-diagnose-bluetooth` (mismo script
+versionado en `scripts/diagnose-bluetooth.sh`). Recoge paquetes, servicio y
+D-Bus, módulos/sysfs, rfkill, `lspci`/`lsusb`, `bluetoothctl`, firmware y logs;
+no inicia servicios, no desbloquea rfkill ni empareja dispositivos.
 
 ## 4. Repositorio Zankouria en live y en el sistema instalado
 

@@ -1,0 +1,1 @@
+../iso/profile/airootfs/usr/local/bin/zankouria-diagnose-bluetooth

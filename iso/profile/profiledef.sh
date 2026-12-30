@@ -21,6 +21,7 @@ file_permissions=(
   ["/usr/local/bin/zankouria-install-calamares"]="0:0:755"
   ["/usr/local/bin/zankouria-archinstall"]="0:0:755"
   ["/usr/local/bin/zankouria-sanitize-installed-pacman"]="0:0:755"
+  ["/usr/local/bin/zankouria-diagnose-bluetooth"]="0:0:755"
   ["/etc/skel/Desktop/zankouria-install-calamares.desktop"]="0:0:755"
   ["/etc/skel/Desktop/zankouria-archinstall.desktop"]="0:0:755"
 )
