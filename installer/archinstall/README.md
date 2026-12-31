@@ -80,6 +80,12 @@ El instalador solo deja `/etc/zankouria/profile-selection.json` con
   HTTP/HTTPS/text/html con `firefox.desktop` en `/etc/xdg/mimeapps.list`,
   `/etc/skel/.config/mimeapps.list` y `/etc/xdg/kdeglobals`, además de fusionar
   `/home/*/.config/mimeapps.list` existentes.
+- **Ownership de `.config` del usuario**: el post-install resuelve los usuarios
+  desde `/etc/passwd` del destino (o `--user`), crea/ajusta `.config` y
+  `mimeapps.list`/`kdeglobals`/`plasmarc` con el UID/GID del usuario y modos
+  seguros (`.config` 0755/0700, archivos 0644) para que KDE pueda escribir en
+  el primer arranque; falla cerrado si falta el usuario, el passwd, un UID/GID
+  válido o si hay symlinks, sin tocar homes ajenos ni `/home` entero.
 - **Selección pendiente**: JSON canónico `/etc/zankouria/profile-selection.json`
   del contrato v1.0 de Agente 1/8; nunca instala perfiles automáticamente.
 

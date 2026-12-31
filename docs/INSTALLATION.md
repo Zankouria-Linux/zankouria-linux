@@ -156,7 +156,10 @@ El preset fija:
   `firefox` y `firefox.desktop`, escribe las asociaciones de navegador
   predeterminado HTTP/HTTPS/text/html en `/etc/xdg/mimeapps.list`,
   `/etc/skel/.config/mimeapps.list`, `/etc/xdg/kdeglobals` y los
-  `/home/*/.config/mimeapps.list` existentes, escribe
+  `/home/*/.config/mimeapps.list` existentes, y crea o ajusta `.config` y los
+  archivos de usuario con el ownership UID/GID resuelto desde
+  `/etc/passwd` del destino (o `--user`), con modos seguros (`.config`
+  0755/0700, archivos 0644), escribe
   `/etc/zankouria/profile-selection.json` (vacío), el aviso legado
   `/etc/zankouria/perfiles-pendientes.txt` y `/etc/zankouria/repo-status.txt`.
   No instala perfiles, no ejecuta pacman, no descarga nada.
@@ -437,8 +440,11 @@ Reglas de licencia y seguridad:
 - **Fallo del post-install (`ERROR[...]`)**: el script falla cerrado si el
   `pacman.conf` destino tiene un `[zankouria]` no local, repos inesperados,
   mirrorlist inválido, `SigLevel` debilitado, clave dev o falta de paquetes
-  Zankouria. Revisa el mensaje y el log de Archinstall; no continuar con una
-  configuración de repos dudosa.
+  Zankouria. También falla cerrado si falta `/etc/passwd`, el usuario destino o
+  su home, si el UID/GID no es válido o si hay symlinks en las rutas de
+  `.config`; el ownership de `.config` y `mimeapps.list` del usuario se ajusta
+  al UID/GID de `/etc/passwd` (o `--user` en pruebas). Revisa el mensaje y el
+  log de Archinstall; no continuar con una configuración dudosa.
 - **Pantalla de login sin tema**: comprueba que `zankouria-branding` se
   instaló y que el greeter es `sddm` (no `plasma-login-manager`).
 - **Repositorio Zankouria tras reiniciar**: es esperado que no exista

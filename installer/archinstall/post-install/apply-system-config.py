@@ -15,6 +15,12 @@ Rutas que escribe/valida en el sistema destino:
 - `/etc/zankouria/repo-status.txt` (política de repositorio hasta ZK-030)
 - `/etc/xdg/mimeapps.list`, `/etc/skel/.config/mimeapps.list`, `/home/*/.config/mimeapps.list`
   y `/etc/xdg/kdeglobals` (asociaciones por defecto HTTP/HTTPS/text/html con Firefox)
+
+Los usuarios objetivo se resuelven desde `<root>/etc/passwd` (o `--user`), y
+`.config`/archivos gestionados en cada home se crean o ajustan con su UID/GID y
+modo seguros (`.config` 0755/0700 sin escritura de grupo/otros; archivos 0644)
+para que KDE pueda escribir en el primer arranque. Sin usuario/passwd/UID
+válidos o ante symlinks se falla cerrado antes de escribir estado.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 LIVE_SERVER = re.compile(r"file://" + r"/opt/" + r"zankouria/repo(?:/\$arch|/x86_64)?/?$")
 HEADER = re.compile(r"^\s*\[([^\]]+)\]\s*$")
@@ -62,6 +68,20 @@ MIMEAPPS_DEFAULT_TEXT = (
     + "".join(f"{entry}={DEFAULT_BROWSER}\n" for entry in DEFAULT_BROWSER_ENTRIES)
 )
 KDEGLOBALS_BROWSER_TEXT = "[General]\nBrowserApplication=firefox.desktop\n"
+PASSWD_RELATIVE = Path("etc/passwd")
+USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+NOLOGIN_SHELLS = frozenset(
+    {
+        "/bin/false",
+        "/usr/bin/false",
+        "/bin/nologin",
+        "/usr/bin/nologin",
+        "/sbin/nologin",
+        "/usr/sbin/nologin",
+    }
+)
+USER_CONFIG_FILES = ("mimeapps.list", "kdeglobals", "plasmarc")
+MAX_UID = 4294967294
 NOTICE_LEGACY = (
     "Zankouria Linux: instalación base completada.\n"
     "Perfiles opcionales (Development, AI/ML, Data Engineering, Local LLM, Gaming, GPU) "
@@ -279,7 +299,179 @@ def _reject_symlink_parents(path: Path) -> None:
             raise ConfigError("PATH_SYMLINK", f"{parent} es un symlink; no se escribe")
 
 
-def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
+def _lstat_or_none(path: Path):
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def _validate_user_paths(user: dict) -> None:
+    home_path: Path = user["home_path"]
+    _reject_symlink_parents(home_path)
+    st = _lstat_or_none(home_path)
+    if st is None:
+        raise ConfigError(
+            "TARGET_HOME_MISSING",
+            f"falta el home del usuario {user['name']}: {user['home']}",
+        )
+    if stat.S_ISLNK(st.st_mode):
+        raise ConfigError("PATH_SYMLINK", f"{home_path} es un symlink; no se escribe")
+    if not stat.S_ISDIR(st.st_mode):
+        raise ConfigError(
+            "TARGET_HOME_INVALID",
+            f"el home del usuario {user['name']} no es un directorio: {user['home']}",
+        )
+    config_dir = home_path / ".config"
+    config_st = _lstat_or_none(config_dir)
+    if config_st is not None:
+        if stat.S_ISLNK(config_st.st_mode):
+            raise ConfigError("PATH_SYMLINK", f"{config_dir} es un symlink; no se escribe")
+        if not stat.S_ISDIR(config_st.st_mode):
+            raise ConfigError(
+                "CONFIG_NOT_DIRECTORY",
+                f"{config_dir} existe y no es un directorio",
+            )
+    for name in USER_CONFIG_FILES:
+        path = config_dir / name
+        file_st = _lstat_or_none(path)
+        if file_st is None:
+            continue
+        if stat.S_ISLNK(file_st.st_mode):
+            raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
+        if not stat.S_ISREG(file_st.st_mode):
+            raise ConfigError("CONFIG_FILE_INVALID", f"{path} no es un archivo regular")
+
+
+def resolve_target_users(root: Path, requested_user: str | None = None) -> list[dict]:
+    """Resuelve usuarios objetivo desde <root>/etc/passwd y valida home/config."""
+    passwd = root / PASSWD_RELATIVE
+    _reject_symlink_parents(passwd)
+    if passwd.is_symlink():
+        raise ConfigError("PATH_SYMLINK", f"{passwd} es un symlink; no se escribe")
+    if not passwd.is_file():
+        raise ConfigError("PASSWD_MISSING", f"falta {PASSWD_RELATIVE} en el destino")
+    try:
+        text = passwd.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError("PASSWD_INVALID", f"no se pudo leer {PASSWD_RELATIVE}: {exc}") from exc
+    if requested_user is not None and not USER_NAME_RE.fullmatch(requested_user):
+        raise ConfigError("TARGET_USER_INVALID", f"usuario objetivo inválido: {requested_user!r}")
+    parsed: list[dict] = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.startswith("#"):
+            continue
+        fields = raw.split(":")
+        if len(fields) != 7:
+            raise ConfigError("PASSWD_INVALID", f"{PASSWD_RELATIVE}:{lineno}: se esperaban 7 campos")
+        name, _pw, uid_s, gid_s, _gecos, home, shell = fields
+        if not USER_NAME_RE.fullmatch(name):
+            raise ConfigError("PASSWD_INVALID", f"{PASSWD_RELATIVE}:{lineno}: nombre inválido {name!r}")
+        if not uid_s.isdigit() or not gid_s.isdigit():
+            raise ConfigError("PASSWD_INVALID", f"{PASSWD_RELATIVE}:{lineno}: UID/GID inválidos para {name!r}")
+        uid, gid = int(uid_s), int(gid_s)
+        if MAX_UID < uid or MAX_UID < gid:
+            raise ConfigError("PASSWD_INVALID", f"{PASSWD_RELATIVE}:{lineno}: UID/GID fuera de rango para {name!r}")
+        pure_home = PurePosixPath(home) if home else None
+        home_valid = (
+            pure_home is not None
+            and pure_home.is_absolute()
+            and ".." not in pure_home.parts
+            and 3 <= len(pure_home.parts)
+            and pure_home.parts[1] == "home"
+        )
+        user = {
+            "name": name,
+            "uid": uid,
+            "gid": gid,
+            "home": home,
+            "shell": shell,
+            "home_valid": home_valid,
+            "home_path": root.joinpath(*pure_home.parts[1:]) if home_valid else None,
+        }
+        parsed.append(user)
+    if requested_user is not None:
+        selected = [u for u in parsed if u["name"] == requested_user]
+        if not selected:
+            raise ConfigError("TARGET_USER_MISSING", f"usuario objetivo ausente en {PASSWD_RELATIVE}: {requested_user}")
+        user = selected[0]
+        if user["uid"] == 0:
+            raise ConfigError("TARGET_UID_INVALID", f"el usuario objetivo {requested_user!r} no puede ser root")
+        if not user["home_valid"]:
+            raise ConfigError(
+                "TARGET_HOME_INVALID",
+                f"home inválido para {requested_user!r}: {user['home']!r} (se espera /home/<usuario>)",
+            )
+        users = [user]
+    else:
+        users = [
+            u
+            for u in parsed
+            if u["uid"] != 0
+            and u["home_valid"]
+            and u["shell"] not in NOLOGIN_SHELLS
+        ]
+        if not users:
+            raise ConfigError(
+                "TARGET_USER_MISSING",
+                f"no hay usuario objetivo con home en /home en {PASSWD_RELATIVE}",
+            )
+    for user in users:
+        _validate_user_paths(user)
+    return users
+
+
+def _ensure_dir_owned(path: Path, uid: int, gid: int, mode: int = 0o755) -> bool:
+    st = _lstat_or_none(path)
+    created = False
+    if st is None:
+        _reject_symlink_parents(path)
+        os.mkdir(path, mode)
+        created = True
+        try:
+            os.chown(path, uid, gid, follow_symlinks=False)
+            os.chmod(path, mode)
+        except BaseException:
+            try:
+                os.rmdir(path)
+            except OSError:
+                pass
+            raise
+        return created
+    if stat.S_ISLNK(st.st_mode):
+        raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
+    if not stat.S_ISDIR(st.st_mode):
+        raise ConfigError("CONFIG_NOT_DIRECTORY", f"{path} existe y no es un directorio")
+    if st.st_uid != uid or st.st_gid != gid:
+        os.chown(path, uid, gid, follow_symlinks=False)
+    current_mode = stat.S_IMODE(st.st_mode)
+    target_mode = (current_mode | 0o700) & ~0o022
+    if target_mode != current_mode:
+        os.chmod(path, target_mode)
+    return created
+
+
+def _ensure_file_owner_mode(path: Path, uid: int, gid: int, mode: int = 0o644) -> None:
+    st = _lstat_or_none(path)
+    if st is None:
+        raise ConfigError("CONFIG_FILE_MISSING", f"falta {path}")
+    if stat.S_ISLNK(st.st_mode):
+        raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
+    if not stat.S_ISREG(st.st_mode):
+        raise ConfigError("CONFIG_FILE_INVALID", f"{path} no es un archivo regular")
+    if st.st_uid != uid or st.st_gid != gid:
+        os.chown(path, uid, gid, follow_symlinks=False)
+    if stat.S_IMODE(st.st_mode) != mode:
+        os.chmod(path, mode)
+
+
+def _atomic_write(
+    path: Path,
+    content: str,
+    mode: int = 0o644,
+    uid: int | None = None,
+    gid: int | None = None,
+) -> None:
     if path.is_symlink():
         raise ConfigError("PATH_SYMLINK", f"{path} es un symlink; no se escribe")
     _reject_symlink_parents(path)
@@ -290,6 +482,10 @@ def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
+        if uid is not None or gid is not None:
+            if uid is None or gid is None:
+                raise ConfigError("OWNERSHIP_INVALID", "uid y gid deben indicarse juntos")
+            os.chown(tmp_name, uid, gid, follow_symlinks=False)
         os.chmod(tmp_name, mode)
         os.replace(tmp_name, path)
     except BaseException:
@@ -354,8 +550,15 @@ def merge_mimeapps_defaults(text: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def ensure_default_browser(root: Path) -> dict:
-    """Escribe asociaciones por defecto HTTP/HTTPS/text/html con Firefox."""
+def ensure_default_browser(
+    root: Path,
+    users: list[dict] | None = None,
+    *,
+    user: str | None = None,
+) -> dict:
+    """Escribe asociaciones por defecto y deja .config/archivos del usuario."""
+    if users is None:
+        users = resolve_target_users(root, user)
     written: list[str] = []
     targets = [
         (root / "etc/xdg/mimeapps.list", MIMEAPPS_DEFAULT_TEXT),
@@ -370,28 +573,45 @@ def ensure_default_browser(root: Path) -> dict:
             continue
         _atomic_write(path, expected, mode=0o644)
         written.append(str(path.relative_to(root)))
-    homes = root / "home"
-    if homes.is_dir() and not homes.is_symlink():
-        for home in sorted(homes.iterdir()):
-            if not home.is_dir() or home.is_symlink():
-                continue
-            mimeapps = home / ".config" / "mimeapps.list"
-            if mimeapps.is_symlink():
-                raise ConfigError("PATH_SYMLINK", f"{mimeapps} es un symlink; no se escribe")
-            if mimeapps.is_file():
+    for target in users:
+        uid = target["uid"]
+        gid = target["gid"]
+        config_dir = target["home_path"] / ".config"
+        _ensure_dir_owned(config_dir, uid, gid)
+        for name in ("kdeglobals", "plasmarc"):
+            path = config_dir / name
+            if _lstat_or_none(path) is not None:
+                _ensure_file_owner_mode(path, uid, gid, mode=0o644)
+        mimeapps = config_dir / "mimeapps.list"
+        if mimeapps.is_symlink():
+            raise ConfigError("PATH_SYMLINK", f"{mimeapps} es un symlink; no se escribe")
+        if _lstat_or_none(mimeapps) is not None:
+            if not mimeapps.is_file():
+                raise ConfigError("CONFIG_FILE_INVALID", f"{mimeapps} no es un archivo regular")
+            try:
                 current = mimeapps.read_text(encoding="utf-8")
-                merged = merge_mimeapps_defaults(current)
-                if merged == current:
-                    continue
-                _atomic_write(mimeapps, merged, mode=0o644)
+            except UnicodeDecodeError as exc:
+                raise ConfigError("MIMEAPPS_ENCODING", f"{mimeapps} no es UTF-8 válido: {exc}") from exc
+            merged = merge_mimeapps_defaults(current)
+            if merged != current:
+                _atomic_write(mimeapps, merged, mode=0o644, uid=uid, gid=gid)
                 written.append(str(mimeapps.relative_to(root)))
             else:
-                _atomic_write(mimeapps, MIMEAPPS_DEFAULT_TEXT, mode=0o644)
-                written.append(str(mimeapps.relative_to(root)))
-    return {"default_browser": DEFAULT_BROWSER, "written": written}
+                _ensure_file_owner_mode(mimeapps, uid, gid, mode=0o644)
+        else:
+            _atomic_write(mimeapps, MIMEAPPS_DEFAULT_TEXT, mode=0o644, uid=uid, gid=gid)
+            written.append(str(mimeapps.relative_to(root)))
+    return {
+        "default_browser": DEFAULT_BROWSER,
+        "written": written,
+        "users": [
+            {"name": t["name"], "uid": t["uid"], "gid": t["gid"], "home": t["home"]}
+            for t in users
+        ],
+    }
 
 
-def apply(root: Path, now: str | None = None) -> dict:
+def apply(root: Path, now: str | None = None, user: str | None = None) -> dict:
     pacman_conf = root / "etc/pacman.conf"
     if pacman_conf.is_symlink():
         raise ConfigError("PACMAN_CONF_SYMLINK", "/etc/pacman.conf del destino es un symlink; no se sanea")
@@ -401,13 +621,16 @@ def apply(root: Path, now: str | None = None) -> dict:
     cleaned, found_live = sanitize_pacman_conf(original)
     mirrorlist, mirrorlist_text, removed_duplicates = prepare_mirrorlist(root)
     validate_target_state(root, mirrorlist_text=mirrorlist_text)
+    users = resolve_target_users(root, user)
 
     changed = cleaned != original
     if changed:
-        _atomic_write(pacman_conf, cleaned, mode=stat.S_IMODE(pacman_conf.stat().st_mode))
+        mode = stat.S_IMODE(pacman_conf.stat().st_mode)
+        _atomic_write(pacman_conf, cleaned, mode=mode)
     if removed_duplicates:
-        _atomic_write(mirrorlist, mirrorlist_text, mode=stat.S_IMODE(mirrorlist.stat().st_mode))
-    browser = ensure_default_browser(root)
+        mode = stat.S_IMODE(mirrorlist.stat().st_mode)
+        _atomic_write(mirrorlist, mirrorlist_text, mode=mode)
+    browser = ensure_default_browser(root, users)
     state_dir = root / "etc/zankouria"
     selection = build_selection(now or utc_now())
     _atomic_write(state_dir / "profile-selection.json", json.dumps(selection, indent=2, ensure_ascii=False) + "\n")
@@ -427,9 +650,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Post-install Archinstall Zankouria (destino)")
     parser.add_argument("--root", type=Path, default=Path("/"))
     parser.add_argument("--created-at", default=None)
+    parser.add_argument(
+        "--user",
+        default=None,
+        help="usuario objetivo en <root>/etc/passwd (por defecto: usuarios con home en /home)",
+    )
     args = parser.parse_args(argv)
     try:
-        result = apply(args.root, now=args.created_at)
+        result = apply(args.root, now=args.created_at, user=args.user)
     except (ConfigError, OSError) as err:
         code = getattr(err, "code", "OS_ERROR")
         print(f"ERROR[{code}]: {err}", file=sys.stderr)
@@ -445,6 +673,14 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         print("OK: mirrorlist destino sin duplicados idénticos")
+    users_text = ", ".join(
+        f"{item['name']}:{item['uid']}:{item['gid']}"
+        for item in result["default_browser"]["users"]
+    )
+    print(
+        "OK: ownership de .config/mimeapps.list ajustado al usuario del destino"
+        f" ({users_text})"
+    )
     print("OK: selección pendiente vacía y avisos escritos en /etc/zankouria/")
     print("OK: navegador predeterminado Firefox configurado (mimeapps.list y kdeglobals)")
     return 0
